@@ -159,15 +159,15 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 /* ---------- Messages ---------- */
 .msg { margin: 14px 0; display: flex; }
 .msg.user { flex-direction: column; align-items: flex-end; }
-/* User-message actions (edit ✎) — hover on pointer devices, always on touch */
-.msg-actions { display: none; gap: 4px; margin-top: 3px; }
-.msg.user:hover .msg-actions { display: flex; }
-@media (hover: none) { .msg-actions { display: flex; } }
-.msg-actions button {
+/* User-message meta line (time + inline edit ✎) sits right under the bubble,
+   right-aligned with it — same pattern as the assistant copy button */
+.msg.user .msg-meta { justify-content: flex-end; }
+.msg-meta .edit-btn {
   background: none; border: none; color: var(--text-dim);
-  cursor: pointer; font-size: 12.5px; padding: 2px 6px; border-radius: 4px;
+  cursor: pointer; font-size: 12px; padding: 0 4px; border-radius: 4px;
+  font-family: inherit; line-height: 1;
 }
-.msg-actions button:hover { color: var(--text); background: var(--panel); }
+.msg-meta .edit-btn:hover { color: var(--text); background: var(--panel); }
 .msg.user .bubble {
   background: var(--panel);
   padding: 10px 16px; border-radius: 20px;

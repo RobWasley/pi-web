@@ -140,6 +140,17 @@ function renderBlock(container, block) {
   }
 }
 
+// ISO timestamp → "14:32" (today) or "9 Dec 14:32" (older)
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date().toDateString() === d.toDateString()
+    ? time
+    : `${d.getDate()} ${d.toLocaleDateString([], { month: "short" })} ${time}`;
+}
+
 function fmtTokens(n) {
   if (n == null) return "?";
   if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
@@ -176,15 +187,11 @@ function addMessage(role, blocks, meta) {
       }
     }
     wrap.appendChild(bubble);
-    // Edit & resend on history-rendered user messages (entryId comes from the server)
-    if (meta?.entryId) {
-      const actions = el("div", "msg-actions");
-      const edit = el("button", null, "✎");
-      edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
-      edit.onclick = () => startEdit(wrap, bubble, blocks, meta.entryId);
-      actions.appendChild(edit);
-      wrap.appendChild(actions);
-    }
+    // Meta line under the bubble: send time + inline edit button (edit & resend
+    // on history-rendered messages; entryId comes from the server)
+    const metaEl = el("div", "msg-meta user-meta", fmtTime(meta?.ts));
+    if (meta?.entryId) metaEl.appendChild(makeEditButton(wrap, bubble, blocks, meta.entryId));
+    if (metaEl.childNodes.length) wrap.appendChild(metaEl);
   } else if (role === "assistant") {
     for (const b of blocks || []) renderBlock(wrap, b);
     // Copy button lives inside the meta line so it never adds layout height
@@ -208,6 +215,13 @@ function addMessage(role, blocks, meta) {
   messagesEl.appendChild(wrap);
   emptyHint.classList.add("hidden");
   return wrap;
+}
+
+function makeEditButton(wrap, bubble, blocks, entryId) {
+  const edit = el("button", "edit-btn", "✎");
+  edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
+  edit.onclick = () => startEdit(wrap, bubble, blocks, entryId);
+  return edit;
 }
 
 // Inline editor for a user bubble: replace with textarea + save/cancel.
@@ -381,7 +395,7 @@ function setBusy(b) {
 
 // After a run, optimistic user bubbles (added client-side at send time) lack
 // the server-assigned entryId that edit-and-resend needs. Pull /api/state and
-// attach edit buttons to any user bubble missing one. No-op if counts drift.
+// add the edit button to any user meta line missing one. No-op if counts drift.
 async function syncUserEntryIds() {
   try {
     const st = await api("/api/state");
@@ -389,13 +403,9 @@ async function syncUserEntryIds() {
     const wraps = [...messagesEl.querySelectorAll(".msg.user")];
     if (wraps.length !== users.length) return;
     wraps.forEach((w, i) => {
-      if (w.querySelector(".msg-actions") || !users[i].entryId) return;
-      const actions = el("div", "msg-actions");
-      const edit = el("button", null, "✎");
-      edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
-      edit.onclick = () => startEdit(w, w.querySelector(".bubble"), users[i].content, users[i].entryId);
-      actions.appendChild(edit);
-      w.appendChild(actions);
+      const metaEl = w.querySelector(".msg-meta");
+      if (!metaEl || metaEl.querySelector(".edit-btn") || !users[i].entryId) return;
+      metaEl.appendChild(makeEditButton(w, w.querySelector(".bubble"), users[i].content, users[i].entryId));
     });
   } catch { /* non-fatal */ }
 }
@@ -533,7 +543,10 @@ function connectSSE() {
       live = null;
       applyState(msg.state);
       // Edit & resend: server branches the tree, then carries the new user text
-      if (msg.branchUser) { addMessage("user", [{ type: "text", text: msg.branchUser }]); scrollDown(true); }
+      if (msg.branchUser) {
+        addMessage("user", [{ type: "text", text: msg.branchUser }], { ts: new Date().toISOString() });
+        scrollDown(true);
+      }
     }
     else if (msg.type === "error") handleEvent({ type: "error", message: msg.message });
   };
@@ -563,7 +576,7 @@ async function send() {
   for (const a of images) userBlocks.push({ type: "image", mimeType: a.mimeType, data: a.dataBase64 });
   input.value = "";
   autoresize();
-  addMessage("user", userBlocks);
+  addMessage("user", userBlocks, { ts: new Date().toISOString() });
   scrollDown(true);
   pendingAttachments = [];
   renderAttachments();

@@ -118,23 +118,26 @@ async function sessionList() {
   }));
 }
 
-// Entry ids of the user messages visible on the current branch, in order.
-// Used by edit-and-resend: navigateTree() needs the entry id, and the
-// projection is what session.messages is built from, so the lists align.
-function userEntryIds(s) {
-  const ids = [];
+// Entry ids + timestamps of the user messages visible on the current branch, in order.
+// Used by edit-and-resend (navigateTree needs the entry id) and by the client's
+// per-message time display; the projection is what session.messages is built
+// from, so the lists align.
+function userInfo(s) {
+  const out = [];
   try {
     const proj = s.sessionManager.buildSessionProjection();
     for (const e of proj.entries) {
-      if (e.messages.some((m) => m.role === "user")) ids.push(e.sourceEntry.id);
+      if (e.messages.some((m) => m.role === "user")) {
+        out.push({ id: e.sourceEntry.id, ts: e.sourceEntry.timestamp ?? null });
+      }
     }
-  } catch { /* no entry ids available; edit-and-resend will be disabled */ }
-  return ids;
+  } catch { /* no entry info available; edit-and-resend will be disabled */ }
+  return out;
 }
 
 async function statePayload() {
   const s = session;
-  const ids = s ? userEntryIds(s) : [];
+  const uinfo = s ? userInfo(s) : [];
   let ui = 0;
   return {
     workspace: WORKSPACE,
@@ -145,7 +148,11 @@ async function statePayload() {
     busy,
     messages: (s?.messages ?? []).map((m) => {
       const out = serMessage(m);
-      if (m.role === "user") out.entryId = ids[ui++] ?? null;
+      if (m.role === "user") {
+        const info = uinfo[ui++] ?? {};
+        out.entryId = info.id ?? null;
+        out.ts = info.ts ?? null;
+      }
       return out;
     }),
     sessions: await sessionList(),
