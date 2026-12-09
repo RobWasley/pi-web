@@ -2,7 +2,7 @@
 // Spec: vault projects/pi-web.md. Deliberately boring: Node 22 + Express 5, no build step.
 import express from "express";
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, statSync, readdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -308,8 +308,17 @@ app.post("/api/prompt", async (req, res) => {
     }
     const s = session;
     res.json({ ok: true, busy });
-    // Fire and forget: run progress arrives via SSE
-    s.prompt(text, opts).catch((e) => broadcast({ type: "error", message: String(e) }));
+    // Fire and forget: run progress arrives via SSE. Log the interaction (not the
+    // content — no prompt text, no image data) so silent failures leave a trace
+    // in journalctl instead of only going to the SSE stream.
+    const imgs = Array.isArray(images) ? images.length : 0;
+    console.log(`pi-web: prompt accepted (${text.length} chars${imgs ? `, ${imgs} image(s)` : ""})`);
+    s.prompt(text, opts)
+      .then(() => console.log("pi-web: prompt run finished"))
+      .catch((e) => {
+        console.error(`pi-web: prompt run failed: ${e?.stack?.split("\n")[0] ?? e}`);
+        broadcast({ type: "error", message: String(e) });
+      });
   } catch (e) { res.status(500).json({ error: String(e) }); }
 });
 
@@ -375,6 +384,40 @@ app.post("/api/upload", (req, res) => {
     res.json({ ok: true, path, mimeType: mimeType || "application/octet-stream", size: buf.length });
   } catch (e) { res.status(500).json({ error: String(e) }); }
 });
+
+// --- MCP child reaper ------------------------------------------------------
+// Each SDK session binds its own MCP extension, and session_start spawns the
+// stdio servers (docsearch_mcp.py). session.dispose() does NOT reap them, so
+// every session swap used to leak one child (71 orphans on 2026-12-09, ~800MB).
+// Safety net: keep the newest docsearch child, kill anything older than the
+// grace window (so an in-flight swap never loses its freshly spawned servers).
+const REAP_GRACE_MS = 3 * 60 * 1000;
+function mcpChildPids() {
+  const out = [];
+  for (const entry of readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
+      // ppid is field 2, but comm can contain spaces/parens — parse after the last ')'
+      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+      if (ppid !== process.pid) continue;
+      if (!readFileSync(`/proc/${entry}/cmdline`, "utf8").includes("docsearch_mcp.py")) continue;
+      out.push({ pid: Number(entry), started: statSync(`/proc/${entry}`).mtimeMs });
+    } catch { /* process gone mid-scan */ }
+  }
+  return out.sort((a, b) => b.started - a.started);
+}
+function reapMcpChildren() {
+  const kids = mcpChildPids();
+  const cutoff = Date.now() - REAP_GRACE_MS;
+  for (const k of kids.slice(1)) { // kids[0] is the newest; never touch it
+    if (k.started < cutoff) {
+      try { process.kill(k.pid, "SIGTERM"); console.log(`pi-web: reaped leaked MCP child ${k.pid}`); }
+      catch { /* already gone */ }
+    }
+  }
+}
+setInterval(reapMcpChildren, 60 * 1000).unref();
 
 await boot();
 app.listen(PORT, () => {
