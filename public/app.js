@@ -11,6 +11,24 @@ let live = null;               // { msgEl, textEl, thinkingEl, toolArgs: {} } cu
 let rafPending = false;
 let pendingAttachments = [];   // [{name, path, mimeType, size, dataBase64}]
 
+// View settings (persisted): expand = thinking/tool blocks open by default,
+// tail = expanded blocks follow streaming output instead of sitting at the top
+const viewSettings = { expand: false, tail: false };
+try {
+  viewSettings.expand = localStorage.getItem("piweb-view-expand") === "1";
+  viewSettings.tail = localStorage.getItem("piweb-view-tail") === "1";
+} catch {}
+
+// With tail on, pin every open block's scroll container to its newest output
+function applyTailScroll(root = messagesEl) {
+  if (!viewSettings.tail) return;
+  root.querySelectorAll("details.block").forEach((d) => {
+    if (!d.open) return;
+    const b = d.querySelector(".body");
+    if (b) b.scrollTop = b.scrollHeight;
+  });
+}
+
 marked.setOptions({ breaks: true, gfm: true });
 
 // ---------- helpers ----------
@@ -117,12 +135,14 @@ function renderBlock(container, block) {
     container.appendChild(div);
   } else if (block.type === "thinking") {
     const d = el("details", "block thinking");
+    if (viewSettings.expand) d.open = true;
     d.appendChild(el("summary", null, block.redacted ? "💭 Thinking (redacted)" : "💭 Thinking"));
     d.appendChild(el("div", "body", block.thinking || ""));
     container.appendChild(d);
   } else if (block.type === "toolCall") {
     const result = toolResultFor(block.id);
     const d = el("details", "block tool" + (result?.isError ? " is-error" : ""));
+    if (viewSettings.expand) d.open = true;
     const args = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments ?? {}, null, 2);
     d.appendChild(el("summary", null, `🔧 ${block.name}`));
     const body = el("div", "body");
@@ -273,6 +293,7 @@ function renderTranscript() {
     if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content, m);
     // toolResult messages render inside their toolCall block
   }
+  applyTailScroll(); // tail on: land expanded blocks on their newest output
 }
 
 // ---------- sidebar ----------
@@ -468,11 +489,16 @@ function handleEvent(ev) {
       } else if (ae.type === "thinking_delta") {
         if (!live.thinkingEl) {
           live.thinkingEl = el("details", "block thinking");
+          if (viewSettings.expand) live.thinkingEl.open = true;
           live.thinkingEl.appendChild(el("summary", null, "💭 Thinking"));
           live.thinkingEl.appendChild(el("div", "body"));
           live.msgEl.prepend(live.thinkingEl);
         }
         live.thinkingEl.querySelector(".body").textContent += ae.delta;
+        if (viewSettings.tail && live.thinkingEl.open) {
+          const b = live.thinkingEl.querySelector(".body");
+          b.scrollTop = b.scrollHeight;
+        }
         scrollDown();
       }
       break;
@@ -484,12 +510,14 @@ function handleEvent(ev) {
         if (lastTTFT != null) { meta.ttft = lastTTFT; lastTTFT = null; } // TTFT belongs to the run's first reply
         const wrap = addMessage("assistant", ev.message.content, meta);
         live.msgEl.replaceWith(wrap);
+        applyTailScroll(wrap);
         live = null;
       }
       break;
     case "tool_execution_start": {
       if (!live) startLiveAssistant();
       const d = el("details", "block tool");
+      if (viewSettings.expand) d.open = true;
       d.appendChild(el("summary", null, `🔧 ${ev.toolName} `));
       const body = el("div", "body");
       const args = typeof ev.args === "string" ? ev.args : JSON.stringify(ev.args ?? {}, null, 2);
@@ -509,6 +537,7 @@ function handleEvent(ev) {
         const text = typeof ev.partialResult === "string" ? ev.partialResult
           : (ev.partialResult?.output ?? JSON.stringify(ev.partialResult));
         r.textContent = String(text).slice(-2000);
+        if (viewSettings.tail && d0Open(body)) body.scrollTop = body.scrollHeight;
         scrollDown();
       }
       break;
@@ -523,6 +552,7 @@ function handleEvent(ev) {
           : (ev.result?.output ?? JSON.stringify(ev.result, null, 2) ?? "");
         r.textContent = (ev.isError ? "ERROR: " : "") + String(text).slice(0, 4000);
         if (ev.isError) body.closest("details").classList.add("is-error");
+        if (viewSettings.tail && d0Open(body)) body.scrollTop = body.scrollHeight;
       }
       scrollDown();
       break;
@@ -731,6 +761,34 @@ function runFinishedNotify() {
     o.stop(ctx.currentTime + 0.15);
   } catch { /* non-fatal */ }
 }
+
+// With tail on, pin every open block's scroll container to its newest output
+// (see applyTailScroll above); d0Open = the block's details element is open
+function d0Open(body) {
+  const d = body.closest("details");
+  return !!d && d.open;
+}
+
+// ---------- view toggles (sidebar footer) ----------
+function refreshViewToggles() {
+  $("#toggle-expand").classList.toggle("active", viewSettings.expand);
+  $("#toggle-tail").classList.toggle("active", viewSettings.tail);
+}
+$("#toggle-expand").onclick = () => {
+  viewSettings.expand = !viewSettings.expand;
+  try { localStorage.setItem("piweb-view-expand", viewSettings.expand ? "1" : "0"); } catch {}
+  // Apply to blocks already on screen: open/close them all, predictable either way
+  messagesEl.querySelectorAll("details.block").forEach((d) => { d.open = viewSettings.expand; });
+  if (viewSettings.expand) applyTailScroll();
+  refreshViewToggles();
+};
+$("#toggle-tail").onclick = () => {
+  viewSettings.tail = !viewSettings.tail;
+  try { localStorage.setItem("piweb-view-tail", viewSettings.tail ? "1" : "0"); } catch {}
+  if (viewSettings.tail) applyTailScroll();
+  refreshViewToggles();
+};
+refreshViewToggles();
 
 // ---------- boot ----------
 connectSSE();
