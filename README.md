@@ -1,16 +1,25 @@
 # pi-web
 
 A ChatGPT-style web UI for [pi](https://github.com/earendil-works/pi-coding-agent), the coding agent.
-It embeds the pi SDK **in-process** — one small Node server and three static files, no framework,
-no build step. Your pi install is the backend: your models, your auth, your MCP servers, your
-sessions, your skills.
+It embeds the pi SDK **in-process** — one small Node server and a handful of static files, no
+framework, no build step. Your pi install is the backend: your models, your auth, your MCP servers,
+your sessions, your skills.
 
 ![pi-web screenshot](docs/screenshot.png)
 
 ## Features
 
-- **Chat** with streaming responses, markdown rendering, collapsible thinking blocks and tool calls
-- **Sessions**: sidebar list, new/open/rename/delete, resumes your most recent pi session on boot
+- **Chat** with streaming responses, syntax-highlighted markdown (highlight.js), collapsible
+  thinking blocks and tool calls, copy-as-Markdown on replies
+- **Sessions**: sidebar list with search filter, new/open/rename/delete, resumes your most recent
+  pi session on boot
+- **Edit & resend**: hover a message and hit ✎ to re-edit any earlier user message — pi-web
+  branches the session tree (same mechanism as the TUI); abandoned branches stay in the session file
+- **Model switching**: click the model name in the sidebar footer to pick from your available
+  models (session-scoped, like the TUI's Ctrl+P)
+- **Run-finished notifications**: opt-in bell in the topbar — native notification where the
+  browser allows it, title flash + beep on plain-HTTP LAN as fallback
+- **Add to home screen**: web app manifest + icons
 - **Images**: upload via paperclip (sent to vision-capable models as `ImageContent`); image paths
   appearing in replies or tool output (e.g. ComfyUI output) render as inline thumbnails
 - **Stats**: context-window usage bar per session, compaction count, turns, per-message duration,

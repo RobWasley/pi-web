@@ -118,8 +118,24 @@ async function sessionList() {
   }));
 }
 
+// Entry ids of the user messages visible on the current branch, in order.
+// Used by edit-and-resend: navigateTree() needs the entry id, and the
+// projection is what session.messages is built from, so the lists align.
+function userEntryIds(s) {
+  const ids = [];
+  try {
+    const proj = s.sessionManager.buildSessionProjection();
+    for (const e of proj.entries) {
+      if (e.messages.some((m) => m.role === "user")) ids.push(e.sourceEntry.id);
+    }
+  } catch { /* no entry ids available; edit-and-resend will be disabled */ }
+  return ids;
+}
+
 async function statePayload() {
   const s = session;
+  const ids = s ? userEntryIds(s) : [];
+  let ui = 0;
   return {
     workspace: WORKSPACE,
     sessionId: s?.sessionId ?? null,
@@ -127,7 +143,11 @@ async function statePayload() {
     model: s?.model ? { id: s.model.id, name: s.model.name, provider: s.model.provider } : null,
     thinkingLevel: s?.thinkingLevel ?? null,
     busy,
-    messages: (s?.messages ?? []).map(serMessage),
+    messages: (s?.messages ?? []).map((m) => {
+      const out = serMessage(m);
+      if (m.role === "user") out.entryId = ids[ui++] ?? null;
+      return out;
+    }),
     sessions: await sessionList(),
   };
 }
@@ -289,6 +309,50 @@ app.post("/api/prompt", async (req, res) => {
 app.post("/api/stop", (_req, res) => {
   res.json({ ok: true });
   Promise.resolve(session?.abort()).catch(() => {});
+});
+
+// --- models (dropdown in the sidebar footer) ---
+app.get("/api/models", async (_req, res) => {
+  try {
+    const rt = session?.modelRuntime;
+    if (!rt) return res.json({ models: [], current: null });
+    let models;
+    try { models = await rt.getAvailable(); } catch { models = rt.getAvailableSnapshot(); }
+    res.json({
+      models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name || m.id })),
+      current: session?.model ? { provider: session.model.provider, id: session.model.id } : null,
+    });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.post("/api/model", async (req, res) => {
+  try {
+    const { provider, id } = req.body ?? {};
+    const model = session?.modelRuntime?.getModel(provider, id);
+    if (!model) return res.status(400).json({ error: "unknown model" });
+    await session.setModel(model); // session-only; pass {persist:true} to make it the global default
+    res.json({ ok: true, model: { provider, id, name: model.name || id } });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// --- edit & resend: navigate the tree back to a user message, then prompt again.
+// The abandoned branch stays in the session file (pi's native tree model); the
+// broadcast carries the new user text so the client can render it deterministically.
+app.post("/api/edit-resend", async (req, res) => {
+  try {
+    if (busy) return res.status(409).json({ error: "wait for the current run to finish" });
+    const { entryId, text } = req.body ?? {};
+    if (typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "empty message" });
+    const entry = typeof entryId === "string" ? session.sessionManager.getEntry(entryId) : undefined;
+    if (!entry || entry.type !== "message" || entry.message?.role !== "user") {
+      return res.status(400).json({ error: "not a user message in this session" });
+    }
+    await session.navigateTree(entryId); // leaf moves to the entry's parent; next prompt branches
+    const s = session;
+    res.json({ ok: true });
+    broadcast({ type: "switched", state: await statePayload(), branchUser: text });
+    s.prompt(text).catch((e) => broadcast({ type: "error", message: String(e) }));
+  } catch (e) { res.status(500).json({ error: String(e) }); }
 });
 
 app.post("/api/upload", (req, res) => {

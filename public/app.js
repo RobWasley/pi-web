@@ -71,6 +71,33 @@ function linkifyImagePaths(html) {
 
 function renderMarkdown(target, text) {
   target.innerHTML = linkifyImagePaths(marked.parse(text || ""));
+  highlightCode(target);
+}
+
+// Syntax-highlight any fenced code blocks (hljs vendored from the pi SDK).
+// Nodes already carrying .hljs are skipped, so re-renders stay cheap.
+function highlightCode(target) {
+  if (typeof hljs === "undefined") return;
+  target.querySelectorAll("pre code:not(.hljs)").forEach((c) => {
+    try { hljs.highlightElement(c); } catch { /* non-fatal */ }
+  });
+}
+
+// Clipboard: navigator.clipboard needs a secure context (we're LAN http),
+// so fall back to the ancient-but-works execCommand path.
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch { /* fall through */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = t;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch { return false; }
 }
 
 // ---------- transcript rendering ----------
@@ -149,14 +176,79 @@ function addMessage(role, blocks, meta) {
       }
     }
     wrap.appendChild(bubble);
-  } else {
+    // Edit & resend on history-rendered user messages (entryId comes from the server)
+    if (meta?.entryId) {
+      const actions = el("div", "msg-actions");
+      const edit = el("button", null, "✎");
+      edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
+      edit.onclick = () => startEdit(wrap, bubble, blocks, meta.entryId);
+      actions.appendChild(edit);
+      wrap.appendChild(actions);
+    }
+  } else if (role === "assistant") {
     for (const b of blocks || []) renderBlock(wrap, b);
     const line = metaLine(meta || {});
     if (line) wrap.appendChild(el("div", "msg-meta", line));
+    const src = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+    if (src.trim()) {
+      const actions = el("div", "msg-actions");
+      const copy = el("button", null, "⧉");
+      copy.title = "Copy reply as Markdown";
+      copy.onclick = async () => {
+        if (await copyText(src)) {
+          copy.textContent = "✓";
+          setTimeout(() => { copy.textContent = "⧉"; }, 1200);
+        }
+      };
+      actions.appendChild(copy);
+      wrap.appendChild(actions);
+    }
+  } else {
+    for (const b of blocks || []) renderBlock(wrap, b);
   }
   messagesEl.appendChild(wrap);
   emptyHint.classList.add("hidden");
   return wrap;
+}
+
+// Inline editor for a user bubble: replace with textarea + save/cancel.
+// Save posts to /api/edit-resend; the server branches the session tree and
+// broadcasts the truncated transcript (with the new text) — that re-render
+// replaces this editor, so no local cleanup is needed on success.
+function startEdit(wrap, bubble, blocks, entryId) {
+  const original = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+  const hadImages = (blocks || []).some((b) => b.type === "image");
+  bubble.textContent = "";
+  const ta = el("textarea", "edit-area");
+  ta.value = original;
+  ta.rows = Math.min(10, Math.max(2, original.split("\n").length));
+  const row = el("div", "edit-row");
+  const save = el("button", "edit-save", "Save & resend");
+  const cancel = el("button", null, "Cancel");
+  row.append(save, cancel);
+  bubble.append(ta, row);
+  if (hadImages) bubble.appendChild(el("div", "edit-note", "images from the original stay on the old branch"));
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  cancel.onclick = renderTranscript;
+  save.onclick = async () => {
+    const text = ta.value.trim();
+    if (!text) { alert("Message is empty"); return; }
+    save.disabled = true;
+    try {
+      await api("/api/edit-resend", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryId, text }),
+      });
+    } catch (e) {
+      alert(`Edit failed: ${e.message}`);
+      renderTranscript();
+    }
+  };
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save.onclick(); }
+    if (e.key === "Escape") renderTranscript();
+  });
 }
 
 function renderTranscript() {
@@ -171,9 +263,21 @@ function renderTranscript() {
 }
 
 // ---------- sidebar ----------
+let sessionFilter = "";
+$("#session-search").addEventListener("input", (e) => {
+  sessionFilter = e.target.value.trim().toLowerCase();
+  renderSidebar();
+});
+
 function renderSidebar() {
   sessionListEl.innerHTML = "";
+  let shown = 0;
   for (const s of state?.sessions ?? []) {
+    if (sessionFilter) {
+      const hay = `${s.name || ""} ${s.firstMessage || ""}`.toLowerCase();
+      if (!hay.includes(sessionFilter)) continue;
+    }
+    shown++;
     const item = el("div", "session-item" + (s.id === state.sessionId ? " active" : ""));
     item.appendChild(el("span", "title", s.name || s.firstMessage || "(untitled)"));
     const actions = el("span", "actions");
@@ -205,6 +309,7 @@ function renderSidebar() {
     };
     sessionListEl.appendChild(item);
   }
+  if (!shown) sessionListEl.appendChild(el("div", "no-matches", sessionFilter ? "No matching sessions" : "No sessions yet"));
 }
 
 function renderStats(stats) {
@@ -252,11 +357,15 @@ async function fetchStats() {
   } catch { /* non-fatal */ }
 }
 
+function setModelChip(model) {
+  $("#model-chip").textContent = model ? `${model.name || model.id}` : "—";
+}
+
 function applyState(next) {
   state = next;
   renderSidebar();
   renderTranscript();
-  $("#model-chip").textContent = state.model ? `${state.model.name || state.model.id}` : "—";
+  setModelChip(state.model);
   $("#session-title").textContent = state.sessionName || "Pi Web";
   $("#ws-path").textContent = state.workspace;
   setBusy(state.busy);
@@ -269,6 +378,27 @@ function setBusy(b) {
   sendBtn.classList.toggle("stop", !!b);
   sendBtn.textContent = b ? "■" : "➤";
   sendBtn.title = b ? "Stop" : "Send";
+}
+
+// After a run, optimistic user bubbles (added client-side at send time) lack
+// the server-assigned entryId that edit-and-resend needs. Pull /api/state and
+// attach edit buttons to any user bubble missing one. No-op if counts drift.
+async function syncUserEntryIds() {
+  try {
+    const st = await api("/api/state");
+    const users = st.messages.filter((m) => m.role === "user");
+    const wraps = [...messagesEl.querySelectorAll(".msg.user")];
+    if (wraps.length !== users.length) return;
+    wraps.forEach((w, i) => {
+      if (w.querySelector(".msg-actions") || !users[i].entryId) return;
+      const actions = el("div", "msg-actions");
+      const edit = el("button", null, "✎");
+      edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
+      edit.onclick = () => startEdit(w, w.querySelector(".bubble"), users[i].content, users[i].entryId);
+      actions.appendChild(edit);
+      w.appendChild(actions);
+    });
+  } catch { /* non-fatal */ }
 }
 
 // ---------- live streaming ----------
@@ -303,12 +433,16 @@ function handleEvent(ev) {
       runStart = performance.now();
       lastTTFT = null;
       break;
-    case "agent_settled":
+    case "agent_settled": {
+      const dur = runStart != null ? performance.now() - runStart : 0;
       setBusy(false);
       live = null;
       runStart = null;
       fetchStats(); // context usage + compaction count change after a run
+      syncUserEntryIds(); // give the just-sent user bubble its edit button
+      if (notifyEnabled && dur > 3000) runFinishedNotify();
       break;
+    }
     case "message_start":
       if (ev.message?.role === "assistant") startLiveAssistant();
       break;
@@ -339,10 +473,7 @@ function handleEvent(ev) {
       if (ev.message?.role === "assistant" && live) {
         const meta = { usage: ev.message.usage, durationMs: ev.message.durationMs ?? null };
         if (lastTTFT != null) { meta.ttft = lastTTFT; lastTTFT = null; } // TTFT belongs to the run's first reply
-        const wrap = el("div", "msg assistant");
-        for (const b of ev.message.content || []) renderBlock(wrap, b);
-        const line = metaLine(meta);
-        if (line) wrap.appendChild(el("div", "msg-meta", line));
+        const wrap = addMessage("assistant", ev.message.content, meta);
         live.msgEl.replaceWith(wrap);
         live = null;
       }
@@ -399,7 +530,12 @@ function connectSSE() {
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "event") handleEvent(msg.event);
-    else if (msg.type === "switched") { live = null; applyState(msg.state); }
+    else if (msg.type === "switched") {
+      live = null;
+      applyState(msg.state);
+      // Edit & resend: server branches the tree, then carries the new user text
+      if (msg.branchUser) { addMessage("user", [{ type: "text", text: msg.branchUser }]); scrollDown(true); }
+    }
     else if (msg.type === "error") handleEvent({ type: "error", message: msg.message });
   };
   es.onerror = () => { /* EventSource auto-reconnects (retry: 2000) */ };
@@ -505,6 +641,84 @@ $("#file-input").onchange = async (e) => {
   e.target.value = "";
   renderAttachments();
 };
+
+// ---------- model dropdown ----------
+$("#model-chip").onclick = async () => {
+  const menu = $("#model-menu");
+  if (!menu.classList.contains("hidden")) { menu.classList.add("hidden"); return; }
+  let data;
+  try { data = await api("/api/models"); } catch (e) { alert(`Could not load models: ${e.message}`); return; }
+  menu.innerHTML = "";
+  for (const m of data.models) {
+    const isCurrent = data.current && data.current.id === m.id && data.current.provider === m.provider;
+    const item = el("div", "model-item" + (isCurrent ? " current" : ""));
+    item.appendChild(el("span", "m-name", (isCurrent ? "✓ " : "") + m.name));
+    item.appendChild(el("span", "m-prov", m.provider));
+    item.onclick = async () => {
+      menu.classList.add("hidden");
+      try {
+        const r = await api("/api/model", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider: m.provider, id: m.id }),
+        });
+        if (state) state.model = r.model;
+        setModelChip(r.model);
+      } catch (e) { alert(`Model switch failed: ${e.message}`); }
+    };
+    menu.appendChild(item);
+  }
+  if (!data.models.length) menu.appendChild(el("div", "no-matches", "No models available"));
+  menu.classList.remove("hidden");
+};
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#model-menu") && !e.target.closest("#model-chip")) $("#model-menu").classList.add("hidden");
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#model-menu").classList.add("hidden");
+});
+
+// ---------- run-finished notification ----------
+// Real Notifications need a secure context — absent on LAN http — so the
+// fallback (title flash + short beep, only while the tab is hidden) carries
+// the load here; the Notification path kicks in if ever served via https/localhost.
+let notifyEnabled = false;
+try { notifyEnabled = localStorage.getItem("piweb-notify") === "1"; } catch {}
+
+function refreshNotifyBtn() {
+  const b = $("#notify-btn");
+  b.textContent = notifyEnabled ? "🔔" : "🔕";
+  b.title = notifyEnabled ? "Run-finished notifications on" : "Notify me when a run finishes";
+}
+$("#notify-btn").onclick = async () => {
+  notifyEnabled = !notifyEnabled;
+  try { localStorage.setItem("piweb-notify", notifyEnabled ? "1" : "0"); } catch {}
+  if (notifyEnabled && "Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch { /* non-fatal */ }
+  }
+  refreshNotifyBtn();
+};
+refreshNotifyBtn();
+
+function runFinishedNotify() {
+  const title = $("#session-title").textContent || "Pi Web";
+  if (!("Notification" in window)) return;
+  try {
+    if (Notification.permission === "granted") new Notification("Pi finished", { body: title });
+  } catch { /* non-fatal */ }
+  if (!document.hidden) return;
+  document.title = "✓ Pi finished";
+  setTimeout(() => { document.title = "Pi Web"; }, 8000);
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.frequency.value = 880;
+    g.gain.value = 0.05;
+    o.start();
+    o.stop(ctx.currentTime + 0.15);
+  } catch { /* non-fatal */ }
+}
 
 // ---------- boot ----------
 connectSSE();

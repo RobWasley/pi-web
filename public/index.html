@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pi Web</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#212121">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='0.9em' font-size='90'>🍈</text></svg>">
 </head>
@@ -14,9 +17,11 @@
       <button id="sidebar-close" title="Close sidebar">✕</button>
     </div>
     <button id="new-chat" class="sidebar-new">＋ New chat</button>
+    <input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off">
     <div id="session-list"></div>
     <div id="sidebar-footer">
-      <span id="model-chip" title="Active model">—</span>
+      <div id="model-menu" class="hidden"></div>
+      <button id="model-chip" title="Switch model">—</button>
     </div>
   </aside>
 
@@ -25,6 +30,7 @@
       <button id="sidebar-toggle" title="Toggle sidebar">☰</button>
       <span id="session-title">Pi Web</span>
       <span id="busy-dot" class="hidden" title="Pi is working">●</span>
+      <button id="notify-btn" title="Notify me when a run finishes">🔕</button>
     </header>
 
     <div id="chat">
@@ -56,6 +62,7 @@
 </div>
 <input type="file" id="file-input" multiple hidden>
 <script src="vendor/marked.min.js"></script>
+<script src="vendor/highlight.min.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
