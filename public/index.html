@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Web</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='0.9em' font-size='90'>🍈</text></svg>">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div id="sidebar-head">
+      <button id="sidebar-close" title="Close sidebar">✕</button>
+    </div>
+    <button id="new-chat" class="sidebar-new">＋ New chat</button>
+    <div id="session-list"></div>
+    <div id="sidebar-footer">
+      <span id="model-chip" title="Active model">—</span>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <button id="sidebar-toggle" title="Toggle sidebar">☰</button>
+      <span id="session-title">Pi Web</span>
+      <span id="busy-dot" class="hidden" title="Pi is working">●</span>
+    </header>
+
+    <div id="chat">
+      <div id="messages"></div>
+      <div id="empty-hint">
+        <h1>Where should we start?</h1>
+        <p>Chat with Pi on <span id="ws-path"></span>. Sessions persist — resume them from the terminal with <code>pi -r</code> too.</p>
+      </div>
+    </div>
+
+    <button id="scroll-bottom" class="hidden" title="Scroll to bottom">↓</button>
+    <div id="composer-wrap">
+      <div id="attachments" class="hidden"></div>
+      <div id="composer" title="Enter to send · Shift+Enter for newline · files land in ~/.uploads">
+        <button id="attach-btn" title="Attach files">📎</button>
+        <textarea id="input" rows="1" placeholder="Message Pi…"></textarea>
+        <button id="send-btn" title="Send">➤</button>
+      </div>
+      <div id="stats-row">
+        <span id="ctx-wrap" title="Context window usage">
+          <span id="ctx-bar"><span id="ctx-fill"></span></span>
+          <span id="ctx-label">ctx ?</span>
+        </span>
+        <span id="stats-meta"></span>
+      </div>
+      <div id="composer-note">Enter to send · Shift+Enter for newline · files land in <code>~/.uploads</code></div>
+    </div>
+  </main>
+</div>
+<input type="file" id="file-input" multiple hidden>
+<script src="vendor/marked.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

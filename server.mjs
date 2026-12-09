@@ -1,0 +1,311 @@
+// Pi Web — LAN-only ChatGPT-style front end for Pi (pi-coding-agent SDK, in-process)
+// Spec: vault projects/pi-web.md. Deliberately boring: Node 22 + Express 5, no build step.
+import express from "express";
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, statSync } from "node:fs";
+import { join, basename, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WORKSPACE = process.env.WORKSPACE || homedir();
+const PORT = Number(process.env.PORT || 8091);
+const UPLOAD_DIR = join(WORKSPACE, ".uploads");
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+// Agent dir honours PI_CODING_AGENT_DIR like the rest of pi
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+const RESULT_TRUNCATE = 4000;
+
+// Resolve the SDK from the current managed pi install (survives upgrades)
+const require = createRequire(import.meta.url);
+let version;
+let sdk;
+try {
+  version = readFileSync(join(AGENT_DIR, "install", "current-version"), "utf8").trim();
+  sdk = require(join(AGENT_DIR, "install", "releases", version, "node_modules", "@earendil-works", "pi-coding-agent"));
+} catch (e) {
+  console.error(`pi-web: could not load the pi SDK from ${AGENT_DIR}/install (${e.message})`);
+  console.error("pi-web needs a working pi install on this machine (pi CLI, authenticated, at least one model configured).");
+  process.exit(1);
+}
+const { createAgentSession, SessionManager } = sdk;
+
+// MCP + codemode for SDK sessions: the CLI loads these as built-in extensions, SDK sessions opt in.
+// createMcpExtension reads ~/.pi/agent/mcp.json like the CLI does; bindExtensions emits
+// session_start, which connects the servers (crw, ha_mcp, docsearch) in the background.
+async function makeSession(sessionManager) {
+  const resourceLoader = new sdk.DefaultResourceLoader({
+    cwd: WORKSPACE,
+    agentDir: sdk.getAgentDir(),
+    extensionFactories: [
+      sdk.createCodemodeExtension({ mode: "on" }),
+      sdk.createMcpExtension(),
+    ],
+  });
+  await resourceLoader.reload();
+  const { session: s } = await createAgentSession({ resourceLoader, sessionManager, cwd: WORKSPACE });
+  await s.bindExtensions({});
+  return s;
+}
+
+const SESSIONS_ROOT = join(AGENT_DIR, "sessions");
+
+let session = null;
+let unsubscribe = null;
+let busy = false;
+const clients = new Set();
+
+function broadcast(obj) {
+  const line = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of clients) {
+    try { res.write(line); } catch { /* client gone; reaped on close */ }
+  }
+}
+
+function truncate(text, n = RESULT_TRUNCATE) {
+  if (typeof text !== "string") return text;
+  return text.length > n ? text.slice(0, n) + `\n… [truncated ${text.length - n} chars]` : text;
+}
+
+// Serialise a transcript message for the browser: plain JSON, images stripped,
+// tool results truncated.
+function serMessage(m) {
+  const out = { role: m.role };
+  if (m.role === "user") {
+    out.content = (m.content || []).map((c) => {
+      if (c.type === "image") {
+        // Keep image data for rendering (capped); older/huge ones become a note
+        return c.data && c.data.length < 2_000_000
+          ? { type: "image", mimeType: c.mimeType, data: c.data }
+          : { type: "image", note: "[image]" };
+      }
+      return { type: c.type, text: c.text };
+    });
+  } else if (m.role === "assistant") {
+    out.content = (m.content || []).map((c) => {
+      if (c.type === "text") return { type: "text", text: c.text };
+      if (c.type === "thinking") return { type: "thinking", thinking: truncate(c.thinking, 2000), redacted: !!c.redacted };
+      if (c.type === "toolCall") return { type: "toolCall", id: c.id, name: c.name, arguments: c.arguments };
+      return { type: c.type };
+    });
+    out.usage = m.usage ? {
+      input: m.usage.input, output: m.usage.output,
+      cacheRead: m.usage.cacheRead ?? 0, totalTokens: m.usage.totalTokens,
+    } : null;
+    out.durationMs = m.durationMs ?? null;
+  } else if (m.role === "toolResult") {
+    out.toolCallId = m.toolCallId;
+    out.toolName = m.toolName;
+    out.isError = !!m.isError;
+    out.content = (m.content || []).map((c) =>
+      c.type === "text" ? { type: "text", text: truncate(c.text) } : { type: c.type, note: "[non-text]" },
+    );
+  }
+  return out;
+}
+
+async function sessionList() {
+  const infos = await SessionManager.list(WORKSPACE);
+  return infos.map((i) => ({
+    path: i.path,
+    id: i.id,
+    name: i.name || null,
+    firstMessage: (i.firstMessage || "").slice(0, 120),
+    modified: i.modified,
+    messageCount: i.messageCount,
+  }));
+}
+
+async function statePayload() {
+  const s = session;
+  return {
+    workspace: WORKSPACE,
+    sessionId: s?.sessionId ?? null,
+    sessionName: s?.sessionManager.getSessionName() ?? null,
+    model: s?.model ? { id: s.model.id, name: s.model.name, provider: s.model.provider } : null,
+    thinkingLevel: s?.thinkingLevel ?? null,
+    busy,
+    messages: (s?.messages ?? []).map(serMessage),
+    sessions: await sessionList(),
+  };
+}
+
+function bindSession() {
+  unsubscribe?.();
+  const s = session;
+  unsubscribe = s.subscribe((event) => {
+    if (event.type === "agent_start") busy = true;
+    if (event.type === "agent_settled") busy = false;
+    // Strip bulky/partial fields the browser doesn't need from live events
+    broadcast({ type: "event", event });
+  });
+}
+
+async function swapSession(newSession) {
+  const old = session;
+  session = newSession;
+  bindSession();
+  busy = false;
+  Promise.resolve(old?.dispose()).catch(() => {}); // dispose may return undefined (PiNG lesson)
+  broadcast({ type: "switched", state: await statePayload() });
+}
+
+async function boot() {
+  session = await makeSession(SessionManager.continueRecent(WORKSPACE));
+  bindSession();
+}
+
+// --- HTTP ---
+const app = express();
+app.use(express.json({ limit: "80mb" }));
+app.use(express.static(join(__dirname, "public")));
+
+app.get("/api/state", async (_req, res) => {
+  try { res.json(await statePayload()); } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.get("/api/stats", async (_req, res) => {
+  try {
+    const s = session;
+    const entries = s.sessionManager.getEntries();
+    let totalTokens = 0;
+    let turns = 0;
+    for (const m of s.messages) {
+      if (m.role === "assistant") {
+        turns++;
+        totalTokens += m.usage?.input ?? 0;
+        totalTokens += m.usage?.output ?? 0;
+      }
+    }
+    res.json({
+      contextUsage: s.getContextUsage() ?? null,
+      compactions: entries.filter((e) => e.type === "compaction").length,
+      turns,
+      totalTokens,
+      // Session list rides along so the sidebar can refresh after runs
+      // (a new session's file only exists once its first message lands)
+      sessionId: s.sessionId,
+      sessions: await sessionList(),
+    });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// Serve local images (ComfyUI output, uploads, anything with an image extension).
+// LAN/no-auth app, same surface as the chat tools — extension allowlist only, no path allowlist.
+const IMG_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+app.get("/img", (req, res) => {
+  const p = req.query.path;
+  if (typeof p !== "string" || !p.startsWith("/")) return res.status(400).end();
+  const ext = p.slice(p.lastIndexOf(".")).toLowerCase();
+  if (!IMG_EXT.has(ext)) return res.status(400).end();
+  try {
+    const st = statSync(p);
+    if (!st.isFile()) return res.status(400).end();
+    res.sendFile(p);
+  } catch {
+    res.status(404).end();
+  }
+});
+
+app.get("/api/events", (req, res) => {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  res.write("retry: 2000\n\n");
+  clients.add(res);
+  req.on("close", () => clients.delete(res));
+});
+
+app.post("/api/sessions/new", async (_req, res) => {
+  try {
+    const s = await makeSession(SessionManager.create(WORKSPACE));
+    await swapSession(s);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.post("/api/sessions/open", async (req, res) => {
+  try {
+    const { path } = req.body ?? {};
+    if (typeof path !== "string" || !path.startsWith(SESSIONS_ROOT) || !path.endsWith(".jsonl")) {
+      return res.status(400).json({ error: "path not an allowed session file" });
+    }
+    if (!existsSync(path)) return res.status(404).json({ error: "session file missing" });
+    const s = await makeSession(SessionManager.open(path));
+    await swapSession(s);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.post("/api/sessions/rename", (req, res) => {
+  try {
+    const { name } = req.body ?? {};
+    if (typeof name !== "string" || !name.trim() || name.length > 120) {
+      return res.status(400).json({ error: "name must be 1-120 chars" });
+    }
+    session.sessionManager.appendSessionInfo(name.trim());
+    res.json({ ok: true });
+    statePayload().then((state) => broadcast({ type: "switched", state }));
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.delete("/api/sessions/:id", async (req, res) => {
+  try {
+    const infos = await SessionManager.list(WORKSPACE);
+    const info = infos.find((i) => i.id === req.params.id);
+    if (!info) return res.status(404).json({ error: "session not found" });
+    if (session && info.path === session.sessionFile) {
+      const s = await makeSession(SessionManager.create(WORKSPACE));
+      await swapSession(s);
+    }
+    unlinkSync(info.path);
+    broadcast({ type: "switched", state: await statePayload() });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.post("/api/prompt", async (req, res) => {
+  try {
+    const { text, images } = req.body ?? {};
+    if (typeof text !== "string" || (!text.trim() && !images?.length)) {
+      return res.status(400).json({ error: "empty prompt" });
+    }
+    const opts = { streamingBehavior: "followUp" };
+    if (Array.isArray(images) && images.length) {
+      opts.images = images.map((i) => ({ type: "image", mimeType: i.mimeType, data: i.dataBase64 }));
+    }
+    const s = session;
+    res.json({ ok: true, busy });
+    // Fire and forget: run progress arrives via SSE
+    s.prompt(text, opts).catch((e) => broadcast({ type: "error", message: String(e) }));
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+app.post("/api/stop", (_req, res) => {
+  res.json({ ok: true });
+  Promise.resolve(session?.abort()).catch(() => {});
+});
+
+app.post("/api/upload", (req, res) => {
+  try {
+    const { name, mimeType, dataBase64 } = req.body ?? {};
+    if (typeof dataBase64 !== "string") return res.status(400).json({ error: "missing dataBase64" });
+    const buf = Buffer.from(dataBase64, "base64");
+    if (buf.length > MAX_UPLOAD_BYTES) return res.status(413).json({ error: "file too large (50MB max)" });
+    mkdirSync(UPLOAD_DIR, { recursive: true });
+    const safe = basename(String(name ?? "upload")).replace(/[^\w.\-]+/g, "_").slice(0, 100) || "upload";
+    const path = join(UPLOAD_DIR, `${Date.now()}-${randomUUID().slice(0, 8)}-${safe}`);
+    writeFileSync(path, buf);
+    res.json({ ok: true, path, mimeType: mimeType || "application/octet-stream", size: buf.length });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+await boot();
+app.listen(PORT, () => {
+  console.log(`pi-web listening on :${PORT}, workspace=${WORKSPACE}, sdk=pi@${version}, session=${session?.sessionFile ?? "?"}`);
+});
