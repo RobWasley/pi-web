@@ -187,12 +187,11 @@ function addMessage(role, blocks, meta) {
     }
   } else if (role === "assistant") {
     for (const b of blocks || []) renderBlock(wrap, b);
-    const line = metaLine(meta || {});
-    if (line) wrap.appendChild(el("div", "msg-meta", line));
+    // Copy button lives inside the meta line so it never adds layout height
     const src = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+    const metaEl = el("div", "msg-meta", metaLine(meta || {}) ?? "");
     if (src.trim()) {
-      const actions = el("div", "msg-actions");
-      const copy = el("button", null, "⧉");
+      const copy = el("button", "copy-btn", "⧉");
       copy.title = "Copy reply as Markdown";
       copy.onclick = async () => {
         if (await copyText(src)) {
@@ -200,9 +199,9 @@ function addMessage(role, blocks, meta) {
           setTimeout(() => { copy.textContent = "⧉"; }, 1200);
         }
       };
-      actions.appendChild(copy);
-      wrap.appendChild(actions);
+      metaEl.appendChild(copy);
     }
+    if (metaEl.childNodes.length) wrap.appendChild(metaEl);
   } else {
     for (const b of blocks || []) renderBlock(wrap, b);
   }

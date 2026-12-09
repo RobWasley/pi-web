@@ -105,7 +105,14 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 .msg-meta {
   font-size: 11.5px; color: var(--text-dim); margin-top: 3px;
   font-family: ui-monospace, monospace;
+  display: flex; align-items: center; gap: 6px;
 }
+.msg-meta .copy-btn {
+  background: none; border: none; color: var(--text-dim);
+  cursor: pointer; font-size: 12px; padding: 0 4px; border-radius: 4px;
+  font-family: inherit; line-height: 1;
+}
+.msg-meta .copy-btn:hover { color: var(--text); background: var(--panel); }
 
 /* Stats row under the composer */
 #stats-row {
@@ -152,8 +159,9 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 /* ---------- Messages ---------- */
 .msg { margin: 14px 0; display: flex; }
 .msg.user { flex-direction: column; align-items: flex-end; }
+/* User-message actions (edit ✎) — hover on pointer devices, always on touch */
 .msg-actions { display: none; gap: 4px; margin-top: 3px; }
-.msg.user:hover .msg-actions, .msg.assistant:hover .msg-actions { display: flex; }
+.msg.user:hover .msg-actions { display: flex; }
 @media (hover: none) { .msg-actions { display: flex; } }
 .msg-actions button {
   background: none; border: none; color: var(--text-dim);
