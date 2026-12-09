@@ -32,8 +32,24 @@ function applyTailScroll(root = messagesEl) {
 
 marked.setOptions({ breaks: true, gfm: true });
 
+// Per-browser client identity: the server gives each client id its own session.
+// localStorage is shared across tabs of the same browser, so tabs share a
+// session (like ChatGPT tabs); separate devices get separate sessions.
+// randomUUID() needs a secure context (we're LAN http), so build it by hand.
+function newClientId() {
+  const rnd = () => Math.random().toString(36).slice(2, 10);
+  return `${Date.now().toString(36)}-${rnd()}${rnd()}`;
+}
+let clientId = "";
+try {
+  clientId = localStorage.getItem("piweb-client-id") || "";
+  if (!clientId) { clientId = newClientId(); localStorage.setItem("piweb-client-id", clientId); }
+} catch { clientId = newClientId(); }
+
 // ---------- helpers ----------
 async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({ "X-Client-Id": clientId }, opts.headers);
   const res = await fetch(path, opts);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
@@ -310,6 +326,7 @@ function startEdit(wrap, bubble, blocks, entryId) {
     if (!text) { alert("Message is empty"); return; }
     save.disabled = true;
     try {
+      lastPrompt = { text, images: [] }; // retry after an edit-resend failure resends the edit
       await api("/api/edit-resend", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entryId, text }),
@@ -427,7 +444,23 @@ function renderStats(stats) {
   if (stats?.turns != null) parts.push(`${stats.turns} turn${stats.turns === 1 ? "" : "s"}`);
   if (stats?.totalTokens) parts.push(fmtTokens(stats.totalTokens) + " tok");
   $("#stats-meta").textContent = parts.join(" · ");
+  // Manual compact button appears once context is getting amber/red and idle
+  $("#compact-btn").classList.toggle("hidden", !(cu && cu.percent >= 60 && !isBusy));
 }
+
+$("#compact-btn").onclick = async () => {
+  const b = $("#compact-btn");
+  b.disabled = true;
+  b.textContent = "compacting…";
+  try {
+    await api("/api/compact", { method: "POST" });
+    // Server broadcasts the new state (compaction changes the projection)
+  } catch (e) {
+    alert(`Compaction failed: ${e.message}`);
+  }
+  b.disabled = false;
+  b.textContent = "compact";
+};
 
 async function fetchStats() {
   try {
@@ -535,6 +568,11 @@ function handleEvent(ev) {
       setBusy(false);
       live = null;
       runStart = null;
+      // The SDK delivers queued follow-ups INSIDE one start→settled window
+      // (verified via event probe 2026-12-09: one agent_start covers q1+q2),
+      // and settled means "no queued continuations" — so the mirror is empty now
+      queuedPrompts = [];
+      renderQueue();
       fetchStats(); // context usage + compaction count change after a run
       syncUserEntryIds(); // give the just-sent user bubble its edit button
       if (notifyEnabled && dur > 3000) runFinishedNotify();
@@ -629,14 +667,14 @@ function handleEvent(ev) {
       break;
     }
     case "error":
-      addMessage("error", [{ type: "text", text: ev.message || "error" }]);
+      addErrorWithRetry(ev.message || "error");
       break;
   }
 }
 
 // ---------- SSE ----------
 function connectSSE() {
-  const es = new EventSource("/api/events");
+  const es = new EventSource(`/api/events?cid=${encodeURIComponent(clientId)}`);
   let opened = false;
   es.onopen = () => {
     if (!opened) { opened = true; return; }
@@ -648,6 +686,8 @@ function connectSSE() {
     if (msg.type === "event") handleEvent(msg.event);
     else if (msg.type === "switched") {
       live = null;
+      queuedPrompts = []; // the new session's queue is unknown; drop the local mirror
+      renderQueue();
       applyState(msg.state);
       // Edit & resend: server branches the tree, then carries the new user text
       if (msg.branchUser) {
@@ -690,6 +730,33 @@ input.addEventListener("keydown", (e) => {
   }
 });
 
+// Last prompt sent, for the retry-on-error button. Images are kept in memory
+// only (not persisted) — retry after a page reload just won't offer.
+let lastPrompt = null;
+
+// Shared by send() and the retry button. Caveat: if the failed run already
+// recorded the user message server-side, a retry can leave a duplicate in the
+// transcript; the next full state render reflects whatever really landed.
+async function doPrompt(text, images) {
+  lastPrompt = { text, images: images.map((a) => ({ mimeType: a.mimeType, dataBase64: a.dataBase64 })) };
+  // Queue mirroring uses the LOCAL busy flag, not the server's response flag:
+  // the response can arrive after the queued run's agent_start via SSE (fast
+  // local models finish in ~2s), and a chip pushed after its own pop never
+  // drains. The mirror is synced on the same SSE stream, so ordering holds —
+  // hence the chip is pushed synchronously, BEFORE the await.
+  const willQueue = isBusy;
+  if (willQueue) { queuedPrompts.push(text); renderQueue(); }
+  try {
+    await api("/api/prompt", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, images }),
+    });
+  } catch (e) {
+    if (willQueue) { queuedPrompts.shift(); renderQueue(); } // never queued; drop the chip
+    addErrorWithRetry(e.message);
+  }
+}
+
 async function send() {
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
@@ -709,16 +776,33 @@ async function send() {
   scrollDown(true);
   pendingAttachments = [];
   renderAttachments();
-  try {
-    await api("/api/prompt", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: full,
-        images: images.map((a) => ({ mimeType: a.mimeType, dataBase64: a.dataBase64 })),
-      }),
-    });
-  } catch (e) {
-    addMessage("error", [{ type: "text", text: e.message }]);
+  await doPrompt(full, images);
+}
+
+// Error bubbles get a retry button when there's a prompt to resend
+function addErrorWithRetry(msg) {
+  const wrap = addMessage("error", [{ type: "text", text: msg }]);
+  if (lastPrompt) {
+    const retry = el("button", "retry-btn", "↻ retry");
+    retry.title = "Resend the last prompt";
+    retry.onclick = () => { wrap.remove(); doPrompt(lastPrompt.text, lastPrompt.images); };
+    wrap.appendChild(retry);
+  }
+  return wrap;
+}
+
+// Queued follow-ups: messages sent while a run is in flight sit in the SDK's
+// follow-up queue, invisible until delivered. This is a client-side mirror —
+// the server says "busy" at accept time, and each agent_start pops one.
+let queuedPrompts = [];
+function renderQueue() {
+  const wrap = $("#queue-wrap");
+  wrap.innerHTML = "";
+  wrap.classList.toggle("hidden", !queuedPrompts.length);
+  for (const q of queuedPrompts) {
+    const chip = el("span", "chip queued");
+    withIcon(chip, "⏳", q.length > 60 ? q.slice(0, 60) + "…" : q);
+    wrap.appendChild(chip);
   }
 }
 

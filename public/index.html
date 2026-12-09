@@ -51,6 +51,7 @@
 
     <button id="scroll-bottom" class="hidden" title="Scroll to bottom">↓</button>
     <div id="composer-wrap">
+      <div id="queue-wrap" class="hidden" title="Sent while Pi is working — queued and delivered in order"></div>
       <div id="attachments" class="hidden"></div>
       <div id="composer" title="Enter to send · Shift+Enter for newline · files land in ~/.uploads">
         <button id="attach-btn" title="Attach files">📎</button>
@@ -63,6 +64,7 @@
           <span id="ctx-label">ctx ?</span>
         </span>
         <span id="stats-meta"></span>
+        <button id="compact-btn" class="hidden" title="Summarise older context now (the /compact equivalent)">compact</button>
       </div>
       <div id="composer-note">Enter to send · Shift+Enter for newline · files land in <code>~/.uploads</code></div>
     </div>

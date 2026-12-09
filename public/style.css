@@ -152,6 +152,32 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 #ctx-wrap.warn #ctx-fill { background: #e6a23c; }
 #ctx-wrap.crit #ctx-fill { background: var(--error); }
 #stats-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#compact-btn {
+  background: none; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text-dim); font-size: 11px; font-family: inherit;
+  padding: 2px 8px; cursor: pointer; flex-shrink: 0;
+}
+#compact-btn:hover { color: var(--text); background: var(--panel); }
+#compact-btn:disabled { opacity: .5; cursor: default; }
+
+/* Queued follow-up chips above the composer */
+#queue-wrap {
+  max-width: 46rem; margin: 0 auto 6px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+}
+.chip.queued {
+  background: var(--panel); border: 1px dashed var(--border);
+  color: var(--text-dim); font-style: italic; max-width: 85%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Retry button on error bubbles */
+.retry-btn {
+  margin-top: 6px; display: block;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 12.5px; padding: 4px 12px; cursor: pointer;
+}
+.retry-btn:hover { background: var(--panel-hover); }
 #busy-dot { color: var(--accent); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .hidden { display: none !important; }

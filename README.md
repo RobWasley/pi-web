@@ -9,6 +9,9 @@ your sessions, your skills.
 
 ## Features
 
+- **Per-client sessions**: every browser gets its own active session — phone and laptop don't
+  fight over one conversation. Tabs of the same browser share a session (like ChatGPT tabs).
+  Sessions are created lazily, so booting the server opens no session files
 - **Chat** with streaming responses, syntax-highlighted markdown (highlight.js), collapsible
   thinking blocks and tool calls, copy-as-Markdown on replies
 - **Sessions**: sidebar list with search filter, new/open/rename/delete, resumes your most recent
@@ -23,7 +26,9 @@ your sessions, your skills.
 - **Images**: upload via paperclip (sent to vision-capable models as `ImageContent`); image paths
   appearing in replies or tool output (e.g. ComfyUI output) render as inline thumbnails
 - **Stats**: context-window usage bar per session, compaction count, turns, per-message duration,
-  first-token time, and token counts
+  first-token time, and token counts — plus a **compact** button once context passes 60%
+- **Queued follow-ups**: messages sent while Pi is working show as chips above the composer and
+  drain in order; error bubbles offer a retry
 - **MCP parity**: MCP servers from `~/.pi/agent/mcp.json` are loaded just like the CLI's
   (requires the bundled codemode extension, which is wired on by default)
 - **Mobile-friendly**: collapsible sidebar, scroll affordances
