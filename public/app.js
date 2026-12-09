@@ -46,6 +46,13 @@ function el(tag, cls, text) {
   return e;
 }
 
+// Emoji icon + label in one element; the icon gets .ico (grayscale filter)
+// so the label keeps its own colour (e.g. red error summaries).
+function withIcon(parent, icon, text) {
+  parent.appendChild(el("span", "ico", icon));
+  parent.appendChild(document.createTextNode(" " + text));
+}
+
 function scrollDown(force = false) {
   const chat = messagesEl.parentElement; // #chat is the scroll container
   if (!force && !atBottom) return; // don't yank the user back if they scrolled up
@@ -136,7 +143,9 @@ function renderBlock(container, block) {
   } else if (block.type === "thinking") {
     const d = el("details", "block thinking");
     if (viewSettings.expand) d.open = true;
-    d.appendChild(el("summary", null, block.redacted ? "💭 Thinking (redacted)" : "💭 Thinking"));
+    const ts = el("summary");
+    withIcon(ts, "💭", block.redacted ? "Thinking (redacted)" : "Thinking");
+    d.appendChild(ts);
     d.appendChild(el("div", "body", block.thinking || ""));
     container.appendChild(d);
   } else if (block.type === "toolCall") {
@@ -144,7 +153,9 @@ function renderBlock(container, block) {
     const d = el("details", "block tool" + (result?.isError ? " is-error" : ""));
     if (viewSettings.expand) d.open = true;
     const args = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments ?? {}, null, 2);
-    d.appendChild(el("summary", null, `🔧 ${block.name}`));
+    const ts = el("summary");
+    withIcon(ts, "🔧", block.name);
+    d.appendChild(ts);
     const body = el("div", "body");
     body.appendChild(el("div", "details-args", args.length > 1500 ? args.slice(0, 1500) + "…" : args));
     if (result) {
@@ -490,7 +501,9 @@ function handleEvent(ev) {
         if (!live.thinkingEl) {
           live.thinkingEl = el("details", "block thinking");
           if (viewSettings.expand) live.thinkingEl.open = true;
-          live.thinkingEl.appendChild(el("summary", null, "💭 Thinking"));
+          const ts = el("summary");
+          withIcon(ts, "💭", "Thinking");
+          live.thinkingEl.appendChild(ts);
           live.thinkingEl.appendChild(el("div", "body"));
           live.msgEl.prepend(live.thinkingEl);
         }
@@ -518,7 +531,9 @@ function handleEvent(ev) {
       if (!live) startLiveAssistant();
       const d = el("details", "block tool");
       if (viewSettings.expand) d.open = true;
-      d.appendChild(el("summary", null, `🔧 ${ev.toolName} `));
+      const ts = el("summary");
+      withIcon(ts, "🔧", ev.toolName);
+      d.appendChild(ts);
       const body = el("div", "body");
       const args = typeof ev.args === "string" ? ev.args : JSON.stringify(ev.args ?? {}, null, 2);
       body.appendChild(el("div", "details-args running", args.length > 1500 ? args.slice(0, 1500) + "…" : args));
@@ -654,7 +669,8 @@ function renderAttachments() {
   wrap.innerHTML = "";
   wrap.classList.toggle("hidden", !pendingAttachments.length);
   pendingAttachments.forEach((a, i) => {
-    const chip = el("span", "chip", `📄 ${a.name} (${Math.round(a.size / 1024)}KB)`);
+    const chip = el("span", "chip");
+    withIcon(chip, "📄", `${a.name} (${Math.round(a.size / 1024)}KB)`);
     const x = el("button", null, "×");
     x.onclick = () => { pendingAttachments.splice(i, 1); renderAttachments(); };
     chip.appendChild(x);

@@ -12,6 +12,9 @@
   --radius: 12px;
 }
 * { box-sizing: border-box; }
+/* Monochrome icons: desaturate emoji glyphs, keep label text colours intact */
+.ico { filter: grayscale(1); }
+#notify-btn, #scroll-bottom, .session-item .actions button, #composer button { filter: grayscale(1); }
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg);
