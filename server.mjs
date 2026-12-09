@@ -180,7 +180,26 @@ async function swapSession(newSession) {
 }
 
 async function boot() {
-  session = await makeSession(SessionManager.continueRecent(WORKSPACE));
+  // Concurrency guard: pi has no cross-process locking on session files, and the SDK
+  // can truncate-rewrite a file from a stale in-memory view. If the newest session was
+  // written moments ago it's likely an active TUI — start a fresh session instead of
+  // auto-opening it (see vault projects/pi-web.md, 2026-12-09 data-loss incident).
+  const GUARD_SEC = 30;
+  let mgr;
+  try {
+    const infos = await SessionManager.list(WORKSPACE);
+    const newest = infos.reduce((a, b) => (!a || new Date(b.modified) > new Date(a.modified) ? b : a), null);
+    const ageSec = newest ? (Date.now() - new Date(newest.modified).getTime()) / 1000 : Infinity;
+    if (newest && ageSec < GUARD_SEC) {
+      console.log(`pi-web: newest session was written ${Math.round(ageSec)}s ago (active TUI?) — starting a fresh session instead of auto-opening it`);
+      mgr = SessionManager.create(WORKSPACE);
+    } else {
+      mgr = SessionManager.continueRecent(WORKSPACE);
+    }
+  } catch {
+    mgr = SessionManager.continueRecent(WORKSPACE);
+  }
+  session = await makeSession(mgr);
   bindSession();
 }
 
@@ -337,6 +356,7 @@ app.get("/api/models", async (_req, res) => {
     res.json({
       models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name || m.id })),
       current: session?.model ? { provider: session.model.provider, id: session.model.id } : null,
+      thinkingLevel: session?.thinkingLevel ?? null,
     });
   } catch (e) { res.status(500).json({ error: String(e) }); }
 });
@@ -348,6 +368,55 @@ app.post("/api/model", async (req, res) => {
     if (!model) return res.status(400).json({ error: "unknown model" });
     await session.setModel(model); // session-only; pass {persist:true} to make it the global default
     res.json({ ok: true, model: { provider, id, name: model.name || id } });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// --- thinking level (clamped to the model's capabilities by the SDK) ---
+app.post("/api/thinking", (req, res) => {
+  try {
+    const { level } = req.body ?? {};
+    if (typeof level !== "string" || !level) return res.status(400).json({ error: "level required" });
+    session.setThinkingLevel(level);
+    res.json({ ok: true, level: session.thinkingLevel ?? null });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// --- full-transcript session search (name + first message + everything ever said) ---
+app.get("/api/sessions/search", async (req, res) => {
+  try {
+    const q = String(req.query.q ?? "").toLowerCase().trim();
+    if (!q) return res.json({ ids: [] });
+    const infos = await SessionManager.list(WORKSPACE);
+    const ids = infos
+      .filter((i) =>
+        (i.name || "").toLowerCase().includes(q) ||
+        (i.firstMessage || "").toLowerCase().includes(q) ||
+        (i.allMessagesText || "").toLowerCase().includes(q))
+      .map((i) => i.id);
+    res.json({ ids: ids.slice(0, 100) });
+  } catch (e) { res.status(500).json({ error: String(e) }); }
+});
+
+// --- fork from here: new session file with the path from root to just before
+// this user message (same primitive the TUI's /fork uses); the client puts the
+// message text back in the composer so you can tweak and resend there.
+app.post("/api/sessions/fork", async (req, res) => {
+  try {
+    if (busy) return res.status(409).json({ error: "wait for the current run to finish" });
+    const { entryId } = req.body ?? {};
+    const entry = typeof entryId === "string" ? session.sessionManager.getEntry(entryId) : undefined;
+    if (!entry || entry.type !== "message" || entry.message?.role !== "user") {
+      return res.status(400).json({ error: "not a user message in this session" });
+    }
+    let forkedPath = entry.parentId ? session.sessionManager.createBranchedSession(entry.parentId) : undefined;
+    if (!forkedPath) {
+      // First message of the session: a fresh session is the fork
+      forkedPath = SessionManager.create(WORKSPACE).getSessionFile();
+    }
+    if (!forkedPath) return res.status(500).json({ error: "failed to create forked session" });
+    const s = await makeSession(SessionManager.open(forkedPath));
+    await swapSession(s);
+    res.json({ ok: true, path: forkedPath });
   } catch (e) { res.status(500).json({ error: String(e) }); }
 });
 

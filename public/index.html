@@ -21,11 +21,15 @@
     <div id="session-list"></div>
     <div id="sidebar-footer">
       <div id="model-menu" class="hidden"></div>
+      <div id="thinking-menu" class="hidden"></div>
       <div id="view-toggles">
         <button id="toggle-expand" class="view-toggle" title="Auto-expand thinking & tool blocks"><span class="ico">🧠</span> expand</button>
         <button id="toggle-tail" class="view-toggle" title="Scroll expanded blocks to follow the output"><span class="ico">⤓</span> tail</button>
       </div>
-      <button id="model-chip" title="Switch model">—</button>
+      <div id="footer-row">
+        <button id="model-chip" title="Switch model">—</button>
+        <button id="thinking-chip" class="hidden" title="Thinking level">—</button>
+      </div>
     </div>
   </aside>
 
@@ -65,6 +69,7 @@
   </main>
 </div>
 <input type="file" id="file-input" multiple hidden>
+<div id="lightbox" class="hidden"><img alt=""></div>
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/highlight.min.js"></script>
 <script src="app.js"></script>

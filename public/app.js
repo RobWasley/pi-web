@@ -7,6 +7,7 @@ const sendBtn = $("#send-btn");
 const sessionListEl = $("#session-list");
 
 let state = null;              // last /api/state payload
+let isBusy = false;            // mirror of the busy flag for keyboard shortcuts
 let live = null;               // { msgEl, textEl, thinkingEl, toolArgs: {} } current streaming assistant message
 let rafPending = false;
 let pendingAttachments = [];   // [{name, path, mimeType, size, dataBase64}]
@@ -99,10 +100,24 @@ function renderMarkdown(target, text) {
   highlightCode(target);
 }
 
-// Syntax-highlight any fenced code blocks (hljs vendored from the pi SDK).
-// Nodes already carrying .hljs are skipped, so re-renders stay cheap.
+// Syntax-highlight fenced code blocks (hljs vendored from the pi SDK) and hang
+// a copy button on each (absolutely positioned — no layout shift).
 function highlightCode(target) {
+  target.querySelectorAll("pre").forEach((pre) => {
+    if (pre.querySelector(".copy-code")) return;
+    const btn = el("button", "copy-code", "⧉");
+    btn.title = "Copy code";
+    btn.onclick = async () => {
+      const code = pre.querySelector("code");
+      if (await copyText(code ? code.textContent : pre.textContent)) {
+        btn.textContent = "✓";
+        setTimeout(() => { btn.textContent = "⧉"; }, 1200);
+      }
+    };
+    pre.appendChild(btn);
+  });
   if (typeof hljs === "undefined") return;
+  // Nodes already carrying .hljs are skipped, so re-renders stay cheap.
   target.querySelectorAll("pre code:not(.hljs)").forEach((c) => {
     try { hljs.highlightElement(c); } catch { /* non-fatal */ }
   });
@@ -221,7 +236,7 @@ function addMessage(role, blocks, meta) {
     // Meta line under the bubble: send time + inline edit button (edit & resend
     // on history-rendered messages; entryId comes from the server)
     const metaEl = el("div", "msg-meta user-meta", fmtTime(meta?.ts));
-    if (meta?.entryId) metaEl.appendChild(makeEditButton(wrap, bubble, blocks, meta.entryId));
+    if (meta?.entryId) makeUserActions(wrap, bubble, blocks, meta.entryId).forEach((b) => metaEl.appendChild(b));
     if (metaEl.childNodes.length) wrap.appendChild(metaEl);
   } else if (role === "assistant") {
     for (const b of blocks || []) renderBlock(wrap, b);
@@ -248,11 +263,26 @@ function addMessage(role, blocks, meta) {
   return wrap;
 }
 
-function makeEditButton(wrap, bubble, blocks, entryId) {
+function makeUserActions(wrap, bubble, blocks, entryId) {
   const edit = el("button", "edit-btn", "✎");
   edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
   edit.onclick = () => startEdit(wrap, bubble, blocks, entryId);
-  return edit;
+  const fork = el("button", "fork-btn", "⑂");
+  fork.title = "Fork from here — a new session with history up to this message; the text lands in the composer";
+  fork.onclick = async () => {
+    const text = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+    try {
+      await api("/api/sessions/fork", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryId }),
+      });
+      // The switched broadcast re-renders the new session; put the text back in the composer
+      input.value = text;
+      autoresize();
+      input.focus();
+    } catch (e) { alert(`Fork failed: ${e.message}`); }
+  };
+  return [edit, fork];
 }
 
 // Inline editor for a user bubble: replace with textarea + save/cancel.
@@ -309,16 +339,33 @@ function renderTranscript() {
 
 // ---------- sidebar ----------
 let sessionFilter = "";
+let sessionSearchIds = null;   // Set of ids from the server's full-transcript search (null = local filter only)
+let searchTimer = null;
+let searchToken = 0;
 $("#session-search").addEventListener("input", (e) => {
   sessionFilter = e.target.value.trim().toLowerCase();
   renderSidebar();
+  const token = ++searchToken;
+  clearTimeout(searchTimer);
+  if (sessionFilter.length < 2) { sessionSearchIds = null; return; }
+  // ≥2 chars: also match against everything ever said in each session (server-side)
+  searchTimer = setTimeout(async () => {
+    try {
+      const r = await api(`/api/sessions/search?q=${encodeURIComponent(sessionFilter)}`);
+      if (token !== searchToken) return; // stale response
+      sessionSearchIds = new Set(r.ids);
+      renderSidebar();
+    } catch { /* keep the local filter */ }
+  }, 200);
 });
 
 function renderSidebar() {
   sessionListEl.innerHTML = "";
   let shown = 0;
   for (const s of state?.sessions ?? []) {
-    if (sessionFilter) {
+    if (sessionSearchIds) {
+      if (!sessionSearchIds.has(s.id)) continue;
+    } else if (sessionFilter) {
       const hay = `${s.name || ""} ${s.firstMessage || ""}`.toLowerCase();
       if (!hay.includes(sessionFilter)) continue;
     }
@@ -406,11 +453,18 @@ function setModelChip(model) {
   $("#model-chip").textContent = model ? `${model.name || model.id}` : "—";
 }
 
+function setThinkingChip(level) {
+  const chip = $("#thinking-chip");
+  chip.classList.toggle("hidden", !level);
+  chip.textContent = level ? `💭 ${level}` : "—";
+}
+
 function applyState(next) {
   state = next;
   renderSidebar();
   renderTranscript();
   setModelChip(state.model);
+  setThinkingChip(state.thinkingLevel);
   $("#session-title").textContent = state.sessionName || "Pi Web";
   $("#ws-path").textContent = state.workspace;
   setBusy(state.busy);
@@ -419,6 +473,7 @@ function applyState(next) {
 }
 
 function setBusy(b) {
+  isBusy = b;
   $("#busy-dot").classList.toggle("hidden", !b);
   sendBtn.classList.toggle("stop", !!b);
   sendBtn.textContent = b ? "■" : "➤";
@@ -437,7 +492,8 @@ async function syncUserEntryIds() {
     wraps.forEach((w, i) => {
       const metaEl = w.querySelector(".msg-meta");
       if (!metaEl || metaEl.querySelector(".edit-btn") || !users[i].entryId) return;
-      metaEl.appendChild(makeEditButton(w, w.querySelector(".bubble"), users[i].content, users[i].entryId));
+      makeUserActions(w, w.querySelector(".bubble"), users[i].content, users[i].entryId)
+        .forEach((b) => metaEl.appendChild(b));
     });
   } catch { /* non-fatal */ }
 }
@@ -581,6 +637,12 @@ function handleEvent(ev) {
 // ---------- SSE ----------
 function connectSSE() {
   const es = new EventSource("/api/events");
+  let opened = false;
+  es.onopen = () => {
+    if (!opened) { opened = true; return; }
+    // Reconnected after a drop or server restart: resync so the tab isn't stale
+    api("/api/state").then(applyState).catch(() => {});
+  };
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "event") handleEvent(msg.event);
@@ -604,13 +666,35 @@ function autoresize() {
   input.style.height = Math.min(input.scrollHeight, 200) + "px";
 }
 input.addEventListener("input", autoresize);
+
+// Prompt history recall: ↑/↓ on an empty composer walks recent sends.
+const PROMPT_HISTORY_KEY = "piweb-prompt-history";
+let promptHistory = [];
+try { promptHistory = JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY) || "[]"); } catch {}
+let histIdx = -1;
+function pushPromptHistory(text) {
+  if (!text || promptHistory[promptHistory.length - 1] === text) return;
+  promptHistory.push(text);
+  if (promptHistory.length > 30) promptHistory = promptHistory.slice(-30);
+  try { localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory)); } catch {}
+}
+
 input.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !input.value && promptHistory.length) {
+    e.preventDefault();
+    if (e.key === "ArrowUp") histIdx = histIdx <= 0 ? 0 : histIdx - 1;
+    else histIdx = histIdx <= 0 ? -1 : histIdx + 1;
+    input.value = histIdx === -1 ? "" : promptHistory[histIdx];
+    autoresize();
+  }
 });
 
 async function send() {
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
+  pushPromptHistory(text);
+  histIdx = -1;
   let full = text;
   if (pendingAttachments.length) {
     const lines = pendingAttachments.map((a) => `- ${a.path}`).join("\n");
@@ -679,8 +763,10 @@ function renderAttachments() {
 }
 
 $("#attach-btn").onclick = () => $("#file-input").click();
-$("#file-input").onchange = async (e) => {
-  for (const file of e.target.files) {
+
+// Shared by the paperclip, clipboard paste, and drag & drop
+async function handleFiles(fileList) {
+  for (const file of fileList) {
     if (file.size > 50 * 1024 * 1024) { alert(`${file.name} is over 50MB`); continue; }
     const dataBase64 = await new Promise((res, rej) => {
       const r = new FileReader();
@@ -696,9 +782,64 @@ $("#file-input").onchange = async (e) => {
       pendingAttachments.push({ name: file.name, path: up.path, mimeType: up.mimeType, size: up.size, dataBase64 });
     } catch (err) { alert(`Upload failed: ${err.message}`); }
   }
-  e.target.value = "";
   renderAttachments();
+}
+
+$("#file-input").onchange = (e) => {
+  handleFiles([...e.target.files]);
+  e.target.value = "";
 };
+
+// Paste (e.g. a screenshot) goes straight into the composer
+document.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();
+  handleFiles(files);
+});
+
+// Drag & drop anywhere on the page
+for (const evt of ["dragenter", "dragover"]) {
+  window.addEventListener(evt, (e) => { e.preventDefault(); document.body.classList.add("dragover"); });
+}
+window.addEventListener("dragleave", (e) => {
+  if (e.relatedTarget) return; // still inside the window
+  document.body.classList.remove("dragover");
+});
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  document.body.classList.remove("dragover");
+  const files = [...(e.dataTransfer?.files || [])];
+  if (files.length) handleFiles(files);
+});
+
+// ---------- image lightbox ----------
+$("#lightbox").onclick = () => $("#lightbox").classList.add("hidden");
+messagesEl.addEventListener("click", (e) => {
+  const img = e.target.closest("img.inline-img, img.user-img");
+  if (!img) return;
+  e.preventDefault(); // the inline ones sit inside <a target="_blank"> links
+  $("#lightbox img").src = img.src;
+  $("#lightbox").classList.remove("hidden");
+});
+
+// ---------- global keyboard shortcuts ----------
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
+    if (!$("#thinking-menu").classList.contains("hidden")) { $("#thinking-menu").classList.add("hidden"); return; }
+    if (!$("#lightbox").classList.contains("hidden")) { $("#lightbox").classList.add("hidden"); return; }
+    if (document.querySelector("textarea.edit-area")) return; // the inline editor's own Esc cancels
+    if (isBusy) api("/api/stop", { method: "POST" }).catch(() => {});
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const s = $("#session-search");
+    s.focus();
+    s.select();
+  }
+});
 
 // ---------- model dropdown ----------
 $("#model-chip").onclick = async () => {
@@ -730,10 +871,36 @@ $("#model-chip").onclick = async () => {
 };
 document.addEventListener("click", (e) => {
   if (!e.target.closest("#model-menu") && !e.target.closest("#model-chip")) $("#model-menu").classList.add("hidden");
+  if (!e.target.closest("#thinking-menu") && !e.target.closest("#thinking-chip")) $("#thinking-menu").classList.add("hidden");
 });
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") $("#model-menu").classList.add("hidden");
-});
+
+// ---------- thinking level dropdown ----------
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+$("#thinking-chip").onclick = async () => {
+  const menuEl = $("#thinking-menu");
+  if (!menuEl.classList.contains("hidden")) { menuEl.classList.add("hidden"); return; }
+  let data;
+  try { data = await api("/api/models"); } catch (e) { alert(`Could not load models: ${e.message}`); return; }
+  menuEl.innerHTML = "";
+  for (const lvl of THINKING_LEVELS) {
+    const isCurrent = data.thinkingLevel === lvl;
+    const item = el("div", "model-item" + (isCurrent ? " current" : ""));
+    item.appendChild(el("span", "m-name", (isCurrent ? "✓ " : "") + lvl));
+    item.onclick = async () => {
+      menuEl.classList.add("hidden");
+      try {
+        const r = await api("/api/thinking", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ level: lvl }),
+        });
+        if (state) state.thinkingLevel = r.level;
+        setThinkingChip(r.level);
+      } catch (e) { alert(`Thinking level change failed: ${e.message}`); }
+    };
+    menuEl.appendChild(item);
+  }
+  menuEl.classList.remove("hidden");
+};
 
 // ---------- run-finished notification ----------
 // Real Notifications need a secure context — absent on LAN http — so the
