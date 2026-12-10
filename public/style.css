@@ -167,6 +167,20 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 #compact-btn:hover { color: var(--text); background: var(--panel); }
 #compact-btn:disabled { opacity: .5; cursor: default; }
 
+/* Working status verb above the composer (Claude Code style) */
+#busy-status {
+  max-width: 46rem; margin: 0 auto 6px;
+  color: var(--text-dim); font-size: 12.5px; font-style: italic;
+  display: flex; align-items: baseline;
+}
+#busy-verb.verb-in { animation: verbfade .35s ease; }
+@keyframes verbfade { from { opacity: 0; } }
+#busy-status .busy-dots { color: var(--accent); font-weight: 700; }
+#busy-status .busy-dots span { display: inline-block; animation: busydot 1.2s infinite; }
+#busy-status .busy-dots span:nth-child(2) { animation-delay: .2s; }
+#busy-status .busy-dots span:nth-child(3) { animation-delay: .4s; }
+@keyframes busydot { 0%, 60%, 100% { opacity: .15; } 30% { opacity: 1; } }
+
 /* Queued follow-up chips above the composer */
 #queue-wrap {
   max-width: 46rem; margin: 0 auto 6px;

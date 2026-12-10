@@ -529,9 +529,34 @@ function applyState(next) {
   fetchStats();
 }
 
+// Working status verb (Claude Code style): a whimsical gerund above the
+// composer while a run is busy, rotating every few seconds, never twice in a row.
+const BUSY_VERBS = ["Honking", "Deliberating", "Discombobulating", "Puzzling",
+  "Pondering", "Reticulating", "Marinating", "Percolating", "Wrangling",
+  "Contemplating", "Schlepping", "Brewing"];
+let busyVerbTimer = null;
+let lastBusyVerb = -1;
+
+function rotateBusyVerb() {
+  let i;
+  do { i = Math.floor(Math.random() * BUSY_VERBS.length); } while (i === lastBusyVerb);
+  lastBusyVerb = i;
+  const v = $("#busy-verb");
+  v.textContent = BUSY_VERBS[i];
+  v.classList.remove("verb-in"); void v.offsetWidth; v.classList.add("verb-in");
+}
+
+function setBusyStatus(b) {
+  const st = $("#busy-status");
+  clearInterval(busyVerbTimer); busyVerbTimer = null;
+  st.classList.toggle("hidden", !b);
+  if (b) { rotateBusyVerb(); busyVerbTimer = setInterval(rotateBusyVerb, 2800); }
+}
+
 function setBusy(b) {
   isBusy = b;
   $("#busy-dot").classList.toggle("hidden", !b);
+  setBusyStatus(b);
   sendBtn.classList.toggle("stop", !!b);
   sendBtn.textContent = b ? "■" : "➤";
   sendBtn.title = b ? "Stop" : "Send";
