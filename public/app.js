@@ -4,6 +4,7 @@ const messagesEl = $("#messages");
 const emptyHint = $("#empty-hint");
 const input = $("#input");
 const sendBtn = $("#send-btn");
+const stopBtn = $("#stop-btn");
 const sessionListEl = $("#session-list");
 
 let state = null;              // last /api/state payload
@@ -668,23 +669,51 @@ function setBusyStatus(b) {
   clearInterval(busyVerbTimer); busyVerbTimer = null;
   clearInterval(busyTickTimer); busyTickTimer = null;
   st.classList.toggle("hidden", !b);
-  if (b) {
-    rotateBusyVerb();
-    busyVerbTimer = setInterval(rotateBusyVerb, 2800);
-    updateBusyElapsed();
-    busyTickTimer = setInterval(updateBusyElapsed, 1000);
-  } else {
-    $("#busy-elapsed").textContent = "";
-  }
+  if (b) refreshBusyVerb();
+  else $("#busy-elapsed").textContent = "";
 }
+
+// Whimsy verb + elapsed tick, except while a steer is pending: then the line
+// says "Steering" plainly — that's the informative state, whimsy resumes after.
+function refreshBusyVerb() {
+  if (!isBusy) return;
+  clearInterval(busyVerbTimer); busyVerbTimer = null;
+  clearInterval(busyTickTimer); busyTickTimer = null;
+  if (queuedPrompts.some((q) => q.mode === "steer")) {
+    $("#busy-verb").textContent = "Steering";
+    $("#busy-elapsed").textContent = "";
+    return;
+  }
+  rotateBusyVerb();
+  busyVerbTimer = setInterval(rotateBusyVerb, 2800);
+  updateBusyElapsed();
+  busyTickTimer = setInterval(updateBusyElapsed, 1000);
+}
+
+// Send mode while busy: "steer" (default) or "queue". Only matters mid-run.
+let sendMode = "steer";
+try { if (localStorage.getItem("piweb-send-mode") === "queue") sendMode = "queue"; } catch {}
+function renderModeToggle() {
+  $("#mode-steer").classList.toggle("active", sendMode === "steer");
+  $("#mode-queue").classList.toggle("active", sendMode === "queue");
+  updateSendBtn();
+}
+$("#mode-steer").onclick = () => { sendMode = "steer"; try { localStorage.setItem("piweb-send-mode", "steer"); } catch {} renderModeToggle(); };
+$("#mode-queue").onclick = () => { sendMode = "queue"; try { localStorage.setItem("piweb-send-mode", "queue"); } catch {} renderModeToggle(); };
 
 function setBusy(b) {
   isBusy = b;
   $("#busy-dot").classList.toggle("hidden", !b);
   setBusyStatus(b);
-  sendBtn.classList.toggle("stop", !!b);
-  sendBtn.textContent = b ? "■" : "➤";
-  sendBtn.title = b ? "Stop" : "Send";
+  stopBtn.classList.toggle("hidden", !b);
+  updateSendBtn();
+}
+
+function updateSendBtn() {
+  sendBtn.textContent = isBusy ? (sendMode === "steer" ? "⚡" : "⏳") : "➤";
+  sendBtn.title = !isBusy ? "Send"
+    : sendMode === "steer" ? "Steer — inject into the current run at the next turn boundary"
+    : "Queue — deliver when the run finishes";
 }
 
 // After a run, optimistic user bubbles (added client-side at send time) lack
@@ -841,6 +870,16 @@ function handleEvent(ev) {
       scrollDown();
       break;
     }
+    case "queue_update":
+      // Authoritative queue state from the SDK (fired on enqueue AND delivery):
+      // replaces the optimistic mirror wholesale. Steering messages are pending
+      // injection at the next turn boundary; followUps wait for the run to end.
+      queuedPrompts = [
+        ...(ev.steering ?? []).map((t) => ({ text: t, mode: "steer" })),
+        ...(ev.followUp ?? []).map((t) => ({ text: t, mode: "queue" })),
+      ];
+      renderQueue();
+      break;
     case "error":
       addErrorWithRetry(ev.message || "error");
       break;
@@ -931,11 +970,11 @@ async function doPrompt(text, images) {
   // drains. The mirror is synced on the same SSE stream, so ordering holds —
   // hence the chip is pushed synchronously, BEFORE the await.
   const willQueue = isBusy;
-  if (willQueue) { queuedPrompts.push(text); renderQueue(); }
+  if (willQueue) { queuedPrompts.push({ text, mode: sendMode }); renderQueue(); }
   try {
     await api("/api/prompt", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, images }),
+      body: JSON.stringify({ text, images, mode: sendMode }),
     });
   } catch (e) {
     if (willQueue) { queuedPrompts.shift(); renderQueue(); } // never queued; drop the chip
@@ -981,22 +1020,22 @@ function addErrorWithRetry(msg) {
 // Queued follow-ups: messages sent while a run is in flight sit in the SDK's
 // follow-up queue, invisible until delivered. This is a client-side mirror —
 // the server says "busy" at accept time, and each agent_start pops one.
-let queuedPrompts = [];
+let queuedPrompts = []; // [{ text, mode: "steer" | "queue" }]; mirror of the SDK queues
 function renderQueue() {
   const wrap = $("#queue-wrap");
   wrap.innerHTML = "";
   wrap.classList.toggle("hidden", !queuedPrompts.length);
   for (const q of queuedPrompts) {
     const chip = el("span", "chip queued");
-    withIcon(chip, "⏳", q.length > 60 ? q.slice(0, 60) + "…" : q);
+    chip.title = q.mode === "steer" ? "Steering — joins the current run at the next turn boundary" : "Queued — delivered when the run finishes";
+    withIcon(chip, q.mode === "steer" ? "⚡" : "⏳", q.text.length > 60 ? q.text.slice(0, 60) + "…" : q.text);
     wrap.appendChild(chip);
   }
+  refreshBusyVerb();
 }
 
-sendBtn.onclick = () => {
-  if (sendBtn.classList.contains("stop")) api("/api/stop", { method: "POST" });
-  else send();
-};
+sendBtn.onclick = () => send();
+stopBtn.onclick = () => api("/api/stop", { method: "POST" });
 
 $("#new-chat").onclick = () => api("/api/sessions/new", { method: "POST" });
 function setSidebar(hidden) {
@@ -1300,6 +1339,7 @@ $("#toggle-tail").onclick = () => {
   refreshViewToggles();
 };
 refreshViewToggles();
+renderModeToggle();
 
 // ---------- boot ----------
 connectSSE();

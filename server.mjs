@@ -448,11 +448,13 @@ app.delete("/api/sessions/:id", async (req, res) => {
 
 app.post("/api/prompt", async (req, res) => {
   try {
-    const { text, images } = req.body ?? {};
+    const { text, images, mode } = req.body ?? {};
     if (typeof text !== "string" || (!text.trim() && !images?.length)) {
       return res.status(400).json({ error: "empty prompt" });
     }
-    const opts = { streamingBehavior: "followUp" };
+    // While busy: "steer" (default) injects at the next turn boundary, "queue"
+    // waits for the run to finish. Idle prompts ignore it (nothing to steer into).
+    const opts = { streamingBehavior: mode === "queue" ? "followUp" : "steer" };
     if (Array.isArray(images) && images.length) {
       opts.images = images.map((i) => ({ type: "image", mimeType: i.mimeType, data: i.dataBase64 }));
     }
@@ -463,7 +465,7 @@ app.post("/api/prompt", async (req, res) => {
     // content — no prompt text, no image data) so silent failures leave a trace
     // in journalctl instead of only going to the SSE stream.
     const imgs = Array.isArray(images) ? images.length : 0;
-    console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt accepted (${text.length} chars${imgs ? `, ${imgs} image(s)` : ""}${wasBusy ? ", queued" : ""})`);
+    console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt accepted (${text.length} chars${imgs ? `, ${imgs} image(s)` : ""}${wasBusy ? (opts.streamingBehavior === "steer" ? ", steering" : ", queued") : ""})`);
     const s = e.session;
     s.prompt(text, opts)
       .then(() => console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt run finished`))
