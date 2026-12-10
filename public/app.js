@@ -744,6 +744,17 @@ function pushPromptHistory(text) {
 }
 
 input.addEventListener("keydown", (e) => {
+  const menuOpen = !hintMenu.classList.contains("hidden");
+  if (menuOpen) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      hintIdx = (hintIdx + (e.key === "ArrowDown" ? 1 : -1) + hintMatches.length) % hintMatches.length;
+      renderHintItems();
+      return;
+    }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); pickHint(); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hideHintMenu(); return; }
+  }
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !input.value && promptHistory.length) {
     e.preventDefault();
@@ -782,6 +793,7 @@ async function doPrompt(text, images) {
 }
 
 async function send() {
+  hideHintMenu();
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
   pushPromptHistory(text);
@@ -980,7 +992,59 @@ $("#model-chip").onclick = async () => {
 document.addEventListener("click", (e) => {
   if (!e.target.closest("#model-menu") && !e.target.closest("#model-chip")) $("#model-menu").classList.add("hidden");
   if (!e.target.closest("#thinking-menu") && !e.target.closest("#thinking-chip")) $("#thinking-menu").classList.add("hidden");
+  if (!e.target.closest("#hint-menu")) hideHintMenu();
 });
+
+// ---------- @hint autocomplete ----------
+// @docs/@web/@ha are aliases for MCP servers; any server in mcp.json also works
+// under its raw name. Resolution lives server-side (the hint extension in
+// server.mjs injects the source-priority steer via before_agent_start); this
+// is just the picker.
+let hintTokens = [];
+api("/api/hints").then((r) => { hintTokens = r.tokens; }).catch(() => {});
+const hintMenu = $("#hint-menu");
+let hintIdx = 0;
+let hintMatches = [];
+
+function hintPartialAtCaret() {
+  const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+  const m = before.match(/(^|\s)@([A-Za-z0-9_-]*)$/);
+  return m ? m[2].toLowerCase() : null; // null = no token being typed
+}
+function renderHintItems() {
+  hintMenu.innerHTML = "";
+  hintMatches.forEach((t, i) => {
+    const item = el("div", "hint-item" + (i === hintIdx ? " active" : ""));
+    item.appendChild(el("span", "hint-token" + (t.raw ? " raw" : ""), "@" + t.token));
+    item.appendChild(el("span", "hint-desc", t.desc));
+    // mousedown (not click) so the textarea keeps focus
+    item.onmousedown = (ev) => { ev.preventDefault(); hintIdx = i; pickHint(); };
+    hintMenu.appendChild(item);
+  });
+}
+function updateHintMenu() {
+  const partial = hintPartialAtCaret();
+  if (partial === null || !hintTokens.length) { hideHintMenu(); return; }
+  hintMatches = hintTokens.filter((t) => t.token.startsWith(partial));
+  if (!hintMatches.length) { hideHintMenu(); return; }
+  hintIdx = Math.min(hintIdx, hintMatches.length - 1);
+  renderHintItems();
+  hintMenu.classList.remove("hidden");
+}
+function hideHintMenu() { hintMenu.classList.add("hidden"); hintMatches = []; hintIdx = 0; }
+function pickHint() {
+  const t = hintMatches[hintIdx];
+  if (!t) { hideHintMenu(); return; }
+  const pos = input.selectionStart ?? input.value.length;
+  const stripped = input.value.slice(0, pos).replace(/@[A-Za-z0-9_-]*$/, "");
+  input.value = stripped + "@" + t.token + " " + input.value.slice(pos);
+  const caret = stripped.length + t.token.length + 2;
+  input.focus();
+  input.setSelectionRange(caret, caret);
+  hideHintMenu();
+  autoresize();
+}
+input.addEventListener("input", () => { hintIdx = 0; updateHintMenu(); });
 
 // ---------- thinking level dropdown ----------
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

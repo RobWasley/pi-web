@@ -29,6 +29,10 @@ your sessions, your skills.
   first-token time, and token counts — plus a **compact** button once context passes 60%
 - **Queued follow-ups**: messages sent while Pi is working show as chips above the composer and
   drain in order; error bubbles offer a retry
+- **@source hints**: type `@docs` (manuals/docsearch), `@web` (live web/crw) or `@ha`
+  (Home Assistant) in a message — or any raw `mcp.json` server name — and the run gets a
+  source-priority steer for that turn only. Autocomplete on `@`; the message stays untouched
+  in the transcript
 - **MCP parity**: MCP servers from `~/.pi/agent/mcp.json` are loaded just like the CLI's
   (requires the bundled codemode extension, which is wired on by default)
 - **Mobile-friendly**: collapsible sidebar, scroll affordances

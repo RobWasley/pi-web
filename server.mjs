@@ -42,12 +42,71 @@ async function makeSession(sessionManager) {
     extensionFactories: [
       sdk.createCodemodeExtension({ mode: "on" }),
       sdk.createMcpExtension(),
+      createHintExtension(),
     ],
   });
   await resourceLoader.reload();
   const { session: s } = await createAgentSession({ resourceLoader, sessionManager, cwd: WORKSPACE });
   await s.bindExtensions({});
   return s;
+}
+
+// ---- @hint tokens (source-priority mentions) ----
+// @docs/@web/@ha are memorable aliases; any server configured in mcp.json also
+// works under its raw name, so a growing MCP stack needs no code change here.
+const HINT_ALIASES = { docs: "docsearch", web: "crw", ha: "ha-mcp" };
+const HINT_DESCRIPTIONS = {
+  docsearch: "hardware/appliance manuals, datasheets, service guides",
+  crw: "live web search, page reading, scraping",
+  "ha-mcp": "Home Assistant devices, entities, energy",
+};
+function mcpServerNames() {
+  try { return Object.keys(JSON.parse(readFileSync(join(AGENT_DIR, "mcp.json"), "utf8")).mcpServers ?? {}); }
+  catch { return []; }
+}
+function resolveHintToken(tok) {
+  const t = String(tok).toLowerCase();
+  const servers = mcpServerNames();
+  const target = HINT_ALIASES[t] ?? (servers.includes(t) ? t : null);
+  return target && servers.includes(target) ? target : null;
+}
+function hintTokens() {
+  const servers = mcpServerNames();
+  const out = [];
+  for (const [alias, target] of Object.entries(HINT_ALIASES))
+    if (servers.includes(target))
+      out.push({ token: alias, server: target, desc: HINT_DESCRIPTIONS[target] ?? "MCP server tools" });
+  for (const s of servers)
+    out.push({ token: s, server: s, desc: HINT_DESCRIPTIONS[s] ?? "MCP server tools", raw: true });
+  return out;
+}
+
+// before_agent_start: when the prompt carries @docs/@web/@ha (or a raw server
+// name), append a source-priority instruction for this run only. The user's
+// message is left untouched in the transcript — the steer lives in the system
+// prompt, where the model actually obeys it. Soft steer, not a tool gate.
+function createHintExtension() {
+  return (pi) => {
+    pi.on("before_agent_start", (event) => {
+      if (typeof event.prompt !== "string") return;
+      const found = [];
+      for (const m of event.prompt.matchAll(/(^|\s)@([A-Za-z0-9_-]+)/g)) {
+        const server = resolveHintToken(m[2]);
+        if (server && !found.includes(server)) found.push(server);
+      }
+      if (!found.length) return;
+      console.log(`pi-web: @hint -> ${found.join(", ")}`);
+      const lines = found.map((s) => {
+        const alias = Object.keys(HINT_ALIASES).find((a) => HINT_ALIASES[a] === s);
+        return `- @${alias ?? s} maps to the **${s}** MCP server (${HINT_DESCRIPTIONS[s] ?? "MCP server tools"}). Treat its tools as the primary source for this request.`;
+      });
+      return {
+        systemPrompt: event.systemPrompt +
+          "\n\n## Source-priority hint (user @-mention)\n" + lines.join("\n") +
+          "\nOther tools remain available — use judgement if the request genuinely needs a different source.",
+      };
+    });
+  };
 }
 
 const SESSIONS_ROOT = join(AGENT_DIR, "sessions");
@@ -435,6 +494,10 @@ app.post("/api/compact", async (req, res) => {
 });
 
 // --- models (dropdown in the sidebar footer) ---
+app.get("/api/hints", (_req, res) => {
+  res.json({ tokens: hintTokens() });
+});
+
 app.get("/api/models", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
