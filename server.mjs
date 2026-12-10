@@ -54,7 +54,7 @@ async function makeSession(sessionManager) {
 // ---- @hint tokens (source-priority mentions) ----
 // @docs/@web/@ha are memorable aliases; any server configured in mcp.json also
 // works under its raw name, so a growing MCP stack needs no code change here.
-const HINT_ALIASES = { docs: "docsearch", web: "crw", ha: "ha-mcp" };
+const HINT_ALIASES = { docs: "docsearch", web: "crw" }; // Rob: docs/web are the everyday two; ha-mcp stays raw-only
 const HINT_DESCRIPTIONS = {
   docsearch: "hardware/appliance manuals, datasheets, service guides",
   crw: "live web search, page reading, scraping",
