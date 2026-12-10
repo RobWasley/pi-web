@@ -15,7 +15,7 @@
 * { box-sizing: border-box; }
 /* Monochrome icons: desaturate emoji glyphs, keep label text colours intact */
 .ico { filter: grayscale(1); }
-#notify-btn, #scroll-bottom, #thinking-chip, .session-item .actions button, #composer button { filter: grayscale(1); }
+#notify-btn, #export-btn, #scroll-bottom, #thinking-chip, .session-item .actions button, #composer button { filter: grayscale(1); }
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg);
@@ -75,7 +75,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 }
 .session-item .actions button:hover { color: var(--text); background: var(--panel-hover); }
 #sidebar-footer { padding: 10px 14px; border-top: 1px solid var(--border); position: relative; }
-#view-toggles { display: flex; gap: 6px; margin-bottom: 8px; }
+#view-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .view-toggle {
   flex: 1; padding: 4px 6px;
   background: none; border: 1px solid var(--border); border-radius: 6px;
@@ -112,7 +112,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 .model-item .m-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-item .m-prov { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
 
-#notify-btn {
+#notify-btn, #export-btn {
   background: none; border: none; cursor: pointer;
   font-size: 14px; padding: 2px 4px; border-radius: 4px;
 }
