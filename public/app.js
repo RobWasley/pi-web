@@ -355,7 +355,51 @@ function renderTranscript() {
     if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content, m);
     // toolResult messages render inside their toolCall block
   }
+  groupToolWall();
   applyTailScroll(); // tail on: land expanded blocks on their newest output
+}
+
+// Tool-call walls: runs of consecutive tool-ish assistant messages (thinking
+// + bash call + stats line, no prose) render as a stack of identical-looking
+// rows. Collapse each run of ≥2 into one "N tool calls" group, keeping every
+// block and meta line inside. Live (streaming) messages are excluded —
+// grouping only touches settled wrappers — and a run directly after an existing
+// group is absorbed into it, so a wall that grows during a run stays one group.
+const WALL_SEL = "details.block.thinking, details.block.tool, .msg-meta";
+function groupToolWall() {
+  const isWallWrap = (k) => k.classList?.contains("msg") && k.classList.contains("assistant")
+    && !k.classList.contains("live")
+    && !!k.querySelector(":scope > details.block.tool")
+    && [...k.children].every((c) => c.matches(WALL_SEL));
+  let kids = [...messagesEl.children];
+  let i = 0;
+  while (i < kids.length) {
+    if (!isWallWrap(kids[i])) { i++; continue; }
+    let j = i;
+    while (j < kids.length && isWallWrap(kids[j])) j++;
+    const run = kids.slice(i, j);
+    const prev = kids[i - 1];
+    let group = prev?.classList?.contains("tool-group") ? prev : null;
+    if (!group && run.length < 2) { i = j; continue; } // a lone tool call stays bare
+    if (!group) {
+      group = el("details", "block tool-group");
+      group.open = viewSettings.expandTools;
+      group.appendChild(el("summary"));
+      messagesEl.insertBefore(group, kids[i]);
+    }
+    for (const k of run) {
+      for (const c of [...k.children]) {
+        if (c.matches(WALL_SEL)) group.appendChild(c);
+      }
+      k.remove();
+    }
+    const n = group.querySelectorAll(":scope > details.block.tool").length;
+    const ts = group.querySelector("summary");
+    ts.textContent = "";
+    withIcon(ts, "🔧", `${n} tool calls`);
+    kids = [...messagesEl.children]; // indices shifted; resume after the group
+    i = kids.indexOf(group) + 1;
+  }
 }
 
 // ---------- sidebar ----------
@@ -520,13 +564,21 @@ function setThinkingChip(level) {
   chip.textContent = level ? `💭 ${level}` : "—";
 }
 
+// Topbar title: the saved session name, else the same derivation the sidebar
+// uses (name → first message), else the app name.
+function currentTitle() {
+  if (state?.sessionName) return state.sessionName;
+  const s = (state?.sessions ?? []).find((x) => x.id === state?.sessionId);
+  return s?.name || s?.firstMessage || "Pi Web";
+}
+
 function applyState(next) {
   state = next;
   renderSidebar();
   renderTranscript();
   setModelChip(state.model);
   setThinkingChip(state.thinkingLevel);
-  $("#session-title").textContent = state.sessionName || "Pi Web";
+  $("#session-title").textContent = currentTitle();
   $("#ws-path").textContent = state.workspace;
   setBusy(state.busy);
   forceBottom(); // land at the newest message, not the top
@@ -539,7 +591,15 @@ const BUSY_VERBS = ["Honking", "Deliberating", "Discombobulating", "Puzzling",
   "Pondering", "Reticulating", "Marinating", "Percolating", "Wrangling",
   "Contemplating", "Schlepping", "Brewing"];
 let busyVerbTimer = null;
+let busyTickTimer = null;
 let lastBusyVerb = -1;
+
+// Elapsed run time next to the verb; runStart is null when we reconnected
+// mid-run, in which case we simply show nothing rather than a wrong number.
+function updateBusyElapsed() {
+  const e = $("#busy-elapsed");
+  e.textContent = runStart != null ? `· ${Math.round((performance.now() - runStart) / 1000)}s` : "";
+}
 
 function rotateBusyVerb() {
   let i;
@@ -553,8 +613,16 @@ function rotateBusyVerb() {
 function setBusyStatus(b) {
   const st = $("#busy-status");
   clearInterval(busyVerbTimer); busyVerbTimer = null;
+  clearInterval(busyTickTimer); busyTickTimer = null;
   st.classList.toggle("hidden", !b);
-  if (b) { rotateBusyVerb(); busyVerbTimer = setInterval(rotateBusyVerb, 2800); }
+  if (b) {
+    rotateBusyVerb();
+    busyVerbTimer = setInterval(rotateBusyVerb, 2800);
+    updateBusyElapsed();
+    busyTickTimer = setInterval(updateBusyElapsed, 1000);
+  } else {
+    $("#busy-elapsed").textContent = "";
+  }
 }
 
 function setBusy(b) {
@@ -590,7 +658,7 @@ let lastTTFT = null;      // measured time-to-first-token of the current run
 
 function startLiveAssistant() {
   live = {
-    msgEl: el("div", "msg assistant"),
+    msgEl: el("div", "msg assistant live"),
     textEl: null,
     thinkingEl: null,
     toolEls: {},
@@ -670,7 +738,8 @@ function handleEvent(ev) {
         if (lastTTFT != null) { meta.ttft = lastTTFT; lastTTFT = null; } // TTFT belongs to the run's first reply
         const wrap = addMessage("assistant", ev.message.content, meta);
         live.msgEl.replaceWith(wrap);
-        applyTailScroll(wrap);
+        groupToolWall();
+        applyTailScroll();
         live = null;
       }
       break;
@@ -1170,7 +1239,7 @@ function bindExpandToggle(btnId, key, blockSel, lsKey) {
   };
 }
 bindExpandToggle("#toggle-expand-think", "expandThink", "details.block.thinking", "piweb-view-expand-think");
-bindExpandToggle("#toggle-expand-tool", "expandTools", "details.block.tool", "piweb-view-expand-tools");
+bindExpandToggle("#toggle-expand-tool", "expandTools", "details.block.tool, details.tool-group", "piweb-view-expand-tools");
 $("#toggle-tail").onclick = () => {
   viewSettings.tail = !viewSettings.tail;
   try { localStorage.setItem("piweb-view-tail", viewSettings.tail ? "1" : "0"); } catch {}

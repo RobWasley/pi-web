@@ -10,6 +10,7 @@
   --border: #3a3a3a;
   --error: #ef5350;
   --radius: 12px;
+  --col-w: 100rem; /* transcript + composer column width */
 }
 * { box-sizing: border-box; }
 /* Monochrome icons: desaturate emoji glyphs, keep label text colours intact */
@@ -141,7 +142,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 
 /* Stats row under the composer */
 #stats-row {
-  max-width: 46rem; margin: 7px auto 0;
+  max-width: var(--col-w); margin: 7px auto 0;
   display: flex; align-items: center; justify-content: center; gap: 10px;
   font-size: 11.5px; color: var(--text-dim);
   font-family: ui-monospace, monospace;
@@ -169,10 +170,11 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 
 /* Working status verb above the composer (Claude Code style) */
 #busy-status {
-  max-width: 46rem; margin: 0 auto 6px;
+  max-width: var(--col-w); margin: 0 auto 6px;
   color: var(--text-dim); font-size: 12.5px; font-style: italic;
   display: flex; align-items: baseline;
 }
+#busy-elapsed { margin-left: 6px; font-style: normal; font-variant-numeric: tabular-nums; }
 #busy-verb.verb-in { animation: verbfade .35s ease; }
 @keyframes verbfade { from { opacity: 0; } }
 #busy-status .busy-dots { color: var(--accent); font-weight: 700; }
@@ -183,7 +185,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 
 /* Queued follow-up chips above the composer */
 #queue-wrap {
-  max-width: 46rem; margin: 0 auto 6px;
+  max-width: var(--col-w); margin: 0 auto 6px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
 }
 .chip.queued {
@@ -213,7 +215,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
   box-shadow: 0 2px 8px rgba(0,0,0,.4);
 }
 #scroll-bottom:hover { background: var(--panel-hover); }
-#messages { max-width: 100rem; margin: 0 auto; padding: 8px 20px 24px; }
+#messages { max-width: var(--col-w); margin: 0 auto; padding: 8px 20px 24px; }
 #empty-hint {
   max-width: 46rem; margin: 18vh auto 0; padding: 0 20px;
   color: var(--text-dim); text-align: center;
@@ -306,6 +308,9 @@ details.block .body {
   max-height: 150px; overflow-y: auto;
 }
 details.block.tool summary { font-family: ui-monospace, monospace; }
+/* Grouped wall of consecutive tool-only messages (see groupToolWall) */
+details.tool-group > .msg-meta { padding: 2px 12px 6px; }
+details.tool-group summary { font-weight: 600; }
 details.block.tool.is-error summary { color: var(--error); }
 .details-args { color: var(--text-dim); opacity: .8; margin-bottom: 6px; }
 .running::after { content: " …"; animation: pulse 1.2s infinite; }
@@ -325,7 +330,7 @@ details.block.tool.is-error summary { color: var(--error); }
 /* ---------- Composer ---------- */
 #composer-wrap { padding: 8px 20px 14px; }
 #attachments {
-  max-width: 46rem; margin: 0 auto 6px;
+  max-width: var(--col-w); margin: 0 auto 6px;
   display: flex; flex-wrap: wrap; gap: 6px;
 }
 .chip {
@@ -335,7 +340,7 @@ details.block.tool.is-error summary { color: var(--error); }
 }
 .chip button { background: none; border: none; color: var(--text-dim); cursor: pointer; }
 #composer {
-  max-width: 46rem; margin: 0 auto;
+  max-width: var(--col-w); margin: 0 auto;
   display: flex; align-items: flex-end; gap: 6px;
   background: var(--panel); border-radius: 24px; padding: 8px 10px;
   position: relative;
@@ -369,7 +374,7 @@ details.block.tool.is-error summary { color: var(--error); }
   color: var(--text); font: inherit; max-height: 200px; padding: 6px 2px;
 }
 #composer-note {
-  max-width: 46rem; margin: 6px auto 0;
+  max-width: var(--col-w); margin: 6px auto 0;
   font-size: 11.5px; color: var(--text-dim); text-align: center;
 }
 #composer-note code { background: var(--panel); padding: 0 4px; border-radius: 3px; }
