@@ -12,12 +12,16 @@ let live = null;               // { msgEl, textEl, thinkingEl, toolArgs: {} } cu
 let rafPending = false;
 let pendingAttachments = [];   // [{name, path, mimeType, size, dataBase64}]
 
-// View settings (persisted): expand = thinking/tool blocks open by default,
-// tail = expanded blocks follow streaming output instead of sitting at the top
-const viewSettings = { expand: false, tail: false };
+// View settings (persisted): expandThink/expandTools = thinking/tool blocks open
+// by default, tail = expanded blocks follow streaming output instead of sitting at top
+const viewSettings = { expandThink: false, expandTools: false, tail: false };
 try {
-  viewSettings.expand = localStorage.getItem("piweb-view-expand") === "1";
-  viewSettings.tail = localStorage.getItem("piweb-view-tail") === "1";
+  // one-off migration: old combined piweb-view-expand seeds both, unless the new keys exist
+  const get = (k) => localStorage.getItem(k);
+  const legacy = get("piweb-view-expand") === "1";
+  viewSettings.expandThink = get("piweb-view-expand-think") !== null ? get("piweb-view-expand-think") === "1" : legacy;
+  viewSettings.expandTools = get("piweb-view-expand-tools") !== null ? get("piweb-view-expand-tools") === "1" : legacy;
+  viewSettings.tail = get("piweb-view-tail") === "1";
 } catch {}
 
 // With tail on, pin every open block's scroll container to its newest output
@@ -173,7 +177,7 @@ function renderBlock(container, block) {
     container.appendChild(div);
   } else if (block.type === "thinking") {
     const d = el("details", "block thinking");
-    if (viewSettings.expand) d.open = true;
+    if (viewSettings.expandThink) d.open = true;
     const ts = el("summary");
     withIcon(ts, "💭", block.redacted ? "Thinking (redacted)" : "Thinking");
     d.appendChild(ts);
@@ -182,7 +186,7 @@ function renderBlock(container, block) {
   } else if (block.type === "toolCall") {
     const result = toolResultFor(block.id);
     const d = el("details", "block tool" + (result?.isError ? " is-error" : ""));
-    if (viewSettings.expand) d.open = true;
+    if (viewSettings.expandTools) d.open = true;
     const args = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments ?? {}, null, 2);
     const ts = el("summary");
     withIcon(ts, "🔧", block.name);
@@ -643,7 +647,7 @@ function handleEvent(ev) {
       } else if (ae.type === "thinking_delta") {
         if (!live.thinkingEl) {
           live.thinkingEl = el("details", "block thinking");
-          if (viewSettings.expand) live.thinkingEl.open = true;
+          if (viewSettings.expandThink) live.thinkingEl.open = true;
           const ts = el("summary");
           withIcon(ts, "💭", "Thinking");
           live.thinkingEl.appendChild(ts);
@@ -673,7 +677,7 @@ function handleEvent(ev) {
     case "tool_execution_start": {
       if (!live) startLiveAssistant();
       const d = el("details", "block tool");
-      if (viewSettings.expand) d.open = true;
+      if (viewSettings.expandTools) d.open = true;
       const ts = el("summary");
       withIcon(ts, "🔧", ev.toolName);
       d.appendChild(ts);
@@ -1151,17 +1155,22 @@ function d0Open(body) {
 
 // ---------- view toggles (sidebar footer) ----------
 function refreshViewToggles() {
-  $("#toggle-expand").classList.toggle("active", viewSettings.expand);
+  $("#toggle-expand-think").classList.toggle("active", viewSettings.expandThink);
+  $("#toggle-expand-tool").classList.toggle("active", viewSettings.expandTools);
   $("#toggle-tail").classList.toggle("active", viewSettings.tail);
 }
-$("#toggle-expand").onclick = () => {
-  viewSettings.expand = !viewSettings.expand;
-  try { localStorage.setItem("piweb-view-expand", viewSettings.expand ? "1" : "0"); } catch {}
-  // Apply to blocks already on screen: open/close them all, predictable either way
-  messagesEl.querySelectorAll("details.block").forEach((d) => { d.open = viewSettings.expand; });
-  if (viewSettings.expand) applyTailScroll();
-  refreshViewToggles();
-};
+function bindExpandToggle(btnId, key, blockSel, lsKey) {
+  $(btnId).onclick = () => {
+    viewSettings[key] = !viewSettings[key];
+    try { localStorage.setItem(lsKey, viewSettings[key] ? "1" : "0"); } catch {}
+    // Apply to blocks already on screen: open/close them, predictable either way
+    messagesEl.querySelectorAll(blockSel).forEach((d) => { d.open = viewSettings[key]; });
+    if (viewSettings[key]) applyTailScroll();
+    refreshViewToggles();
+  };
+}
+bindExpandToggle("#toggle-expand-think", "expandThink", "details.block.thinking", "piweb-view-expand-think");
+bindExpandToggle("#toggle-expand-tool", "expandTools", "details.block.tool", "piweb-view-expand-tools");
 $("#toggle-tail").onclick = () => {
   viewSettings.tail = !viewSettings.tail;
   try { localStorage.setItem("piweb-view-tail", viewSettings.tail ? "1" : "0"); } catch {}

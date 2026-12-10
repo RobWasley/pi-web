@@ -213,7 +213,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
   box-shadow: 0 2px 8px rgba(0,0,0,.4);
 }
 #scroll-bottom:hover { background: var(--panel-hover); }
-#messages { max-width: 46rem; margin: 0 auto; padding: 8px 20px 24px; }
+#messages { max-width: 100rem; margin: 0 auto; padding: 8px 20px 24px; }
 #empty-hint {
   max-width: 46rem; margin: 18vh auto 0; padding: 0 20px;
   color: var(--text-dim); text-align: center;
@@ -303,7 +303,7 @@ details.block .body {
   padding: 8px 12px; border-top: 1px solid var(--border);
   color: var(--text-dim); white-space: pre-wrap; word-wrap: break-word;
   font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 12.5px;
-  max-height: 300px; overflow-y: auto;
+  max-height: 150px; overflow-y: auto;
 }
 details.block.tool summary { font-family: ui-monospace, monospace; }
 details.block.tool.is-error summary { color: var(--error); }
