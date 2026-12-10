@@ -103,7 +103,12 @@ function createHintExtension() {
       return {
         systemPrompt: event.systemPrompt +
           "\n\n## Source-priority hint (user @-mention)\n" + lines.join("\n") +
-          "\nOther tools remain available — use judgement if the request genuinely needs a different source.",
+          "\nSearch the source rather than judging it by inventory or filenames alone — " +
+          "filenames are model numbers, not topics, so a keyword missing from a filename says " +
+          "nothing about the content. If a first search finds nothing, try different terms " +
+          "(synonyms, model numbers, broader concepts) before falling back to general knowledge " +
+          "or another source. Other tools remain available — use judgement if the request " +
+          "genuinely needs a different source.",
       };
     });
   };
