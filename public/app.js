@@ -376,9 +376,25 @@ $("#session-search").addEventListener("input", (e) => {
   }, 200);
 });
 
+// Sidebar date grouping: Today / Yesterday / Earlier, bucketed on the local
+// date of the session's `modified` timestamp. The list arrives newest-first,
+// so Map insertion order gives the right group order even if it ever doesn't.
+function sessionBucket(s) {
+  if (!s.modified) return "Earlier";
+  const d = new Date(s.modified);
+  if (isNaN(d)) return "Earlier";
+  const now = new Date();
+  const ds = d.toDateString();
+  if (ds === now.toDateString()) return "Today";
+  const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString();
+  if (ds === yest) return "Yesterday";
+  return "Earlier";
+}
+
 function renderSidebar() {
   sessionListEl.innerHTML = "";
   let shown = 0;
+  const groups = new Map();
   for (const s of state?.sessions ?? []) {
     if (sessionSearchIds) {
       if (!sessionSearchIds.has(s.id)) continue;
@@ -387,6 +403,13 @@ function renderSidebar() {
       if (!hay.includes(sessionFilter)) continue;
     }
     shown++;
+    const g = sessionBucket(s);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(s);
+  }
+  for (const [label, items] of groups) {
+    sessionListEl.appendChild(el("div", "session-group", label));
+    for (const s of items) {
     const item = el("div", "session-item" + (s.id === state.sessionId ? " active" : ""));
     item.appendChild(el("span", "title", s.name || s.firstMessage || "(untitled)"));
     const actions = el("span", "actions");
@@ -417,6 +440,7 @@ function renderSidebar() {
       if (innerWidth <= 700) setSidebar(true); // mobile: tuck sidebar away after picking
     };
     sessionListEl.appendChild(item);
+    }
   }
   if (!shown) sessionListEl.appendChild(el("div", "no-matches", sessionFilter ? "No matching sessions" : "No sessions yet"));
 }
