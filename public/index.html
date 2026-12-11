@@ -60,6 +60,8 @@
         <button id="attach-btn" title="Attach files">📎</button>
         <textarea id="input" rows="1" placeholder="Message Pi…"></textarea>
         <button id="stop-btn" class="hidden" title="Stop the current run">■</button>
+        <button id="steer-btn" class="hidden" title="Steer — inject into the current run at the next turn boundary (Enter)">⚡</button>
+        <button id="queue-btn" class="hidden" title="Queue — deliver when the run finishes">⏳</button>
         <button id="send-btn" title="Send">➤</button>
         <div id="hint-menu" class="hidden" title="@docs = manuals/docsearch · @web = live web · any mcp.json server name works raw (e.g. @ha-mcp)"></div>
       </div>
@@ -71,12 +73,7 @@
         <span id="stats-meta"></span>
         <button id="compact-btn" class="hidden" title="Summarise older context now (the /compact equivalent)">compact</button>
       </div>
-      <div id="composer-note">
-        <span id="note-text">Enter to send · Shift+Enter for newline · type <code>@</code> to prioritise a source · files land in <code>~/.uploads</code></span>
-        <span id="mode-toggle" title="While Pi is busy — ⚡ steer: your message joins the current run at the next turn boundary · ⏳ queue: delivered when the run finishes">
-          <button id="mode-steer" class="mode-pill">⚡ steer</button><button id="mode-queue" class="mode-pill">⏳ queue</button>
-        </span>
-      </div>
+      <div id="composer-note">Enter to send (steers while busy) · Shift+Enter for newline · type <code>@</code> to prioritise a source · files land in <code>~/.uploads</code></div>
     </div>
   </main>
 </div>

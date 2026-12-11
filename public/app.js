@@ -5,6 +5,8 @@ const emptyHint = $("#empty-hint");
 const input = $("#input");
 const sendBtn = $("#send-btn");
 const stopBtn = $("#stop-btn");
+const steerBtn = $("#steer-btn");
+const queueBtn = $("#queue-btn");
 const sessionListEl = $("#session-list");
 
 let state = null;              // last /api/state payload
@@ -690,30 +692,21 @@ function refreshBusyVerb() {
   busyTickTimer = setInterval(updateBusyElapsed, 1000);
 }
 
-// Send mode while busy: "steer" (default) or "queue". Only matters mid-run.
-let sendMode = "steer";
-try { if (localStorage.getItem("piweb-send-mode") === "queue") sendMode = "queue"; } catch {}
-function renderModeToggle() {
-  $("#mode-steer").classList.toggle("active", sendMode === "steer");
-  $("#mode-queue").classList.toggle("active", sendMode === "queue");
-  updateSendBtn();
-}
-$("#mode-steer").onclick = () => { sendMode = "steer"; try { localStorage.setItem("piweb-send-mode", "steer"); } catch {} renderModeToggle(); };
-$("#mode-queue").onclick = () => { sendMode = "queue"; try { localStorage.setItem("piweb-send-mode", "queue"); } catch {} renderModeToggle(); };
-
 function setBusy(b) {
   isBusy = b;
   $("#busy-dot").classList.toggle("hidden", !b);
   setBusyStatus(b);
-  stopBtn.classList.toggle("hidden", !b);
-  updateSendBtn();
+  updateSendArea();
 }
 
-function updateSendBtn() {
-  sendBtn.textContent = isBusy ? (sendMode === "steer" ? "⚡" : "⏳") : "➤";
-  sendBtn.title = !isBusy ? "Send"
-    : sendMode === "steer" ? "Steer — inject into the current run at the next turn boundary"
-    : "Queue — deliver when the run finishes";
+// Send-area buttons. Idle: just Send. Busy: Stop always, plus Steer/Queue once
+// there's something to send (typed text or an attachment). Enter steers.
+function updateSendArea() {
+  const hasContent = !!(input.value.trim() || pendingAttachments.length);
+  sendBtn.classList.toggle("hidden", isBusy);
+  stopBtn.classList.toggle("hidden", !isBusy);
+  steerBtn.classList.toggle("hidden", !isBusy || !hasContent);
+  queueBtn.classList.toggle("hidden", !isBusy || !hasContent);
 }
 
 // After a run, optimistic user bubbles (added client-side at send time) lack
@@ -919,7 +912,7 @@ function autoresize() {
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 200) + "px";
 }
-input.addEventListener("input", autoresize);
+input.addEventListener("input", () => { autoresize(); updateSendArea(); });
 
 // Prompt history recall: ↑/↓ on an empty composer walks recent sends.
 const PROMPT_HISTORY_KEY = "piweb-prompt-history";
@@ -962,7 +955,7 @@ let lastPrompt = null;
 // Shared by send() and the retry button. Caveat: if the failed run already
 // recorded the user message server-side, a retry can leave a duplicate in the
 // transcript; the next full state render reflects whatever really landed.
-async function doPrompt(text, images) {
+async function doPrompt(text, images, mode = "steer") {
   lastPrompt = { text, images: images.map((a) => ({ mimeType: a.mimeType, dataBase64: a.dataBase64 })) };
   // Queue mirroring uses the LOCAL busy flag, not the server's response flag:
   // the response can arrive after the queued run's agent_start via SSE (fast
@@ -970,11 +963,11 @@ async function doPrompt(text, images) {
   // drains. The mirror is synced on the same SSE stream, so ordering holds —
   // hence the chip is pushed synchronously, BEFORE the await.
   const willQueue = isBusy;
-  if (willQueue) { queuedPrompts.push({ text, mode: sendMode }); renderQueue(); }
+  if (willQueue) { queuedPrompts.push({ text, mode }); renderQueue(); }
   try {
     await api("/api/prompt", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, images, mode: sendMode }),
+      body: JSON.stringify({ text, images, mode }),
     });
   } catch (e) {
     if (willQueue) { queuedPrompts.shift(); renderQueue(); } // never queued; drop the chip
@@ -982,7 +975,7 @@ async function doPrompt(text, images) {
   }
 }
 
-async function send() {
+async function send(mode = "steer") {
   hideHintMenu();
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
@@ -1002,7 +995,8 @@ async function send() {
   scrollDown(true);
   pendingAttachments = [];
   renderAttachments();
-  await doPrompt(full, images);
+  updateSendArea();
+  await doPrompt(full, images, mode);
 }
 
 // Error bubbles get a retry button when there's a prompt to resend
@@ -1035,6 +1029,8 @@ function renderQueue() {
 }
 
 sendBtn.onclick = () => send();
+steerBtn.onclick = () => send("steer");
+queueBtn.onclick = () => send("queue");
 stopBtn.onclick = () => api("/api/stop", { method: "POST" });
 
 $("#new-chat").onclick = () => api("/api/sessions/new", { method: "POST" });
@@ -1070,6 +1066,7 @@ function renderAttachments() {
     chip.appendChild(x);
     wrap.appendChild(chip);
   });
+  updateSendArea();
 }
 
 $("#attach-btn").onclick = () => $("#file-input").click();
@@ -1339,7 +1336,7 @@ $("#toggle-tail").onclick = () => {
   refreshViewToggles();
 };
 refreshViewToggles();
-renderModeToggle();
+updateSendArea();
 
 // ---------- boot ----------
 connectSSE();
