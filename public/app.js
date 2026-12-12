@@ -548,7 +548,7 @@ function renderSidebar() {
     item.appendChild(actions);
     item.onclick = () => {
       if (isLiveBridge) { openViewer(s); return; } // read-only view, no second session object
-      exitViewer(); // leaving a read-only view back into normal mode
+      viewerExit(); // leaving a read-only view back into normal mode
       api("/api/sessions/open", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: s.path }),

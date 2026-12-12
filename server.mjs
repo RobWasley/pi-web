@@ -96,7 +96,25 @@ async function makeSession(sessionManager, opts = {}) {
     const level = String(cfg.defaults.thinkingLevel ?? "").trim();
     if (level) s.setThinkingLevel(level);
   }
-  await s.bindExtensions({});
+  if (opts.bridge) {
+    // Host-side command-context actions. Without these the SDK defaults
+    // ctx.newSession/switchSession/fork/navigateTree/reload/waitForIdle to
+    // silent no-ops — Telegram /new and /resume (which dispatch wrapper
+    // commands that call them) did nothing. Mirrors what the TUI's
+    // runtimeHost binds (interactive-mode.js commandContextActions).
+    await s.bindExtensions({
+      commandContextActions: {
+        waitForIdle: () => s.waitForIdle(),
+        newSession: async () => bridgeSwap(() => SessionManager.create(WORKSPACE, TELEGRAM_SESSION_DIR)),
+        switchSession: async (path) => bridgeSwap(() => SessionManager.open(path, TELEGRAM_SESSION_DIR)),
+        fork: async () => ({ cancelled: true }),
+        navigateTree: async () => ({ cancelled: true }),
+        reload: async () => {},
+      },
+    });
+  } else {
+    await s.bindExtensions({});
+  }
   return s;
 }
 
@@ -223,6 +241,33 @@ async function startBridge() {
     cidByEntry.delete(e);
     clients.delete(BRIDGE_CID);
   }
+}
+
+// Replace the bridge session (Telegram /new, /resume). Order mirrors the SDK
+// runtime's teardown: abort → session_shutdown (the extension stops its
+// Telegram poller there) → dispose → build the replacement, whose session_start
+// auto-connects a fresh poller. Two concurrent getUpdates pollers on one bot
+// token would 409-conflict, so the old poller must be stopped before the new
+// session is created.
+async function bridgeSwap(mgrFactory) {
+  const e = bridgeEntry;
+  if (!e) throw new Error("bridge entry missing");
+  const old = e.session;
+  try { await old?.abort(); } catch { /* nothing to abort */ }
+  try {
+    const runner = old?.extensionRunner;
+    if (runner?.hasHandlers?.("session_shutdown")) {
+      await runner.emit({ type: "session_shutdown", reason: "new" });
+    }
+  } catch { /* best effort */ }
+  const s = await makeSession(mgrFactory(), { bridge: true });
+  e.session = s;
+  e.busy = false;
+  bindSession(e);
+  Promise.resolve(old?.dispose()).catch(() => {}); // dispose may return undefined (PiNG lesson)
+  broadcast(e, { type: "switched", state: await statePayload(s, false) });
+  console.log(`pi-web: telegram bridge session replaced (${s.sessionFile})`);
+  return { cancelled: false };
 }
 
 async function stopBridge() {
