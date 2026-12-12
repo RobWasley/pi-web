@@ -6,12 +6,14 @@
 // "telegram-…" on start; key events log to stdout (journald) since there is no
 // TUI status bar. Loaded only into the bridge session via additionalExtensionPaths.
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 import { homedir } from "node:os";
 
 import type { ImageContent, TextContent } from "@mariozechner/pi-ai";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 
 interface TelegramConfig {
@@ -219,6 +221,17 @@ interface TelegramMediaGroupState {
 // In-tree: pi-web generates this sidecar from piweb.yaml (settings page) and
 // preserves the bridge-owned fields (lastUpdateId, pairing) across regenerations.
 const CONFIG_PATH = join(homedir(), ".pi", "agent", "piweb-telegram.json");
+// In-tree: pi-web writes this ledger of session files held by interactive web
+// clients; /resume refuses to switch onto one (two-writers hazard, see pi-web.md).
+const OPEN_LEDGER_PATH = join(homedir(), ".pi", "agent", "piweb-open.json");
+
+function readOpenLedger(): Record<string, string> {
+	try {
+		return JSON.parse(readFileSync(OPEN_LEDGER_PATH, "utf8")) as Record<string, string>;
+	} catch {
+		return {};
+	}
+}
 const TEMP_DIR = join(homedir(), ".pi", "agent", "tmp", "telegram");
 const TELEGRAM_PREFIX = "[telegram]";
 const MAX_MESSAGE_LENGTH = 4096;
@@ -233,6 +246,9 @@ const TEMP_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 // so lexical order is chronological). Scoped to the bridge's own session dir
 // via ctx.sessionManager.getSessionDir() — other projects' sessions are never
 // touched. N comes from piweb.yaml (settings page), default 10.
+
+// In-tree: how many recent sessions /sessions lists (the directory cap is 10 anyway)
+const SESSION_LIST_LIMIT = 10;
 
 async function sweepOldSessions(sessionDir: string, currentFile: string | undefined, keepCount: number): Promise<void> {
 	try {
@@ -438,6 +454,9 @@ export default function (pi: ExtensionAPI) {
 	let currentAbort: (() => void) | undefined;
 	let preserveQueuedTurnsAsHistory = false;
 	let previewState: TelegramPreviewState | undefined;
+	// In-tree: the chat target for the /resume wrapper's replies (command ctxs
+	// don't carry one; the event handler captures it before dispatching)
+	let lastResumeTarget: { chatId: number; messageId: number } | undefined;
 	// Local patch: render markdown as Telegram HTML; set false permanently after
 	// the API rejects our HTML once (400) and fall back to plain text.
 	let htmlParsing = true;
@@ -1077,6 +1096,56 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
+		if (lower === "/sessions" || lower === "/session") {
+			// In-tree: list recent bridge sessions, newest first, for /resume.
+			let lines: string[];
+			try {
+				const infos = (await SessionManager.list(ctx.sessionManager.getCwd(), ctx.sessionManager.getSessionDir())).slice(0, SESSION_LIST_LIMIT);
+				if (!infos.length) {
+					lines = ["No sessions in this directory yet."];
+				} else {
+					const current = ctx.sessionManager.getSessionFile();
+					lines = infos.map((info, index) => {
+						const name = info.name || (info.firstMessage || "").slice(0, 40) || "(untitled)";
+						const when = info.modified.toISOString().slice(5, 16).replace("T", " ");
+						return `${index + 1}. ${name} · ${info.messageCount} msgs · ${when}${info.path === current ? " ← current" : ""}`;
+					});
+				}
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				await sendTextReply(firstMessage.chat.id, firstMessage.message_id, `Could not list sessions: ${message}`);
+				return;
+			}
+			await sendTextReply(
+				firstMessage.chat.id,
+				firstMessage.message_id,
+				`Recent sessions:\n${lines.join("\n")}\n\nResume with /resume <number>.`,
+			);
+			return;
+		}
+
+		const resumeMatch = lower.match(/^\/resume(?:\s+(\d+))?$/);
+		if (resumeMatch) {
+			const number = resumeMatch[1];
+			if (!number) {
+				await sendTextReply(firstMessage.chat.id, firstMessage.message_id, "Usage: /sessions to list, then /resume <number>.");
+				return;
+			}
+			if (!(await abortAndAwaitIdle(ctx, firstMessage.chat.id, firstMessage.message_id, "Aborting current turn, then resuming\u2026"))) {
+				return;
+			}
+			await sendTextReply(firstMessage.chat.id, firstMessage.message_id, `Resuming session ${number}\u2026`);
+			lastResumeTarget = { chatId: firstMessage.chat.id, messageId: firstMessage.message_id };
+			// Command ctx only: dispatch the wrapper, which has switchSession.
+			try {
+				pi.sendUserMessage(`/tg-resume ${number}`, { expandPromptTemplates: true });
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				await sendTextReply(firstMessage.chat.id, firstMessage.message_id, `Resume failed: ${message}`);
+			}
+			return;
+		}
+
 		if (lower === "/status") {
 			let totalInput = 0;
 			let totalOutput = 0;
@@ -1133,7 +1202,7 @@ export default function (pi: ExtensionAPI) {
 			await sendTextReply(
 				firstMessage.chat.id,
 				firstMessage.message_id,
-				`Send me a message and I will forward it to pi. Commands: /status, /compact, /new, stop.`,
+				`Send me a message and I will forward it to pi. Commands: /status, /compact, /new, /sessions, /resume <n>, stop.`,
 			);
 			// Local patch: no auto-pairing here. Pairing (if ever needed) happens
 			// on first contact in handleUpdate; /help must not hand the bridge to
@@ -1291,6 +1360,8 @@ export default function (pi: ExtensionAPI) {
 				{ command: "status", description: "Session usage, cost and context" },
 				{ command: "compact", description: "Compact the session history" },
 				{ command: "new", description: "Start a new session" },
+				{ command: "sessions", description: "List recent sessions" },
+				{ command: "resume", description: "Resume a session by number" },
 				{ command: "stop", description: "Abort the current turn" },
 				{ command: "help", description: "Show help" },
 			],
@@ -1353,6 +1424,50 @@ export default function (pi: ExtensionAPI) {
 		description: "Start a new session (bridge internal)",
 		handler: async (_args, ctx) => {
 			await ctx.newSession();
+		},
+	});
+
+	// In-tree: wrapper so Telegram /resume <n> can switch sessions. Runs with a
+	// command ctx (switchSession available). Refuses targets pi-web has open in a
+	// web tab (ledger) — two writers on one session file is the corruption hazard.
+	pi.registerCommand("tg-resume", {
+		description: "Resume a listed session (bridge internal)",
+		handler: async (args, ctx) => {
+			const number = parseInt(String(args ?? "").trim(), 10);
+			const replyTo = lastResumeTarget;
+			const say = async (text: string) => {
+				if (replyTo) await sendTextReply(replyTo.chatId, replyTo.messageId, text);
+			};
+			let infos;
+			try {
+				infos = (await SessionManager.list(ctx.sessionManager.getCwd(), ctx.sessionManager.getSessionDir())).slice(0, SESSION_LIST_LIMIT);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				await say(`Could not list sessions: ${message}`);
+				return;
+			}
+			if (!Number.isInteger(number) || number < 1 || number > infos.length) {
+				await say(`No session number ${args}. Send /sessions to see the list.`);
+				return;
+			}
+			const target = infos[number - 1];
+			if (target.path === ctx.sessionManager.getSessionFile()) {
+				await say("Already on that session.");
+				return;
+			}
+			const ledger = readOpenLedger();
+			if (ledger[target.path]) {
+				await say("That session is open in the web UI — close it there first, then try again.");
+				return;
+			}
+			const name = target.name || (target.firstMessage || "").slice(0, 40) || "(untitled)";
+			try {
+				const result = await ctx.switchSession(target.path);
+				await say(result?.cancelled ? "Resume cancelled." : `Resumed: ${name}`);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				await say(`Resume failed: ${message}`);
+			}
 		},
 	});
 

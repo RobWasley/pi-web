@@ -492,3 +492,21 @@ body.dragover #composer { outline: 2px dashed var(--accent); outline-offset: 3px
 .set-mcp-list { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
 .set-mcp-item { font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 #settings-btn { filter: grayscale(1); }
+
+/* ---------- Read-only viewer (live bridge session) ---------- */
+body.viewer-mode #composer-wrap,
+body.viewer-mode #stats-row,
+body.viewer-mode #busy-status { display: none; }
+#viewer-banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px; background: var(--panel);
+  border-bottom: 1px solid var(--accent);
+  font-size: 13px;
+}
+#viewer-banner .viewer-title { font-weight: 600; color: var(--text); }
+#viewer-banner .viewer-note { color: var(--text-dim); font-style: italic; margin-right: auto; }
+#viewer-banner button {
+  background: none; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text-dim); cursor: pointer; padding: 3px 10px; font-size: 12.5px;
+}
+#viewer-banner button:hover { color: var(--text); border-color: var(--accent); }

@@ -308,6 +308,7 @@ function addMessage(role, blocks, meta) {
 }
 
 function makeUserActions(wrap, bubble, blocks, entryId) {
+  if (viewerMode) return; // read-only view: no edit/copy/fork actions
   const edit = el("button", "edit-btn", "✎");
   edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
   edit.onclick = () => startEdit(wrap, bubble, blocks, entryId);
@@ -546,7 +547,8 @@ function renderSidebar() {
     }
     item.appendChild(actions);
     item.onclick = () => {
-      if (isLiveBridge) return; // live bridge session: view-only by design
+      if (isLiveBridge) { openViewer(s); return; } // read-only view, no second session object
+      exitViewer(); // leaving a read-only view back into normal mode
       api("/api/sessions/open", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: s.path }),
@@ -707,6 +709,7 @@ function currentTitle() {
 }
 
 function applyState(next) {
+  if (viewerMode) return; // a read-only view is on screen; don't clobber it
   state = next;
   renderSidebar();
   renderTranscript();
@@ -830,6 +833,7 @@ function ensureTextEl(contentIndex) {
 }
 
 function handleEvent(ev) {
+  if (viewerMode) return; // live events belong to the real session, not the viewer
   if (!ev || !ev.type) return;
   switch (ev.type) {
     case "agent_start":
@@ -1128,7 +1132,7 @@ steerBtn.onclick = () => send("steer");
 queueBtn.onclick = () => send("queue");
 stopBtn.onclick = () => api("/api/stop", { method: "POST" });
 
-$("#new-chat").onclick = () => api("/api/sessions/new", { method: "POST" });
+$("#new-chat").onclick = () => { viewerExit(); api("/api/sessions/new", { method: "POST" }); };
 function setSidebar(hidden) {
   document.body.classList.toggle("sidebar-hidden", hidden);
   try { localStorage.setItem("piweb-sidebar-hidden", hidden ? "1" : "0"); } catch {}
@@ -1228,6 +1232,7 @@ messagesEl.addEventListener("click", (e) => {
 // ---------- global keyboard shortcuts ----------
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (viewerMode) { viewerExit(); return; }
     if (!$("#settings-overlay").classList.contains("hidden")) { closeSettings(); return; }
     if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
     if (!$("#thinking-menu").classList.contains("hidden")) { $("#thinking-menu").classList.add("hidden"); return; }
@@ -1433,6 +1438,77 @@ $("#toggle-tail").onclick = () => {
 };
 refreshViewToggles();
 updateSendArea();
+
+// ---------- read-only viewer (live bridge session, or any session file) ----------
+// The server serves /api/sessions/view as a pure disk read (parse + project,
+// no session object) — so watching the live Telegram session (or anything else)
+// can't contaminate it: there is no second writer, by construction. Polls while
+// open so the transcript follows the bridge as it works.
+let viewerMode = null; // { path, timer }
+
+function viewerExit() {
+  if (!viewerMode) return;
+  clearInterval(viewerMode.timer);
+  viewerMode = null;
+  document.body.classList.remove("viewer-mode");
+  document.querySelector("#viewer-banner")?.remove();
+  api("/api/state").then((st) => { if (!viewerMode) applyState(st); }).catch(() => {});
+}
+
+async function openViewer(s) {
+  viewerExit();
+  viewerMode = { path: s.path, timer: null };
+  document.body.classList.add("viewer-mode");
+  const main = document.querySelector("#main");
+  const banner = el("div", null); banner.id = "viewer-banner";
+  banner.appendChild(el("span", "viewer-title", `👁 Read-only — ${s.name || s.firstMessage || "session"}`));
+  banner.appendChild(el("span", "viewer-note", "live Telegram session · follows along every 4s"));
+  const close = el("button", null, "✕ close");
+  close.onclick = viewerExit;
+  banner.appendChild(close);
+  main.insertBefore(banner, document.querySelector("#chat"));
+  await refreshViewer();
+  if (viewerMode) viewerMode.timer = setInterval(refreshViewer, 4000);
+}
+
+async function refreshViewer() {
+  if (!viewerMode) return;
+  const path = viewerMode.path;
+  let v;
+  try {
+    v = await api(`/api/sessions/view?path=${encodeURIComponent(path)}`);
+  } catch (e) {
+    if (viewerMode && viewerMode.path === path && /404|missing/i.test(e.message)) {
+      bannerNote("session file is gone (retention sweep?) — closing view");
+      setTimeout(viewerExit, 1500);
+    }
+    return;
+  }
+  if (!viewerMode || viewerMode.path !== path) return; // exited while fetching
+  const banner = document.querySelector("#viewer-banner");
+  if (banner) {
+    const title = banner.querySelector(".viewer-title");
+    if (title && v.name) title.textContent = `👁 Read-only — ${v.name}`;
+    bannerNote(`follows along every 4s · updated ${fmtTime(new Date(v.modified).toISOString())}`);
+  }
+  messagesEl.innerHTML = "";
+  const msgs = v.messages ?? [];
+  if (!msgs.length) {
+    messagesEl.appendChild(el("div", "no-matches", "Empty session"));
+  } else {
+    for (const m of msgs) {
+      if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content, m);
+    }
+    groupToolWall();
+    if (atBottom) forceBottom();
+  }
+  emptyHint.classList.add("hidden");
+}
+
+function bannerNote(text) {
+  const note = document.querySelector("#viewer-banner .viewer-note");
+  if (note) note.textContent = text;
+}
 
 // ---------- settings (piweb.yaml via the settings page) ----------
 // LAN/no-auth by design: the token field is write-only (masked after save, never

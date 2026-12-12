@@ -33,7 +33,7 @@ try {
   console.error("pi-web needs a working pi install on this machine (pi CLI, authenticated, at least one model configured).");
   process.exit(1);
 }
-const { createAgentSession, SessionManager } = sdk;
+const { createAgentSession, SessionManager, parseSessionEntries, buildSessionProjection } = sdk;
 
 // Settings: one YAML file (~/.pi/agent/piweb.yaml), editable from the settings
 // page. yaml ships in the SDK's node_modules — no new dependency for pi-web.
@@ -170,6 +170,21 @@ function createHintExtension() {
 
 const SESSIONS_ROOT = join(AGENT_DIR, "sessions");
 
+// Open-session ledger: which session files interactive (non-bridge) clients
+// currently hold. The Telegram bridge's /resume reads it and refuses to switch
+// onto a session a web tab has open — the two-writers-on-one-JSONL hazard,
+// closed from the other direction (the open endpoint already refuses the
+// bridge's live path).
+const OPEN_LEDGER_PATH = join(AGENT_DIR, "piweb-open.json");
+function writeOpenLedger() {
+  const out = {};
+  for (const [cid, e] of clients) {
+    if (e.bridge || !e.session?.sessionFile) continue;
+    out[e.session.sessionFile] = cid;
+  }
+  try { writeFileSync(OPEN_LEDGER_PATH, JSON.stringify(out, null, 2)); } catch { /* best effort */ }
+}
+
 // --- Telegram bridge (in-tree extension) ------------------------------------
 // The bridge is one reserved client entry in `clients`, created eagerly at boot
 // when telegram is enabled in piweb.yaml. It holds its own SDK session with the
@@ -301,6 +316,7 @@ async function getEntry(cid) {
   cidByEntry.set(e, cid);
   e.session = await makeSession(await initialSessionManager());
   bindSession(e);
+  writeOpenLedger();
   console.log(`pi-web: client ${cid.slice(0, 8)} → ${e.session.sessionFile}`);
   return e;
 }
@@ -320,6 +336,7 @@ async function swapTo(e, mgrFactory) {
   // the new session's children spawn after genAt and are spared.
   reapChildrenOf(e, (o) => o.started < e.genAt - 5000);
   Promise.resolve(old?.dispose()).catch(() => {}); // dispose may return undefined (PiNG lesson)
+  writeOpenLedger();
   broadcast(e, { type: "switched", state: await statePayload(s, false) });
 }
 
@@ -565,11 +582,13 @@ app.delete("/api/sessions/:id", async (req, res) => {
       Promise.resolve(he.session?.dispose()).catch(() => {});
       cidByEntry.delete(he);
       clients.delete(holderCid);
+      writeOpenLedger();
     }
     if (e.session && info.path === e.session.sessionFile) {
       await swapTo(e, () => SessionManager.create(WORKSPACE));
     }
     unlinkSync(info.path);
+    writeOpenLedger();
     broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
     res.json({ ok: true });
   } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
@@ -802,6 +821,33 @@ app.post("/api/settings", async (req, res) => {
   } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
+// --- read-only session view (the live Telegram bridge session, or anything else) ---
+// Pure disk read: parse the JSONL with the SDK's standalone helpers and project
+// it — no SessionManager, no writes, no second in-memory view. Contamination is
+// impossible by construction; the client polls this endpoint to follow along.
+app.get("/api/sessions/view", async (req, res) => {
+  try {
+    const p = typeof req.query.path === "string" ? req.query.path : "";
+    if (!p.startsWith(SESSIONS_ROOT) || !p.endsWith(".jsonl")) {
+      return res.status(400).json({ error: "path not an allowed session file" });
+    }
+    if (!existsSync(p)) return res.status(404).json({ error: "session file missing" });
+    const entries = parseSessionEntries(readFileSync(p, "utf8"));
+    const projection = buildSessionProjection(entries);
+    let name = null;
+    for (const e of entries) if (e.type === "session_info" && e.name) name = e.name;
+    const header = entries.find((e) => e.type === "session");
+    res.json({
+      path: p,
+      sessionId: header?.id ?? null,
+      name,
+      modified: statSync(p).mtimeMs,
+      readOnly: true,
+      messages: projection.messages.map(serMessage),
+    });
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+});
+
 app.post("/api/upload", (req, res) => {
   try {
     const { name, mimeType, dataBase64 } = req.body ?? {};
@@ -904,6 +950,7 @@ setInterval(() => {
       Promise.resolve(e.session?.dispose()).catch(() => {});
       cidByEntry.delete(e);
       clients.delete(cid);
+      writeOpenLedger();
     }
   }
 }, 2 * 60 * 1000).unref();
