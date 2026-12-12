@@ -18,6 +18,10 @@
     </div>
     <button id="new-chat" class="sidebar-new">＋ New chat</button>
     <input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off">
+    <div id="session-tabs">
+      <button id="tab-web" class="session-tab active" title="Web and terminal sessions">Sessions</button>
+      <button id="tab-telegram" class="session-tab" title="Telegram bridge sessions">Telegram</button>
+    </div>
     <div id="session-list"></div>
     <div id="sidebar-footer">
       <div id="model-menu" class="hidden"></div>
@@ -40,6 +44,7 @@
       <span id="session-title">Pi Web</span>
       <span id="busy-dot" class="hidden" title="Pi is working">●</span>
       <button id="export-btn" title="Export this session as Markdown">⬇</button>
+      <button id="settings-btn" title="Settings (piweb.yaml)">⚙</button>
       <button id="notify-btn" title="Notify me when a run finishes">🔕</button>
     </header>
 
@@ -79,6 +84,16 @@
 </div>
 <input type="file" id="file-input" multiple hidden>
 <div id="lightbox" class="hidden"><img alt=""></div>
+<div id="settings-overlay" class="hidden">
+  <div id="settings-modal">
+    <div id="settings-head"><span>Settings</span><button id="settings-close" title="Close">✕</button></div>
+    <div id="settings-body"></div>
+    <div id="settings-foot">
+      <span id="settings-msg"></span>
+      <button id="settings-save">Save</button>
+    </div>
+  </div>
+</div>
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/highlight.min.js"></script>
 <script src="app.js"></script>

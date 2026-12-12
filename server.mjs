@@ -4,9 +4,10 @@ import express from "express";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, statSync, readdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, CONFIG_PATH } from "./config.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = process.env.WORKSPACE || homedir();
@@ -22,9 +23,11 @@ const RESULT_TRUNCATE = 4000;
 const require = createRequire(import.meta.url);
 let version;
 let sdk;
+let sdkPkgDir;
 try {
   version = readFileSync(join(AGENT_DIR, "install", "current-version"), "utf8").trim();
-  sdk = require(join(AGENT_DIR, "install", "releases", version, "node_modules", "@earendil-works", "pi-coding-agent"));
+  sdkPkgDir = join(AGENT_DIR, "install", "releases", version, "node_modules", "@earendil-works", "pi-coding-agent");
+  sdk = require(sdkPkgDir);
 } catch (e) {
   console.error(`pi-web: could not load the pi SDK from ${AGENT_DIR}/install (${e.message})`);
   console.error("pi-web needs a working pi install on this machine (pi CLI, authenticated, at least one model configured).");
@@ -32,34 +35,84 @@ try {
 }
 const { createAgentSession, SessionManager } = sdk;
 
+// Settings: one YAML file (~/.pi/agent/piweb.yaml), editable from the settings
+// page. yaml ships in the SDK's node_modules — no new dependency for pi-web.
+setSdkDir(sdkPkgDir);
+
+// MCP server filtering (settings page): loadMcpConfig isn't root-exported, but
+// a deep file import works. Fallback: no filtering if the import fails.
+let loadMcpConfigFn = null;
+try {
+  ({ loadMcpConfig: loadMcpConfigFn } = await import(pathToFileURL(join(sdkPkgDir, "dist", "extensions", "mcp", "config.js")).href));
+} catch { /* filtering disabled */ }
+
 // MCP + codemode for SDK sessions: the CLI loads these as built-in extensions, SDK sessions opt in.
 // createMcpExtension reads ~/.pi/agent/mcp.json like the CLI does; bindExtensions emits
 // session_start, which connects the servers (crw, ha_mcp, docsearch) in the background.
-async function makeSession(sessionManager) {
+// The settings page can restrict which servers web sessions load (mcp.servers);
+// the bridge session loads neither MCP nor codemode — it gets the Telegram
+// extension instead (additionalExtensionPaths; the SDK's loader handles the TS
+// file and its @sinclair/typebox / @mariozechner/* virtual modules).
+function makeMcpExtension() {
+  const selected = getCfg().mcp.servers ?? [];
+  if (!selected.length || !loadMcpConfigFn) return sdk.createMcpExtension();
+  const allowed = new Set(selected);
+  return sdk.createMcpExtension({
+    loadConfig: (ctx) => {
+      const loaded = loadMcpConfigFn({ agentDir: sdk.getAgentDir(), cwd: ctx.cwd, projectTrusted: true });
+      return { ...loaded, servers: loaded.servers.filter((s) => allowed.has(s.name)) };
+    },
+  });
+}
+
+async function makeSession(sessionManager, opts = {}) {
+  const cfg = getCfg();
   const resourceLoader = new sdk.DefaultResourceLoader({
     cwd: WORKSPACE,
     agentDir: sdk.getAgentDir(),
-    extensionFactories: [
-      sdk.createCodemodeExtension({ mode: "on" }),
-      sdk.createMcpExtension(),
-      createHintExtension(),
-    ],
+    ...(opts.bridge
+      ? { additionalExtensionPaths: [join(__dirname, "telegram", "extension.ts")] }
+      : {
+          extensionFactories: [
+            sdk.createCodemodeExtension({ mode: "on" }),
+            makeMcpExtension(),
+            createHintExtension(),
+          ],
+        }),
   });
   await resourceLoader.reload();
   const { session: s } = await createAgentSession({ resourceLoader, sessionManager, cwd: WORKSPACE });
+  if (!opts.bridge) {
+    // Settings-page defaults for new web sessions (session-scoped, not persisted)
+    const modelSpec = String(cfg.defaults.model ?? "").trim();
+    if (modelSpec && s.modelRuntime) {
+      const slash = modelSpec.indexOf("/");
+      const model = slash > 0
+        ? s.modelRuntime.getModel(modelSpec.slice(0, slash), modelSpec.slice(slash + 1))
+        : undefined;
+      if (model) await s.setModel(model);
+      else console.warn(`pi-web: defaults.model "${modelSpec}" not found — ignoring`);
+    }
+    const level = String(cfg.defaults.thinkingLevel ?? "").trim();
+    if (level) s.setThinkingLevel(level);
+  }
   await s.bindExtensions({});
   return s;
 }
 
 // ---- @hint tokens (source-priority mentions) ----
-// @docs/@web/@ha are memorable aliases; any server configured in mcp.json also
-// works under its raw name, so a growing MCP stack needs no code change here.
-const HINT_ALIASES = { docs: "docsearch", web: "crw" }; // Rob: docs/web are the everyday two; ha-mcp stays raw-only
+// Aliases come from the settings page (piweb.yaml hints.aliases); any server
+// configured in mcp.json also works under its raw name, so a growing MCP stack
+// needs no code change here.
 const HINT_DESCRIPTIONS = {
   docsearch: "hardware/appliance manuals, datasheets, service guides",
   crw: "live web search, page reading, scraping",
   "ha-mcp": "Home Assistant devices, entities, energy",
 };
+function hintAliases() {
+  const a = getCfg().hints.aliases;
+  return a && Object.keys(a).length ? a : { docs: "docsearch", web: "crw" };
+}
 function mcpServerNames() {
   try { return Object.keys(JSON.parse(readFileSync(join(AGENT_DIR, "mcp.json"), "utf8")).mcpServers ?? {}); }
   catch { return []; }
@@ -67,13 +120,14 @@ function mcpServerNames() {
 function resolveHintToken(tok) {
   const t = String(tok).toLowerCase();
   const servers = mcpServerNames();
-  const target = HINT_ALIASES[t] ?? (servers.includes(t) ? t : null);
+  const aliases = hintAliases();
+  const target = aliases[t] ?? (servers.includes(t) ? t : null);
   return target && servers.includes(target) ? target : null;
 }
 function hintTokens() {
   const servers = mcpServerNames();
   const out = [];
-  for (const [alias, target] of Object.entries(HINT_ALIASES))
+  for (const [alias, target] of Object.entries(hintAliases()))
     if (servers.includes(target))
       out.push({ token: alias, server: target, desc: HINT_DESCRIPTIONS[target] ?? "MCP server tools" });
   for (const s of servers)
@@ -97,7 +151,7 @@ function createHintExtension() {
       if (!found.length) return;
       console.log(`pi-web: @hint -> ${found.join(", ")}`);
       const lines = found.map((s) => {
-        const alias = Object.keys(HINT_ALIASES).find((a) => HINT_ALIASES[a] === s);
+        const alias = Object.entries(hintAliases()).find(([, target]) => target === s)?.[0];
         return `- @${alias ?? s} maps to the **${s}** MCP server (${HINT_DESCRIPTIONS[s] ?? "MCP server tools"}). Treat its tools as the primary source for this request.`;
       });
       return {
@@ -115,6 +169,57 @@ function createHintExtension() {
 }
 
 const SESSIONS_ROOT = join(AGENT_DIR, "sessions");
+
+// --- Telegram bridge (in-tree extension) ------------------------------------
+// The bridge is one reserved client entry in `clients`, created eagerly at boot
+// when telegram is enabled in piweb.yaml. It holds its own SDK session with the
+// Telegram extension loaded; sessions live in a dedicated subdirectory so the
+// workspace list stays clean. One process = one getUpdates poller, and the
+// bridge session can never be double-opened from the web UI (the old tmux/CLI
+// setup could only guess at that via file mtimes — see the 2026-12-09 incident).
+const BRIDGE_CID = "__telegram_bridge__";
+const TELEGRAM_SESSION_DIR = join(SESSIONS_ROOT, "telegram");
+let bridgeEntry = null;
+
+function bridgeSessionPath() {
+  return bridgeEntry?.session?.sessionFile ?? null;
+}
+
+async function startBridge() {
+  const cfg = getCfg();
+  if (bridgeEntry || !cfg.telegram.enabled || !String(cfg.telegram.botToken ?? "").trim()) return;
+  writeTelegramSidecar(cfg);
+  const e = { session: null, unsubscribe: null, busy: false, sse: new Set(), lastSeen: Date.now(), gen: 0, genAt: Date.now(), bridge: true };
+  clients.set(BRIDGE_CID, e);
+  cidByEntry.set(e, BRIDGE_CID);
+  try {
+    // Continue the bridge's most recent session (empty dir → fresh file, which
+    // is the clean-slate behaviour); custom sessionDir keeps telegram sessions
+    // out of the default workspace list.
+    const mgr = SessionManager.continueRecent(WORKSPACE, TELEGRAM_SESSION_DIR);
+    e.session = await makeSession(mgr, { bridge: true });
+    bindSession(e);
+    bridgeEntry = e;
+    console.log(`pi-web: telegram bridge started (${e.session.sessionFile})`);
+  } catch (err) {
+    console.error(`pi-web: telegram bridge failed to start: ${err?.stack?.split("\n")[0] ?? err}`);
+    e.unsubscribe?.();
+    Promise.resolve(e.session?.dispose()).catch(() => {});
+    cidByEntry.delete(e);
+    clients.delete(BRIDGE_CID);
+  }
+}
+
+async function stopBridge() {
+  const e = bridgeEntry;
+  if (!e) return;
+  bridgeEntry = null;
+  e.unsubscribe?.();
+  await Promise.resolve(e.session?.dispose()).catch(() => {});
+  cidByEntry.delete(e);
+  clients.delete(BRIDGE_CID);
+  console.log("pi-web: telegram bridge stopped");
+}
 
 // --- per-client sessions ----------------------------------------------------
 // Every browser gets its own AgentSession, identified by an X-Client-Id header
@@ -182,6 +287,11 @@ function bindSession(e) {
 }
 
 async function getEntry(cid) {
+  if (cid === BRIDGE_CID) {
+    const err = new Error("reserved client id");
+    err.status = 403;
+    throw err;
+  }
   let e = clients.get(cid);
   if (e) { e.lastSeen = Date.now(); return e; }
   // gen/genAt mark this client's current session generation — the MCP child
@@ -223,10 +333,11 @@ function truncate(text, n = RESULT_TRUNCATE) {
 function serMessage(m) {
   const out = { role: m.role };
   if (m.role === "user") {
+    const cap = (getCfg().uploads.imageCapMB ?? 2) * 1024 * 1024;
     out.content = (m.content || []).map((c) => {
       if (c.type === "image") {
         // Keep image data for rendering (capped); older/huge ones become a note
-        return c.data && c.data.length < 2_000_000
+        return c.data && c.data.length < cap
           ? { type: "image", mimeType: c.mimeType, data: c.data }
           : { type: "image", note: "[image]" };
       }
@@ -256,15 +367,20 @@ function serMessage(m) {
 }
 
 async function sessionList() {
-  const infos = await SessionManager.list(WORKSPACE);
-  return infos.map((i) => ({
+  const [web, tg] = await Promise.all([
+    SessionManager.list(WORKSPACE),
+    SessionManager.list(WORKSPACE, TELEGRAM_SESSION_DIR).catch(() => []),
+  ]);
+  const map = (i, telegram) => ({
     path: i.path,
     id: i.id,
     name: i.name || null,
+    telegram,
     firstMessage: (i.firstMessage || "").slice(0, 120),
     modified: i.modified,
     messageCount: i.messageCount,
-  }));
+  });
+  return [...web.map((i) => map(i, false)), ...tg.map((i) => map(i, true))];
 }
 
 // Entry ids + timestamps of the user messages visible on the current branch, in order.
@@ -287,10 +403,12 @@ function userInfo(s) {
 async function statePayload(s, busyFlag) {
   const uinfo = s ? userInfo(s) : [];
   let ui = 0;
+  const cfg = getCfg();
   return {
     workspace: WORKSPACE,
     sessionId: s?.sessionId ?? null,
     sessionName: s?.sessionManager.getSessionName() ?? null,
+    telegram: { enabled: !!cfg.telegram.enabled, bridgePath: bridgeSessionPath() },
     model: s?.model ? { id: s.model.id, name: s.model.name, provider: s.model.provider } : null,
     thinkingLevel: s?.thinkingLevel ?? null,
     busy: busyFlag,
@@ -316,7 +434,7 @@ app.get("/api/state", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
     res.json(await statePayload(e.session, e.busy));
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.get("/api/stats", async (req, res) => {
@@ -343,7 +461,7 @@ app.get("/api/stats", async (req, res) => {
       sessionId: s.sessionId,
       sessions: await sessionList(),
     });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // Serve local images (ComfyUI output, uploads, anything with an image extension).
@@ -383,7 +501,7 @@ app.post("/api/sessions/new", async (req, res) => {
     const e = await getEntry(cidOf(req));
     await swapTo(e, () => SessionManager.create(WORKSPACE));
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/sessions/open", async (req, res) => {
@@ -393,10 +511,13 @@ app.post("/api/sessions/open", async (req, res) => {
       return res.status(400).json({ error: "path not an allowed session file" });
     }
     if (!existsSync(path)) return res.status(404).json({ error: "session file missing" });
+    if (bridgeSessionPath() && path === bridgeSessionPath()) {
+      return res.status(409).json({ error: "the live Telegram bridge session can't be opened here" });
+    }
     const e = await getEntry(cidOf(req));
     await swapTo(e, () => SessionManager.open(path));
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/sessions/rename", async (req, res) => {
@@ -409,15 +530,23 @@ app.post("/api/sessions/rename", async (req, res) => {
     e.session.sessionManager.appendSessionInfo(name.trim());
     res.json({ ok: true });
     statePayload(e.session, e.busy).then((st) => broadcast(e, { type: "switched", state: st }));
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.delete("/api/sessions/:id", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
-    const infos = await SessionManager.list(WORKSPACE);
+    const infos = [
+      ...await SessionManager.list(WORKSPACE),
+      ...await SessionManager.list(WORKSPACE, TELEGRAM_SESSION_DIR).catch(() => []),
+    ];
     const info = infos.find((i) => i.id === req.params.id);
     if (!info) return res.status(404).json({ error: "session not found" });
+    // The live bridge session is untouchable — reaping its holder would kill
+    // the bridge, and unlinking the file would orphan its writes.
+    if (bridgeEntry && info.path === bridgeEntry.session.sessionFile) {
+      return res.status(409).json({ error: "the live Telegram bridge session can't be deleted" });
+    }
     // Refuse while an actually-connected client holds the file open: unlinking
     // it would orphan their writes into an unlinked inode (data loss, same
     // family as the TUI concurrency hazard). A holder with no SSE connections
@@ -443,7 +572,7 @@ app.delete("/api/sessions/:id", async (req, res) => {
     unlinkSync(info.path);
     broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
     res.json({ ok: true });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/prompt", async (req, res) => {
@@ -473,7 +602,7 @@ app.post("/api/prompt", async (req, res) => {
         console.error(`pi-web: [${cidOf(req).slice(0, 8)}] prompt run failed: ${err?.stack?.split("\n")[0] ?? err}`);
         broadcast(e, { type: "error", message: String(err) });
       });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/stop", async (req, res) => {
@@ -481,7 +610,7 @@ app.post("/api/stop", async (req, res) => {
     const e = await getEntry(cidOf(req));
     res.json({ ok: true });
     Promise.resolve(e.session?.abort()).catch(() => {});
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- manual compaction (the /compact equivalent; button appears when ctx >= 60%) ---
@@ -497,7 +626,7 @@ app.post("/api/compact", async (req, res) => {
     });
     // Compaction changes the visible projection — push the new state out
     broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- models (dropdown in the sidebar footer) ---
@@ -517,7 +646,7 @@ app.get("/api/models", async (req, res) => {
       current: e.session?.model ? { provider: e.session.model.provider, id: e.session.model.id } : null,
       thinkingLevel: e.session?.thinkingLevel ?? null,
     });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/model", async (req, res) => {
@@ -528,7 +657,7 @@ app.post("/api/model", async (req, res) => {
     if (!model) return res.status(400).json({ error: "unknown model" });
     await e.session.setModel(model); // session-only; pass {persist:true} to make it the global default
     res.json({ ok: true, model: { provider, id, name: model.name || id } });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- thinking level (clamped to the model's capabilities by the SDK) ---
@@ -539,7 +668,7 @@ app.post("/api/thinking", async (req, res) => {
     const e = await getEntry(cidOf(req));
     e.session.setThinkingLevel(level);
     res.json({ ok: true, level: e.session.thinkingLevel ?? null });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- full-transcript session search (name + first message + everything ever said) ---
@@ -547,7 +676,10 @@ app.get("/api/sessions/search", async (req, res) => {
   try {
     const q = String(req.query.q ?? "").toLowerCase().trim();
     if (!q) return res.json({ ids: [] });
-    const infos = await SessionManager.list(WORKSPACE);
+    const infos = [
+      ...await SessionManager.list(WORKSPACE),
+      ...await SessionManager.list(WORKSPACE, TELEGRAM_SESSION_DIR).catch(() => []),
+    ];
     const ids = infos
       .filter((i) =>
         (i.name || "").toLowerCase().includes(q) ||
@@ -555,7 +687,7 @@ app.get("/api/sessions/search", async (req, res) => {
         (i.allMessagesText || "").toLowerCase().includes(q))
       .map((i) => i.id);
     res.json({ ids: ids.slice(0, 100) });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- fork from here: new session file with the path from root to just before
@@ -578,7 +710,7 @@ app.post("/api/sessions/fork", async (req, res) => {
     if (!forkedPath) return res.status(500).json({ error: "failed to create forked session" });
     await swapTo(e, () => SessionManager.open(forkedPath));
     res.json({ ok: true, path: forkedPath });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- edit & resend: navigate the tree back to a user message, then prompt again.
@@ -599,7 +731,75 @@ app.post("/api/edit-resend", async (req, res) => {
     res.json({ ok: true });
     broadcast(e, { type: "switched", state: await statePayload(s, e.busy), branchUser: text });
     s.prompt(text).catch((err) => broadcast(e, { type: "error", message: String(err) }));
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+});
+
+// --- settings (piweb.yaml via the settings page) -----------------------------
+app.get("/api/settings", (_req, res) => {
+  const cfg = getCfg();
+  res.json({
+    ...sanitizeForApi(cfg),
+    mcp: { servers: [...(cfg.mcp?.servers ?? [])], available: mcpServerNames() },
+    telegram: { ...sanitizeForApi(cfg).telegram, bridgeRunning: !!bridgeEntry },
+    paths: { config: CONFIG_PATH },
+  });
+});
+
+app.post("/api/settings", async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const cur = getCfg();
+    const next = structuredClone(cur);
+    const t = body.telegram;
+    if (t && typeof t === "object") {
+      if (typeof t.enabled === "boolean") next.telegram.enabled = t.enabled;
+      // Token is write-only: an empty/absent value keeps the stored one
+      if (typeof t.botToken === "string" && t.botToken.trim()) next.telegram.botToken = t.botToken.trim();
+      if (t.allowedUserId !== undefined) {
+        const id = Math.trunc(Number(t.allowedUserId));
+        next.telegram.allowedUserId = Number.isFinite(id) && id > 0 ? id : 0;
+      }
+      if (t.sessionRetentionCount !== undefined) {
+        const n = Math.trunc(Number(t.sessionRetentionCount));
+        if (Number.isFinite(n) && n >= 1 && n <= 100) next.telegram.sessionRetentionCount = n;
+      }
+    }
+    if (body.hints?.aliases && typeof body.hints.aliases === "object") {
+      const aliases = {};
+      for (const [k, v] of Object.entries(body.hints.aliases)) {
+        const key = String(k).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+        const val = String(v).toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 64);
+        if (key && val) aliases[key] = val;
+      }
+      if (Object.keys(aliases).length) next.hints.aliases = aliases;
+    }
+    if (body.defaults && typeof body.defaults === "object") {
+      if (typeof body.defaults.model === "string") next.defaults.model = body.defaults.model.trim().slice(0, 128);
+      if (typeof body.defaults.thinkingLevel === "string") next.defaults.thinkingLevel = body.defaults.thinkingLevel.trim().slice(0, 16);
+    }
+    if (body.uploads?.imageCapMB !== undefined) {
+      const n = Number(body.uploads.imageCapMB);
+      if (Number.isFinite(n) && n >= 0.1 && n <= 50) next.uploads.imageCapMB = n;
+    }
+    if (Array.isArray(body.mcp?.servers)) {
+      const avail = new Set(mcpServerNames());
+      next.mcp.servers = body.mcp.servers.map(String).filter((s) => avail.has(s));
+    }
+    const saved = saveCfg(next);
+    writeTelegramSidecar(saved); // keep the sidecar (retention etc.) in sync
+    // Telegram changes need the bridge restarted; everything else is read live
+    // (hints, image cap) or applied at the next session creation (defaults, MCP).
+    const telegramChanged = JSON.stringify(cur.telegram) !== JSON.stringify(saved.telegram);
+    if (telegramChanged) {
+      await stopBridge();
+      await startBridge();
+    }
+    res.json({
+      ok: true,
+      settings: sanitizeForApi(saved),
+      telegram: { enabled: saved.telegram.enabled, bridgeRunning: !!bridgeEntry },
+    });
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 app.post("/api/upload", (req, res) => {
@@ -613,7 +813,7 @@ app.post("/api/upload", (req, res) => {
     const path = join(UPLOAD_DIR, `${Date.now()}-${randomUUID().slice(0, 8)}-${safe}`);
     writeFileSync(path, buf);
     res.json({ ok: true, path, mimeType: mimeType || "application/octet-stream", size: buf.length });
-  } catch (e) { res.status(500).json({ error: String(e) }); }
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
 // --- MCP child reaper (attributed) ------------------------------------------
@@ -696,6 +896,7 @@ const IDLE_MS = 10 * 60 * 1000;
 setInterval(() => {
   const now = Date.now();
   for (const [cid, e] of clients) {
+    if (e.bridge) continue; // the bridge is resident by design
     if (e.sse.size === 0 && !e.busy && now - e.lastSeen > IDLE_MS) {
       console.log(`pi-web: reaping idle client ${cid.slice(0, 8)}`);
       e.unsubscribe?.();
@@ -710,3 +911,4 @@ setInterval(() => {
 app.listen(PORT, () => {
   console.log(`pi-web listening on :${PORT}, workspace=${WORKSPACE}, sdk=pi@${version} (sessions are per-client, created lazily)`);
 });
+startBridge().catch((err) => console.error(`pi-web: telegram bridge start failed: ${err}`));

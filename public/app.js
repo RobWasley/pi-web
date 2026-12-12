@@ -11,6 +11,7 @@ const sessionListEl = $("#session-list");
 
 let state = null;              // last /api/state payload
 let isBusy = false;            // mirror of the busy flag for keyboard shortcuts
+let sidebarTab = "web";        // "web" = web/TUI sessions, "telegram" = bridge sessions
 let live = null;               // { msgEl, textEl, thinkingEl, toolArgs: {} } current streaming assistant message
 let rafPending = false;
 let pendingAttachments = [];   // [{name, path, mimeType, size, dataBase64}]
@@ -497,6 +498,7 @@ function renderSidebar() {
   let shown = 0;
   const groups = new Map();
   for (const s of state?.sessions ?? []) {
+    if (!!s.telegram !== (sidebarTab === "telegram")) continue; // tab filter
     if (sessionSearchIds) {
       if (!sessionSearchIds.has(s.id)) continue;
     } else if (sessionFilter) {
@@ -511,29 +513,40 @@ function renderSidebar() {
   for (const [label, items] of groups) {
     sessionListEl.appendChild(el("div", "session-group", label));
     for (const s of items) {
-    const item = el("div", "session-item" + (s.id === state.sessionId ? " active" : ""));
+    const isLiveBridge = !!s.telegram && s.path === state?.telegram?.bridgePath;
+    const item = el("div", "session-item" + (s.id === state.sessionId ? " active" : "") + (isLiveBridge ? " live-bridge" : ""));
     item.appendChild(el("span", "title", s.name || s.firstMessage || "(untitled)"));
+    if (isLiveBridge) {
+      const badge = el("span", "live-badge", "● live");
+      badge.title = "The live Telegram bridge session — held by the server, not openable here";
+      item.appendChild(badge);
+    }
     const actions = el("span", "actions");
-    const ren = el("button", null, "✎");
-    ren.title = "Rename";
-    ren.onclick = async (ev) => {
-      ev.stopPropagation();
-      const name = prompt("Session name:", s.name || s.firstMessage || "");
-      if (name?.trim()) await api("/api/sessions/rename", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-    };
-    const del = el("button", null, "🗑");
-    del.title = "Delete";
-    del.onclick = async (ev) => {
-      ev.stopPropagation();
-      if (!confirm("Delete this session?")) return;
-      await api(`/api/sessions/${s.id}`, { method: "DELETE" });
-    };
-    actions.append(ren, del);
+    if (!isLiveBridge) {
+      const ren = el("button", null, "✎");
+      ren.title = "Rename";
+      ren.onclick = async (ev) => {
+        ev.stopPropagation();
+        const name = prompt("Session name:", s.name || s.firstMessage || "");
+        if (name?.trim()) await api("/api/sessions/rename", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+      };
+      const del = el("button", null, "🗑");
+      del.title = "Delete";
+      del.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!confirm("Delete this session?")) return;
+        try {
+          await api(`/api/sessions/${s.id}`, { method: "DELETE" });
+        } catch (err) { alert(`Delete failed: ${err.message}`); }
+      };
+      actions.append(ren, del);
+    }
     item.appendChild(actions);
     item.onclick = () => {
+      if (isLiveBridge) return; // live bridge session: view-only by design
       api("/api/sessions/open", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: s.path }),
@@ -543,8 +556,23 @@ function renderSidebar() {
     sessionListEl.appendChild(item);
     }
   }
-  if (!shown) sessionListEl.appendChild(el("div", "no-matches", sessionFilter ? "No matching sessions" : "No sessions yet"));
+  if (!shown) {
+    sessionListEl.appendChild(el("div", "no-matches",
+      sessionFilter ? "No matching sessions"
+        : sidebarTab === "telegram" ? "No Telegram sessions yet — enable the bridge in ⚙ Settings"
+        : "No sessions yet"));
+  }
 }
+
+// Sidebar tabs: web/TUI sessions vs Telegram bridge sessions
+function setSidebarTab(t) {
+  sidebarTab = t;
+  $("#tab-web").classList.toggle("active", t === "web");
+  $("#tab-telegram").classList.toggle("active", t === "telegram");
+  renderSidebar();
+}
+$("#tab-web").onclick = () => setSidebarTab("web");
+$("#tab-telegram").onclick = () => setSidebarTab("telegram");
 
 function renderStats(stats) {
   const cu = stats?.contextUsage;
@@ -1200,6 +1228,7 @@ messagesEl.addEventListener("click", (e) => {
 // ---------- global keyboard shortcuts ----------
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (!$("#settings-overlay").classList.contains("hidden")) { closeSettings(); return; }
     if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
     if (!$("#thinking-menu").classList.contains("hidden")) { $("#thinking-menu").classList.add("hidden"); return; }
     if (!$("#lightbox").classList.contains("hidden")) { $("#lightbox").classList.add("hidden"); return; }
@@ -1404,6 +1433,176 @@ $("#toggle-tail").onclick = () => {
 };
 refreshViewToggles();
 updateSendArea();
+
+// ---------- settings (piweb.yaml via the settings page) ----------
+// LAN/no-auth by design: the token field is write-only (masked after save, never
+// echoed by the server). Telegram changes restart the bridge; everything else
+// applies live or at the next session creation.
+let settingsPayload = null; // last GET /api/settings
+
+function settingsSection(title) {
+  const s = el("div", "set-section");
+  s.appendChild(el("div", "set-section-title", title));
+  return s;
+}
+function settingsRow(label, control) {
+  const r = el("label", "set-row");
+  r.appendChild(el("span", "set-label", label));
+  r.appendChild(control);
+  return r;
+}
+
+async function openSettings() {
+  const body = $("#settings-body");
+  body.innerHTML = "";
+  $("#settings-msg").textContent = "";
+  try {
+    const [s, modelsResp] = await Promise.all([api("/api/settings"), api("/api/models").catch(() => ({ models: [] }))]);
+    settingsPayload = s;
+
+    // --- Telegram ---
+    const tg = settingsSection("Telegram bridge");
+    const enabled = el("input"); enabled.type = "checkbox"; enabled.checked = s.telegram.enabled; enabled.id = "set-tg-enabled";
+    tg.appendChild(settingsRow("Enabled (restarts the bridge on save)", enabled));
+    const token = el("input"); token.type = "password"; token.id = "set-tg-token"; token.autocomplete = "off";
+    token.placeholder = s.telegram.hasToken ? "•••••• stored — type to replace" : "not set";
+    tg.appendChild(settingsRow("Bot token", token));
+    const userId = el("input"); userId.type = "number"; userId.id = "set-tg-user";
+    userId.value = s.telegram.allowedUserId || ""; userId.placeholder = "0 = auto-pair on first DM";
+    tg.appendChild(settingsRow("Allowed user ID", userId));
+    const retention = el("input"); retention.type = "number"; retention.min = "1"; retention.max = "100"; retention.id = "set-tg-retention";
+    retention.value = s.telegram.sessionRetentionCount;
+    tg.appendChild(settingsRow("Session retention (files kept)", retention));
+    if (s.telegram.bridgeRunning) {
+      const note = el("div", "set-note", "● bridge running");
+      tg.appendChild(note);
+    }
+    body.appendChild(tg);
+
+    // --- @hint aliases ---
+    const hints = settingsSection("@hint aliases (composer @-mentions)");
+    const rows = el("div", "set-alias-rows"); rows.id = "set-alias-rows";
+    const addRow = (alias, server) => {
+      const r = el("div", "set-alias-row");
+      const a = el("input"); a.className = "set-alias"; a.value = alias; a.placeholder = "alias"; a.maxLength = 32;
+      const sv = el("input"); sv.className = "set-alias-server"; sv.value = server; sv.placeholder = "mcp server name"; sv.maxLength = 64;
+      const x = el("button", null, "✕"); x.title = "Remove";
+      x.onclick = () => r.remove();
+      r.append(a, sv, x);
+      rows.appendChild(r);
+    };
+    for (const [alias, server] of Object.entries(s.hints.aliases)) addRow(alias, server);
+    const addBtn = el("button", "set-add", "+ add alias");
+    addBtn.onclick = () => addRow("", "");
+    hints.appendChild(rows);
+    hints.appendChild(addBtn);
+    body.appendChild(hints);
+
+    // --- defaults for new sessions ---
+    const defs = settingsSection("Defaults for new sessions");
+    const modelSel = el("select"); modelSel.id = "set-default-model";
+    modelSel.appendChild(el("option", null, "(pi default)"));
+    modelSel.firstChild.value = "";
+    for (const m of modelsResp.models ?? []) {
+      const o = el("option", null, m.name || m.id);
+      o.value = `${m.provider}/${m.id}`;
+      modelSel.appendChild(o);
+    }
+    const curModel = s.defaults.model;
+    if (curModel) modelSel.value = curModel;
+    defs.appendChild(settingsRow("Model", modelSel));
+    const thinkSel = el("select"); thinkSel.id = "set-default-thinking";
+    thinkSel.appendChild(el("option", null, "(leave default)"));
+    thinkSel.firstChild.value = "";
+    for (const lvl of ["off", "minimal", "low", "medium", "high", "xhigh", "max"]) {
+      const o = el("option", null, lvl); o.value = lvl; thinkSel.appendChild(o);
+    }
+    if (s.defaults.thinkingLevel) thinkSel.value = s.defaults.thinkingLevel;
+    defs.appendChild(settingsRow("Thinking level", thinkSel));
+    body.appendChild(defs);
+
+    // --- uploads ---
+    const up = settingsSection("Uploads");
+    const cap = el("input"); cap.type = "number"; cap.min = "0.1"; cap.max = "50"; cap.step = "0.5"; cap.id = "set-image-cap";
+    cap.value = s.uploads.imageCapMB;
+    up.appendChild(settingsRow("Inline image cap (MB, transcript payloads)", cap));
+    body.appendChild(up);
+
+    // --- MCP servers for web sessions ---
+    const mcp = settingsSection("MCP servers for web sessions");
+    const note = el("div", "set-note", "Applies to sessions created after saving. The Telegram bridge never loads MCP.");
+    mcp.appendChild(note);
+    const wrap = el("div", "set-mcp-list");
+    const all = s.mcp.available ?? [];
+    const selected = s.mcp.servers.length ? new Set(s.mcp.servers) : new Set(all); // empty config = all
+    for (const name of all) {
+      const l = el("label", "set-mcp-item");
+      const cb = el("input"); cb.type = "checkbox"; cb.checked = selected.has(name); cb.dataset.server = name;
+      l.appendChild(cb);
+      l.appendChild(document.createTextNode(" " + name));
+      wrap.appendChild(l);
+    }
+    if (!all.length) wrap.appendChild(el("div", "set-note", "No servers in mcp.json"));
+    mcp.appendChild(wrap);
+    body.appendChild(mcp);
+
+    $("#settings-overlay").classList.remove("hidden");
+  } catch (e) {
+    $("#settings-msg").textContent = `Failed to load settings: ${e.message}`;
+    $("#settings-overlay").classList.remove("hidden");
+  }
+}
+
+function closeSettings() {
+  $("#settings-overlay").classList.add("hidden");
+}
+
+$("#settings-btn").onclick = openSettings;
+$("#settings-close").onclick = closeSettings;
+$("#settings-overlay").onclick = (e) => { if (e.target === $("#settings-overlay")) closeSettings(); };
+
+$("#settings-save").onclick = async () => {
+  const msg = $("#settings-msg");
+  const btn = $("#settings-save");
+  btn.disabled = true;
+  try {
+    const tokenEl = $("#set-tg-token");
+    const body = {
+      telegram: {
+        enabled: $("#set-tg-enabled").checked,
+        allowedUserId: Number($("#set-tg-user").value) || 0,
+        sessionRetentionCount: Number($("#set-tg-retention").value) || 10,
+      },
+    };
+      // Token is write-only: send only when the user typed a new one
+      if (tokenEl.value.trim()) body.telegram.botToken = tokenEl.value.trim();
+      const aliases = {};
+      for (const r of $("#set-alias-rows").children) {
+        const a = r.querySelector(".set-alias").value.trim().toLowerCase();
+        const sv = r.querySelector(".set-alias-server").value.trim().toLowerCase();
+        if (a && sv) aliases[a] = sv;
+      }
+      if (Object.keys(aliases).length) body.hints = { aliases };
+      body.defaults = { model: $("#set-default-model").value, thinkingLevel: $("#set-default-thinking").value };
+      body.uploads = { imageCapMB: Number($("#set-image-cap").value) || 2 };
+      body.mcp = { servers: [...$("#settings-body").querySelectorAll(".set-mcp-item input:checked")].map((cb) => cb.dataset.server) };
+      const resp = await api("/api/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      msg.textContent = resp.telegram.enabled && resp.telegram.bridgeRunning
+        ? "Saved — Telegram bridge running"
+        : resp.telegram.enabled
+          ? "Saved — Telegram enabled but the bridge didn't start (check the bot token in journald)"
+          : "Saved";
+      // Refresh state so the sidebar tabs/bridge marker reflect any change
+      api("/api/state").then(applyState).catch(() => {});
+      setTimeout(closeSettings, 1200);
+    } catch (e) {
+      msg.textContent = `Save failed: ${e.message}`;
+    }
+    btn.disabled = false;
+  };
 
 // ---------- boot ----------
 connectSSE();
