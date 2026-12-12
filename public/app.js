@@ -77,6 +77,24 @@ function withIcon(parent, icon, text) {
   parent.appendChild(document.createTextNode(" " + text));
 }
 
+// Per-block expand/collapse. The .body is capped at 150px with its own scroll;
+// this lifts the cap so a long thinking/tool output can be read in full. The
+// button is a child of <details> (NOT the <summary>) and absolutely positioned
+// over the heading, so clicking it never triggers the summary's open/close
+// toggle — no preventDefault dance needed.
+function addBlockExpand(d) {
+  if (d.querySelector(":scope > .block-expand")) return;
+  const btn = el("button", "block-expand", "⤢");
+  btn.title = "Expand this block to full height";
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const on = d.classList.toggle("expanded");
+    btn.textContent = on ? "⤡" : "⤢";
+    btn.title = on ? "Collapse back to the fixed height" : "Expand this block to full height";
+  });
+  d.appendChild(btn);
+}
+
 function scrollDown(force = false) {
   const chat = messagesEl.parentElement; // #chat is the scroll container
   if (!force && !atBottom) return; // don't yank the user back if they scrolled up
@@ -184,6 +202,7 @@ function renderBlock(container, block) {
     const ts = el("summary");
     withIcon(ts, "💭", block.redacted ? "Thinking (redacted)" : "Thinking");
     d.appendChild(ts);
+    addBlockExpand(d);
     d.appendChild(el("div", "body", block.thinking || ""));
     container.appendChild(d);
   } else if (block.type === "toolCall") {
@@ -194,6 +213,7 @@ function renderBlock(container, block) {
     const ts = el("summary");
     withIcon(ts, "🔧", block.name);
     d.appendChild(ts);
+    addBlockExpand(d);
     const body = el("div", "body");
     body.appendChild(el("div", "details-args", args.length > 1500 ? args.slice(0, 1500) + "…" : args));
     if (result) {
@@ -352,14 +372,44 @@ function startEdit(wrap, bubble, blocks, entryId) {
 function renderTranscript() {
   messagesEl.innerHTML = "";
   const msgs = state?.messages ?? [];
-  if (!msgs.length) { emptyHint.classList.remove("hidden"); return; }
-  emptyHint.classList.add("hidden");
-  for (const m of msgs) {
-    if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content, m);
-    // toolResult messages render inside their toolCall block
+  if (!msgs.length) emptyHint.classList.remove("hidden");
+  else {
+    emptyHint.classList.add("hidden");
+    for (const m of msgs) {
+      if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content, m);
+      // toolResult messages render inside their toolCall block
+    }
+    groupToolWall();
   }
-  groupToolWall();
+  renderCompactionNote(); // always, so the indicator survives any re-render
   applyTailScroll(); // tail on: land expanded blocks on their newest output
+}
+
+// Compaction indicator: a horizontal rule in the transcript that reads
+// "Compacting context…" while a compaction runs (manual button OR automatic
+// threshold/overflow — both emit compaction_start/end on the event stream) and
+// flips to "✓ Compacted · before → after tokens" on compaction_end. Kept in
+// compactionNote so it survives the full re-render the new projection triggers;
+// cleared when you switch to a different session.
+let compactionNote = null; // null | { status: "compacting"|"compacted", before, after }
+function renderCompactionNote() {
+  messagesEl.querySelectorAll(".compact-note").forEach((n) => n.remove());
+  if (!compactionNote) return;
+  const note = el("div", "compact-note" + (compactionNote.status === "compacting" ? " compacting" : ""));
+  note.appendChild(el("span", "compact-line"));
+  const label = el("span", "compact-label");
+  if (compactionNote.status === "compacting") {
+    label.textContent = "Compacting context…";
+  } else {
+    label.classList.add("done");
+    const { before, after } = compactionNote;
+    label.textContent = before != null && after != null
+      ? `✓ Compacted · ${fmtTokens(before)} → ${fmtTokens(after)} tokens`
+      : "✓ Compacted";
+  }
+  note.appendChild(label);
+  note.appendChild(el("span", "compact-line"));
+  messagesEl.appendChild(note);
 }
 
 // Tool-call walls: runs of consecutive tool-ish assistant messages (thinking
@@ -794,6 +844,7 @@ function handleEvent(ev) {
           const ts = el("summary");
           withIcon(ts, "💭", "Thinking");
           live.thinkingEl.appendChild(ts);
+          addBlockExpand(live.thinkingEl);
           live.thinkingEl.appendChild(el("div", "body"));
           live.msgEl.prepend(live.thinkingEl);
         }
@@ -825,6 +876,7 @@ function handleEvent(ev) {
       const ts = el("summary");
       withIcon(ts, "🔧", ev.toolName);
       d.appendChild(ts);
+      addBlockExpand(d);
       const body = el("div", "body");
       const args = typeof ev.args === "string" ? ev.args : JSON.stringify(ev.args ?? {}, null, 2);
       body.appendChild(el("div", "details-args running", args.length > 1500 ? args.slice(0, 1500) + "…" : args));
@@ -873,6 +925,20 @@ function handleEvent(ev) {
       ];
       renderQueue();
       break;
+    case "compaction_start":
+      compactionNote = { status: "compacting" };
+      renderCompactionNote();
+      scrollDown();
+      break;
+    case "compaction_end":
+      if (ev.aborted) { compactionNote = null; renderCompactionNote(); }
+      else {
+        const r = ev.result ?? {};
+        compactionNote = { status: "compacted", before: r.tokensBefore ?? null, after: r.estimatedTokensAfter ?? null };
+        renderCompactionNote();
+        fetchStats(); // context usage dropped — refresh the bar
+      }
+      break;
     case "error":
       addErrorWithRetry(ev.message || "error");
       break;
@@ -892,6 +958,7 @@ function connectSSE() {
     const msg = JSON.parse(e.data);
     if (msg.type === "event") handleEvent(msg.event);
     else if (msg.type === "switched") {
+      if (msg.state?.sessionId !== state?.sessionId) compactionNote = null; // real session switch
       live = null;
       queuedPrompts = []; // the new session's queue is unknown; drop the local mirror
       renderQueue();

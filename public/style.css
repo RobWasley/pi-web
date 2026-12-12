@@ -293,11 +293,23 @@ img.inline-img {
 details.block {
   margin: 6px 0; border: 1px solid var(--border);
   border-radius: 8px; font-size: 13px;
+  position: relative; /* anchor for the per-block expand button */
 }
 details.block summary {
-  padding: 7px 12px; cursor: pointer; color: var(--text-dim);
+  padding: 7px 36px 7px 12px; cursor: pointer; color: var(--text-dim);
   user-select: none; list-style: none;
 }
+/* Per-block expand/collapse button, floated over the right of the heading.
+   It is a child of <details>, not <summary>, so clicking it never toggles
+   open/close. .expanded lifts the .body max-height cap. */
+.block-expand {
+  position: absolute; right: 6px; top: 6px; z-index: 1;
+  background: none; border: none; color: var(--text-dim);
+  cursor: pointer; font-size: 13px; line-height: 1.2; padding: 2px 5px;
+  border-radius: 4px;
+}
+.block-expand:hover { color: var(--text); background: var(--panel-hover); }
+details.block.expanded .body { max-height: none; }
 details.block summary::-webkit-details-marker { display: none; }
 details.block summary::before { content: "▸ "; }
 details.block[open] summary::before { content: "▾ "; }
@@ -310,6 +322,16 @@ details.block .body {
 details.block.tool summary { font-family: ui-monospace, monospace; }
 /* Grouped wall of consecutive tool-only messages (see groupToolWall) */
 details.tool-group > .msg-meta { padding: 2px 12px 6px; }
+
+/* Compaction indicator: a horizontal rule with a centred label */
+.compact-note {
+  display: flex; align-items: center; gap: 12px;
+  margin: 18px 0 6px; color: var(--text-dim);
+}
+.compact-line { flex: 1; border-top: 1px solid var(--border); }
+.compact-label { font-size: 12px; font-style: italic; white-space: nowrap; }
+.compact-note.compacting .compact-label { animation: pulse 1.5s infinite; }
+.compact-label.done { color: var(--accent); font-style: normal; }
 details.tool-group summary { font-weight: 600; }
 details.block.tool.is-error summary { color: var(--error); }
 .details-args { color: var(--text-dim); opacity: .8; margin-bottom: 6px; }
