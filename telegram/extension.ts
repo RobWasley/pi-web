@@ -453,6 +453,11 @@ export default function (pi: ExtensionAPI) {
 	let typingPingInFlight: Promise<void> | undefined;
 	let currentAbort: (() => void) | undefined;
 	let preserveQueuedTurnsAsHistory = false;
+	// /thinking and /tools relay toggles — in-memory per bridge session instance
+	// (reset on /new, /resume, or restart). When on, extras are sent after each
+	// successful reply: thinking in a code block, each tool output in its own.
+	let relayThinking = false;
+	let relayToolOutput = false;
 	let previewState: TelegramPreviewState | undefined;
 	// In-tree: the chat target for the /resume wrapper's replies (command ctxs
 	// don't carry one; the event handler captures it before dispatching)
@@ -883,6 +888,61 @@ export default function (pi: ExtensionAPI) {
 		return {};
 	}
 
+	// --- /thinking and /tools relay ------------------------------------------
+	// Extras built from the turn's messages after the main reply landed. Caps
+	// keep each message under Telegram's 4096 limit so the code fences never
+	// get split across chunks.
+	const RELAY_THINKING_CAP = 3500;
+	const RELAY_TOOL_CAP = 1500;
+	const RELAY_TOOL_MAX = 8;
+
+	function truncateRelay(text: string, cap: number): string {
+		if (text.length <= cap) return text;
+		return `${text.slice(0, cap)}\n… [truncated ${text.length - cap} chars]`;
+	}
+
+	function buildRelayMessages(messages: AgentMessage[]): string[] {
+		const out: string[] = [];
+		const thinking: string[] = [];
+		const tools: string[] = [];
+		for (const message of messages) {
+			const m = message as unknown as Record<string, unknown>;
+			const content = Array.isArray(m.content) ? m.content : [];
+			if (m.role === "assistant") {
+				for (const block of content) {
+					if (block && typeof block === "object") {
+						const b = block as Record<string, unknown>;
+						if (b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) {
+							thinking.push(b.thinking.trim());
+						}
+					}
+				}
+			} else if (m.role === "toolResult") {
+				const name = typeof m.toolName === "string" ? m.toolName : "tool";
+				const text = content
+					.map((c) => (c && typeof c === "object" ? (c as Record<string, unknown>) : undefined))
+					.filter((c): c is Record<string, unknown> => !!c && c.type === "text" && typeof c.text === "string")
+					.map((c) => c.text as string)
+					.join("\n")
+					.trim();
+				const status = m.isError === true ? "error" : "ok";
+				tools.push(`${name} (${status})\n${text || "(no output)"}`);
+			}
+		}
+		if (relayThinking && thinking.length > 0) {
+			out.push(`Thinking:\n\`\`\`\n${truncateRelay(thinking.join("\n\n"), RELAY_THINKING_CAP)}\n\`\`\``);
+		}
+		if (relayToolOutput && tools.length > 0) {
+			for (const t of tools.slice(0, RELAY_TOOL_MAX)) {
+				out.push(`Tool output:\n\`\`\`\n${truncateRelay(t, RELAY_TOOL_CAP)}\n\`\`\``);
+			}
+			if (tools.length > RELAY_TOOL_MAX) {
+				out.push(`… and ${tools.length - RELAY_TOOL_MAX} more tool call(s) this turn.`);
+			}
+		}
+		return out;
+	}
+
 	function collectTelegramFileInfos(messages: TelegramMessage[]): TelegramFileInfo[] {
 		const files: TelegramFileInfo[] = [];
 		for (const message of messages) {
@@ -1191,6 +1251,7 @@ export default function (pi: ExtensionAPI) {
 			} else {
 				lines.push("Context: unknown");
 			}
+			lines.push(`Relays: thinking ${relayThinking ? "on" : "off"} · tool output ${relayToolOutput ? "on" : "off"}`);
 			if (lines.length === 0) {
 				lines.push("No usage data yet.");
 			}
@@ -1202,11 +1263,34 @@ export default function (pi: ExtensionAPI) {
 			await sendTextReply(
 				firstMessage.chat.id,
 				firstMessage.message_id,
-				`Send me a message and I will forward it to pi. Commands: /status, /compact, /new, /sessions, /resume <n>, stop.`,
+				`Send me a message and I will forward it to pi. Commands: /status, /compact, /new, /sessions, /resume <n>, /thinking, /tools, stop.`,
 			);
 			// Local patch: no auto-pairing here. Pairing (if ever needed) happens
 			// on first contact in handleUpdate; /help must not hand the bridge to
 			// whoever types first.
+			return;
+		}
+
+		if (lower === "/thinking" || lower === "/tools") {
+			if (lower === "/thinking") {
+				relayThinking = !relayThinking;
+				await sendTextReply(
+					firstMessage.chat.id,
+					firstMessage.message_id,
+					relayThinking
+						? "Thinking relay ON — the model's thinking will be sent after each reply."
+						: "Thinking relay OFF.",
+				);
+			} else {
+				relayToolOutput = !relayToolOutput;
+				await sendTextReply(
+					firstMessage.chat.id,
+					firstMessage.message_id,
+					relayToolOutput
+						? "Tool output relay ON — tool output will be sent after each reply, in code blocks."
+						: "Tool output relay OFF.",
+				);
+			}
 			return;
 		}
 
@@ -1366,6 +1450,8 @@ export default function (pi: ExtensionAPI) {
 			{ command: "sessions", description: "List recent sessions" },
 			{ command: "resume", description: "Resume a session by number" },
 			{ command: "stop", description: "Abort the current turn" },
+			{ command: "thinking", description: "Toggle: send thinking after each reply" },
+			{ command: "tools", description: "Toggle: send tool output after each reply" },
 			{ command: "help", description: "Show help" },
 		];
 		for (const scope of ["default", "all_private_chats", "all_group_chats"]) {
@@ -1639,6 +1725,19 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		await sendQueuedAttachments(turn);
+
+		// /thinking and /tools relay: extras after the main reply. Delivery
+		// failures are logged, never fatal to the turn.
+		if (relayThinking || relayToolOutput) {
+			try {
+				for (const extra of buildRelayMessages(event.messages)) {
+					await sendTextReply(turn.chatId, 0, extra);
+				}
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				console.error(`[telegram] relay delivery failed: ${message}`);
+			}
+		}
 
 		if (queuedTelegramTurns.length > 0 && !preserveQueuedTurnsAsHistory) {
 			dispatchNextQueuedTurn(ctx);
