@@ -1355,17 +1355,24 @@ export default function (pi: ExtensionAPI) {
 		updateStatus(ctx);
 		// Local patch: publish the command menu so commands appear in Telegram's
 		// native UI. Best effort — failure here must not block the bridge.
-		void callTelegram("setMyCommands", {
-			commands: [
-				{ command: "status", description: "Session usage, cost and context" },
-				{ command: "compact", description: "Compact the session history" },
-				{ command: "new", description: "Start a new session" },
-				{ command: "sessions", description: "List recent sessions" },
-				{ command: "resume", description: "Resume a session by number" },
-				{ command: "stop", description: "Abort the current turn" },
-				{ command: "help", description: "Show help" },
-			],
-		}).catch(() => undefined);
+		// Push to all three scopes: Telegram resolves menus per scope (chat >
+		// private/group > default), and a stale scoped menu from a previous bot
+		// process (e.g. Hermes' ~60 commands, 2026-12-12) shadows the default
+		// scope. Overwriting each scope keeps DMs on this bridge's list.
+		const menuCommands = [
+			{ command: "status", description: "Session usage, cost and context" },
+			{ command: "compact", description: "Compact the session history" },
+			{ command: "new", description: "Start a new session" },
+			{ command: "sessions", description: "List recent sessions" },
+			{ command: "resume", description: "Resume a session by number" },
+			{ command: "stop", description: "Abort the current turn" },
+			{ command: "help", description: "Show help" },
+		];
+		for (const scope of ["default", "all_private_chats", "all_group_chats"]) {
+			void callTelegram("setMyCommands", { commands: menuCommands, scope: { type: scope } }).catch(
+				() => undefined,
+			);
+		}
 	}
 
 	pi.registerTool({
