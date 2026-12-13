@@ -1622,6 +1622,53 @@ async function openSettings() {
     mcp.appendChild(wrap);
     body.appendChild(mcp);
 
+    // --- service actions ---
+    const svc = settingsSection("Service");
+    svc.appendChild(el("div", "set-note", "Reload = /reload: refresh extensions, skills, prompt templates and settings for this session (idle sessions only). Restart = restart the pi-web service (the page reloads itself when it's back)."));
+    const btnRow = el("div", "set-btn-row");
+    const reloadBtn = el("button", "set-action", "Reload");
+    const restartBtn = el("button", "set-action danger", "Restart");
+    btnRow.append(reloadBtn, restartBtn);
+    svc.appendChild(btnRow);
+    body.appendChild(svc);
+
+    const svcMsg = (t) => { $("#settings-msg").textContent = t; };
+    reloadBtn.onclick = async () => {
+      reloadBtn.disabled = restartBtn.disabled = true;
+      try {
+        await api("/api/reload", { method: "POST" });
+        svcMsg("Reloaded — extensions and settings refreshed");
+      } catch (e) {
+        svcMsg(`Reload failed: ${e.message}`);
+      }
+      reloadBtn.disabled = restartBtn.disabled = false;
+    };
+    restartBtn.onclick = async () => {
+      reloadBtn.disabled = restartBtn.disabled = true;
+      try {
+        await api("/api/restart", { method: "POST" });
+      } catch (e) {
+        svcMsg(`Restart failed: ${e.message}`);
+        reloadBtn.disabled = restartBtn.disabled = false;
+        return;
+      }
+      svcMsg("Restarting service…");
+      const started = Date.now();
+      const timer = setInterval(async () => {
+        if (Date.now() - started > 45000) {
+          clearInterval(timer);
+          svcMsg("Still not back after 45s — check journalctl --user -u pi-web");
+          reloadBtn.disabled = restartBtn.disabled = false;
+          return;
+        }
+        try {
+          await api("/api/state");
+          clearInterval(timer);
+          location.reload(); // server is back — fresh page, same session
+        } catch { /* still down, keep polling */ }
+      }, 1500);
+    };
+
     $("#settings-overlay").classList.remove("hidden");
   } catch (e) {
     $("#settings-msg").textContent = `Failed to load settings: ${e.message}`;

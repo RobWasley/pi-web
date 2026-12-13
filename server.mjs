@@ -7,6 +7,7 @@ import { join, basename, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { spawn } from "node:child_process";
 import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, CONFIG_PATH } from "./config.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -691,6 +692,33 @@ app.post("/api/compact", async (req, res) => {
     // Compaction changes the visible projection — push the new state out
     broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
   } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+});
+
+// --- hot reload (the /reload equivalent): extensions, skills, prompt templates,
+// settings, and resources for this client's session. Pi can't reload mid-run, so
+// a busy session gets a 409 like /api/compact. ---
+app.post("/api/reload", async (req, res) => {
+  try {
+    const e = await getEntry(cidOf(req));
+    if (e.busy) return res.status(409).json({ error: "wait for the current run to finish" });
+    await e.session.reload();
+    res.json({ ok: true });
+    console.log(`pi-web: [${cidOf(req).slice(0, 8)}] session reloaded via web UI`);
+    broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
+  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+});
+
+// --- service restart (systemd user unit pi-web.service): respond first, then
+// restart ourselves a beat later so the client actually receives the JSON.
+// The frontend polls /api/state until the server is back, then reloads. ---
+app.post("/api/restart", (_req, res) => {
+  res.json({ ok: true, restarting: true });
+  console.log("pi-web: restart requested via web UI — restarting in 750ms");
+  setTimeout(() => {
+    const child = spawn("systemctl", ["--user", "restart", "pi-web.service"], { stdio: "ignore", detached: true });
+    child.on("error", (err) => console.error(`pi-web: restart failed: ${err.message}`));
+    child.unref();
+  }, 750);
 });
 
 // --- models (dropdown in the sidebar footer) ---
