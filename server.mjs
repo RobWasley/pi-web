@@ -527,6 +527,35 @@ app.get("/api/stats", async (req, res) => {
   } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
 });
 
+// Health snapshot for the Homepage dashboard widget (LAN-only app, no auth —
+// same surface as the rest of the API). Everything the widget shows is derived
+// here so the client stays a dumb mapper.
+app.get("/api/health", async (_req, res) => {
+  const up = Math.floor(process.uptime());
+  const d = Math.floor(up / 86400);
+  const h = Math.floor((up % 86400) / 3600);
+  const m = Math.floor((up % 3600) / 60);
+  const uptime = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+  const cfg = getCfg();
+  let sessions = 0;
+  try {
+    sessions = (await sessionList()).length;
+  } catch {
+    /* session dir unreadable — report 0 rather than failing the whole snapshot */
+  }
+  res.json({
+    status: "ok",
+    uptime,
+    uptime_seconds: up,
+    sessions,
+    running: [...clients.values()].filter((c) => c.busy).length,
+    model: cfg.defaults?.model ?? "",
+    telegram: bridgeEntry ? "up" : cfg.telegram?.enabled ? "down" : "off",
+    memory_mb: Math.round(process.memoryUsage().rss / 1048576),
+    pi: version,
+  });
+});
+
 // Serve local images (ComfyUI output, uploads, anything with an image extension).
 // LAN/no-auth app, same surface as the chat tools — extension allowlist only, no path allowlist.
 const IMG_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
