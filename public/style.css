@@ -13,6 +13,10 @@
   --col-w: 100rem; /* transcript + composer column width */
 }
 * { box-sizing: border-box; }
+/* Links: the browser default deep blue is unreadable on the dark theme */
+a { color: #3ecfa3; text-decoration: none; }
+a:visited { color: #3ecfa3; }
+a:hover { color: #6fdfc0; text-decoration: underline; }
 /* Monochrome icons: desaturate emoji glyphs, keep label text colours intact */
 .ico { filter: grayscale(1); }
 #notify-btn, #export-btn, #scroll-bottom, #thinking-chip, .session-item .actions button, #composer button { filter: grayscale(1); }
