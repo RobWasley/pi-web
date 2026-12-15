@@ -71,10 +71,20 @@ function el(tag, cls, text) {
   return e;
 }
 
-// Emoji icon + label in one element; the icon gets .ico (grayscale filter)
-// so the label keeps its own colour (e.g. red error summaries).
+// SVG icon from the index.html sprite (stroke inherits currentColor via .ic)
+function svgIcon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("class", "ic");
+  s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  u.setAttribute("href", `#i-${name}`);
+  s.appendChild(u);
+  return s;
+}
+
+// Icon + label in one element (sprite <svg> + text)
 function withIcon(parent, icon, text) {
-  parent.appendChild(el("span", "ico", icon));
+  parent.appendChild(svgIcon(icon));
   parent.appendChild(document.createTextNode(" " + text));
 }
 
@@ -147,13 +157,15 @@ function renderMarkdown(target, text) {
 function highlightCode(target) {
   target.querySelectorAll("pre").forEach((pre) => {
     if (pre.querySelector(".copy-code")) return;
-    const btn = el("button", "copy-code", "⧉");
+    const btn = el("button", "copy-code");
     btn.title = "Copy code";
+    btn.appendChild(svgIcon("copy"));
     btn.onclick = async () => {
       const code = pre.querySelector("code");
       if (await copyText(code ? code.textContent : pre.textContent)) {
-        btn.textContent = "✓";
-        setTimeout(() => { btn.textContent = "⧉"; }, 1200);
+        btn.textContent = "";
+        btn.appendChild(svgIcon("check"));
+        setTimeout(() => { btn.textContent = ""; btn.appendChild(svgIcon("copy")); }, 1200);
       }
     };
     pre.appendChild(btn);
@@ -201,7 +213,7 @@ function renderBlock(container, block) {
     const d = el("details", "block thinking");
     if (viewSettings.expandThink) d.open = true;
     const ts = el("summary");
-    withIcon(ts, "💭", block.redacted ? "Thinking (redacted)" : "Thinking");
+    withIcon(ts, "bulb", block.redacted ? "Thinking (redacted)" : "Thinking");
     d.appendChild(ts);
     addBlockExpand(d);
     d.appendChild(el("div", "body", block.thinking || ""));
@@ -212,7 +224,7 @@ function renderBlock(container, block) {
     if (viewSettings.expandTools) d.open = true;
     const args = typeof block.arguments === "string" ? block.arguments : JSON.stringify(block.arguments ?? {}, null, 2);
     const ts = el("summary");
-    withIcon(ts, "🔧", block.name);
+    withIcon(ts, "wrench", block.name);
     d.appendChild(ts);
     addBlockExpand(d);
     const body = el("div", "body");
@@ -288,12 +300,14 @@ function addMessage(role, blocks, meta) {
     const src = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
     const metaEl = el("div", "msg-meta", metaLine(meta || {}) ?? "");
     if (src.trim()) {
-      const copy = el("button", "copy-btn", "⧉");
+      const copy = el("button", "copy-btn");
       copy.title = "Copy reply as Markdown";
+      copy.appendChild(svgIcon("copy"));
       copy.onclick = async () => {
         if (await copyText(src)) {
-          copy.textContent = "✓";
-          setTimeout(() => { copy.textContent = "⧉"; }, 1200);
+          copy.textContent = "";
+          copy.appendChild(svgIcon("check"));
+          setTimeout(() => { copy.textContent = ""; copy.appendChild(svgIcon("copy")); }, 1200);
         }
       };
       metaEl.appendChild(copy);
@@ -309,11 +323,15 @@ function addMessage(role, blocks, meta) {
 
 function makeUserActions(wrap, bubble, blocks, entryId) {
   if (viewerMode) return; // read-only view: no edit/copy/fork actions
-  const edit = el("button", "edit-btn", "✎");
+  const edit = el("button", "edit-btn");
   edit.title = "Edit & resend (branches from here — later messages on the old branch are kept in the session file)";
+  edit.setAttribute("aria-label", "Edit and resend");
+  edit.appendChild(svgIcon("edit"));
   edit.onclick = () => startEdit(wrap, bubble, blocks, entryId);
-  const fork = el("button", "fork-btn", "⑂");
+  const fork = el("button", "fork-btn");
   fork.title = "Fork from here — a new session with history up to this message; the text lands in the composer";
+  fork.setAttribute("aria-label", "Fork from here");
+  fork.appendChild(svgIcon("fork"));
   fork.onclick = async () => {
     const text = (blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
     try {
@@ -451,7 +469,7 @@ function groupToolWall() {
     const n = group.querySelectorAll(":scope > details.block.tool").length;
     const ts = group.querySelector("summary");
     ts.textContent = "";
-    withIcon(ts, "🔧", `${n} tool calls`);
+    withIcon(ts, "wrench", `${n} tool calls`);
     kids = [...messagesEl.children]; // indices shifted; resume after the group
     i = kids.indexOf(group) + 1;
   }
@@ -462,6 +480,18 @@ let sessionFilter = "";
 let sessionSearchIds = null;   // Set of ids from the server's full-transcript search (null = local filter only)
 let searchTimer = null;
 let searchToken = 0;
+
+// Pinned sessions: client-side only (localStorage), keyed by session id,
+// rendered in their own group at the top in pin order.
+const PIN_KEY = "piweb-pinned";
+let pinnedIds = [];
+try { pinnedIds = JSON.parse(localStorage.getItem(PIN_KEY) || "[]"); } catch { pinnedIds = []; }
+function togglePin(id) {
+  pinnedIds = pinnedIds.includes(id) ? pinnedIds.filter((x) => x !== id) : [...pinnedIds, id];
+  try { localStorage.setItem(PIN_KEY, JSON.stringify(pinnedIds)); } catch {}
+  renderSidebar();
+}
+
 $("#session-search").addEventListener("input", (e) => {
   sessionFilter = e.target.value.trim().toLowerCase();
   renderSidebar();
@@ -497,7 +527,7 @@ function sessionBucket(s) {
 function renderSidebar() {
   sessionListEl.innerHTML = "";
   let shown = 0;
-  const groups = new Map();
+  const all = [];
   for (const s of state?.sessions ?? []) {
     if (!!s.telegram !== (sidebarTab === "telegram")) continue; // tab filter
     if (sessionSearchIds) {
@@ -507,6 +537,13 @@ function renderSidebar() {
       if (!hay.includes(sessionFilter)) continue;
     }
     shown++;
+    all.push(s);
+  }
+  // Pinned first (in pin order), then the usual Today/Yesterday/Earlier groups
+  const groups = new Map();
+  const pinned = all.filter((s) => pinnedIds.includes(s.id));
+  if (pinned.length) groups.set("Pinned", pinned);
+  for (const s of all.filter((x) => !pinnedIds.includes(x.id))) {
     const g = sessionBucket(s);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(s);
@@ -516,6 +553,11 @@ function renderSidebar() {
     for (const s of items) {
     const isLiveBridge = !!s.telegram && s.path === state?.telegram?.bridgePath;
     const item = el("div", "session-item" + (s.id === state.sessionId ? " active" : "") + (isLiveBridge ? " live-bridge" : ""));
+    item.setAttribute("role", "button"); // keyboard-reachable list item
+    item.tabIndex = 0;
+    item.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.click(); }
+    });
     item.appendChild(el("span", "title", s.name || s.firstMessage || "(untitled)"));
     if (isLiveBridge) {
       const badge = el("span", "live-badge", "● live");
@@ -524,8 +566,15 @@ function renderSidebar() {
     }
     const actions = el("span", "actions");
     if (!isLiveBridge) {
-      const ren = el("button", null, "✎");
+      const pin = el("button", "pin-btn" + (pinnedIds.includes(s.id) ? " pinned" : ""));
+      pin.title = pinnedIds.includes(s.id) ? "Unpin" : "Pin to top";
+      pin.setAttribute("aria-label", pin.title);
+      pin.appendChild(svgIcon("pin"));
+      pin.onclick = (ev) => { ev.stopPropagation(); togglePin(s.id); };
+      const ren = el("button");
       ren.title = "Rename";
+      ren.setAttribute("aria-label", "Rename session");
+      ren.appendChild(svgIcon("edit"));
       ren.onclick = async (ev) => {
         ev.stopPropagation();
         const name = prompt("Session name:", s.name || s.firstMessage || "");
@@ -534,8 +583,10 @@ function renderSidebar() {
           body: JSON.stringify({ name }),
         });
       };
-      const del = el("button", null, "🗑");
+      const del = el("button");
       del.title = "Delete";
+      del.setAttribute("aria-label", "Delete session");
+      del.appendChild(svgIcon("trash"));
       del.onclick = async (ev) => {
         ev.stopPropagation();
         if (!confirm("Delete this session?")) return;
@@ -543,7 +594,7 @@ function renderSidebar() {
           await api(`/api/sessions/${s.id}`, { method: "DELETE" });
         } catch (err) { alert(`Delete failed: ${err.message}`); }
       };
-      actions.append(ren, del);
+      actions.append(pin, ren, del);
     }
     item.appendChild(actions);
     item.onclick = () => {
@@ -561,7 +612,7 @@ function renderSidebar() {
   if (!shown) {
     sessionListEl.appendChild(el("div", "no-matches",
       sessionFilter ? "No matching sessions"
-        : sidebarTab === "telegram" ? "No Telegram sessions yet — enable the bridge in ⚙ Settings"
+        : sidebarTab === "telegram" ? "No Telegram sessions yet — enable the bridge in Settings"
         : "No sessions yet"));
   }
 }
@@ -603,7 +654,7 @@ function renderStats(stats) {
   $("#compact-btn").classList.toggle("hidden", !(cu && cu.percent >= 60 && !isBusy));
 }
 
-$("#compact-btn").onclick = async () => {
+async function runCompact() {
   const b = $("#compact-btn");
   b.disabled = true;
   b.textContent = "compacting…";
@@ -615,7 +666,8 @@ $("#compact-btn").onclick = async () => {
   }
   b.disabled = false;
   b.textContent = "compact";
-};
+}
+$("#compact-btn").onclick = runCompact;
 
 async function fetchStats() {
   try {
@@ -697,7 +749,7 @@ $("#export-btn").onclick = () => {
 function setThinkingChip(level) {
   const chip = $("#thinking-chip");
   chip.classList.toggle("hidden", !level);
-  chip.textContent = level ? `💭 ${level}` : "—";
+  chip.textContent = level || "—";
 }
 
 // Topbar title: the saved session name, else the same derivation the sidebar
@@ -874,7 +926,7 @@ function handleEvent(ev) {
           live.thinkingEl = el("details", "block thinking");
           if (viewSettings.expandThink) live.thinkingEl.open = true;
           const ts = el("summary");
-          withIcon(ts, "💭", "Thinking");
+          withIcon(ts, "bulb", "Thinking");
           live.thinkingEl.appendChild(ts);
           addBlockExpand(live.thinkingEl);
           live.thinkingEl.appendChild(el("div", "body"));
@@ -906,7 +958,7 @@ function handleEvent(ev) {
       const d = el("details", "block tool");
       if (viewSettings.expandTools) d.open = true;
       const ts = el("summary");
-      withIcon(ts, "🔧", ev.toolName);
+      withIcon(ts, "wrench", ev.toolName);
       d.appendChild(ts);
       addBlockExpand(d);
       const body = el("div", "body");
@@ -1013,6 +1065,21 @@ function autoresize() {
 }
 input.addEventListener("input", () => { autoresize(); updateSendArea(); });
 
+// Touch keyboards have no Shift key: Enter always makes a newline there and
+// sending happens via the send button. Require BOTH coarse-pointer and no-hover
+// so touch-enabled laptops / headless browsers (pointer:fine, hover:none) keep
+// Enter-to-send; only true phones/tablets match both.
+const COARSE = matchMedia("(hover: none)").matches && matchMedia("(pointer: coarse)").matches;
+if (COARSE) {
+  const note = $("#composer-note");
+  note.textContent = "";
+  note.appendChild(document.createTextNode("Send with the send button · "));
+  note.appendChild(el("code", null, "@"));
+  note.appendChild(document.createTextNode(" prioritises a source · "));
+  note.appendChild(el("code", null, "/"));
+  note.appendChild(document.createTextNode(" for commands"));
+}
+
 // Prompt history recall: ↑/↓ on an empty composer walks recent sends.
 const PROMPT_HISTORY_KEY = "piweb-prompt-history";
 let promptHistory = [];
@@ -1028,16 +1095,17 @@ function pushPromptHistory(text) {
 input.addEventListener("keydown", (e) => {
   const menuOpen = !hintMenu.classList.contains("hidden");
   if (menuOpen) {
+    const n = slashMatches.length || hintMatches.length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      hintIdx = (hintIdx + (e.key === "ArrowDown" ? 1 : -1) + hintMatches.length) % hintMatches.length;
-      renderHintItems();
+      hintIdx = (hintIdx + (e.key === "ArrowDown" ? 1 : -1) + n) % n;
+      if (slashMatches.length) renderSlashItems(); else renderHintItems();
       return;
     }
     if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); e.stopPropagation(); pickHint(); return; }
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hideHintMenu(); return; }
   }
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
+  if (e.key === "Enter" && !e.shiftKey && !COARSE) { e.preventDefault(); send(); return; }
   if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !input.value && promptHistory.length) {
     e.preventDefault();
     if (e.key === "ArrowUp") histIdx = histIdx <= 0 ? 0 : histIdx - 1;
@@ -1078,6 +1146,18 @@ async function send(mode = "steer") {
   hideHintMenu();
   const text = input.value.trim();
   if (!text && !pendingAttachments.length) return;
+  // Slash commands run locally instead of being sent to the model; unknown
+  // "/..." text falls through and sends as an ordinary message.
+  if (text.startsWith("/") && !pendingAttachments.length) {
+    const [cmd, ...rest] = text.split(/\s+/);
+    if (COMMANDS.some((c) => c.cmd === cmd.toLowerCase())) {
+      input.value = "";
+      autoresize();
+      updateSendArea();
+      runCommand(cmd.toLowerCase(), rest.join(" "));
+      return;
+    }
+  }
   pushPromptHistory(text);
   histIdx = -1;
   let full = text;
@@ -1121,7 +1201,7 @@ function renderQueue() {
   for (const q of queuedPrompts) {
     const chip = el("span", "chip queued");
     chip.title = q.mode === "steer" ? "Steering — joins the current run at the next turn boundary" : "Queued — delivered when the run finishes";
-    withIcon(chip, q.mode === "steer" ? "⚡" : "⏳", q.text.length > 60 ? q.text.slice(0, 60) + "…" : q.text);
+    withIcon(chip, q.mode === "steer" ? "steer" : "queue", q.text.length > 60 ? q.text.slice(0, 60) + "…" : q.text);
     wrap.appendChild(chip);
   }
   refreshBusyVerb();
@@ -1131,6 +1211,80 @@ sendBtn.onclick = () => send();
 steerBtn.onclick = () => send("steer");
 queueBtn.onclick = () => send("queue");
 stopBtn.onclick = () => api("/api/stop", { method: "POST" });
+
+// ---------- slash commands ----------
+// Everything here runs against existing endpoints — no new server surface.
+const COMMANDS = [
+  { cmd: "/new", desc: "Start a new session" },
+  { cmd: "/compact", desc: "Summarise older context now" },
+  { cmd: "/model", desc: "Switch model — /model <name>, or bare to open the picker" },
+  { cmd: "/thinking", desc: "Set thinking level — /thinking off|minimal|low|medium|high|xhigh|max" },
+  { cmd: "/help", desc: "List these commands" },
+];
+
+// Transient in-chat notice (slash-command feedback, /help). Cleared on the
+// next transcript re-render, like everything else in #messages.
+function showNotice(text) {
+  messagesEl.querySelectorAll(".notice").forEach((n) => n.remove());
+  const n = el("div", "notice", text);
+  messagesEl.appendChild(n);
+  scrollDown();
+}
+
+function runCommand(cmd, arg) {
+  switch (cmd) {
+    case "/new":
+      viewerExit();
+      api("/api/sessions/new", { method: "POST" }).catch((e) => alert(`New session failed: ${e.message}`));
+      break;
+    case "/compact":
+      if (isBusy) { showNotice("Pi is busy — /compact waits for the run to finish"); break; }
+      runCompact();
+      break;
+    case "/model":
+      if (arg) setModelByName(arg); else $("#model-chip").click();
+      break;
+    case "/thinking":
+      if (arg) setThinkingByName(arg); else $("#thinking-chip").click();
+      break;
+    case "/help":
+      showNotice(COMMANDS.map((c) => `${c.cmd} — ${c.desc}`).join("\n"));
+      break;
+  }
+}
+
+async function setModelByName(q) {
+  try {
+    const data = await api("/api/models");
+    const needle = q.toLowerCase();
+    const m = data.models.find((x) => x.id.toLowerCase() === needle)
+      || data.models.find((x) => x.name.toLowerCase().includes(needle) || x.id.toLowerCase().includes(needle));
+    if (!m) {
+      showNotice(`No model matching "${q}". Available:\n` + data.models.map((x) => `${x.provider}/${x.id}`).join("\n"));
+      return;
+    }
+    const r = await api("/api/model", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider: m.provider, id: m.id }),
+    });
+    if (state) state.model = r.model;
+    setModelChip(r.model);
+    showNotice(`Model set to ${r.model?.name || m.name || q}`);
+  } catch (e) { showNotice(`Model switch failed: ${e.message}`); }
+}
+
+function setThinkingByName(q) {
+  const lvl = THINKING_LEVELS.find((l) => l === q.toLowerCase());
+  if (!lvl) { showNotice(`Unknown thinking level "${q}". Levels: ${THINKING_LEVELS.join(", ")}`); return; }
+  api("/api/thinking", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ level: lvl }),
+  }).then((r) => {
+    if (state) state.thinkingLevel = r.level;
+    setThinkingChip(r.level);
+    showNotice(`Thinking level: ${r.level}`);
+  }).catch((e) => showNotice(`Thinking change failed: ${e.message}`));
+}
 
 $("#new-chat").onclick = () => { viewerExit(); api("/api/sessions/new", { method: "POST" }); };
 function setSidebar(hidden) {
@@ -1159,7 +1313,7 @@ function renderAttachments() {
   wrap.classList.toggle("hidden", !pendingAttachments.length);
   pendingAttachments.forEach((a, i) => {
     const chip = el("span", "chip");
-    withIcon(chip, "📄", `${a.name} (${Math.round(a.size / 1024)}KB)`);
+    withIcon(chip, "file", `${a.name} (${Math.round(a.size / 1024)}KB)`);
     const x = el("button", null, "×");
     x.onclick = () => { pendingAttachments.splice(i, 1); renderAttachments(); };
     chip.appendChild(x);
@@ -1293,6 +1447,7 @@ api("/api/hints").then((r) => { hintTokens = r.tokens; }).catch(() => {});
 const hintMenu = $("#hint-menu");
 let hintIdx = 0;
 let hintMatches = [];
+let slashMatches = [];   // slash-command picker shares the hint menu
 
 function hintPartialAtCaret() {
   const before = input.value.slice(0, input.selectionStart ?? input.value.length);
@@ -1310,7 +1465,30 @@ function renderHintItems() {
     hintMenu.appendChild(item);
   });
 }
+function renderSlashItems() {
+  hintMenu.innerHTML = "";
+  slashMatches.forEach((c, i) => {
+    const item = el("div", "hint-item" + (i === hintIdx ? " active" : ""));
+    item.appendChild(el("span", "hint-token", c.cmd));
+    item.appendChild(el("span", "hint-desc", c.desc));
+    item.onmousedown = (ev) => { ev.preventDefault(); hintIdx = i; pickHint(); };
+    hintMenu.appendChild(item);
+  });
+}
 function updateHintMenu() {
+  // The slash-command picker takes priority while the whole value is "/word"
+  const sp = /^\/[A-Za-z]*$/.test(input.value) ? input.value.slice(1).toLowerCase() : null;
+  if (sp !== null) {
+    slashMatches = COMMANDS.filter((c) => c.cmd.slice(1).startsWith(sp));
+    if (slashMatches.length) {
+      hintIdx = Math.min(hintIdx, slashMatches.length - 1);
+      renderSlashItems();
+      hintMenu.classList.remove("hidden");
+      return;
+    }
+    hideHintMenu();
+    return;
+  }
   const partial = hintPartialAtCaret();
   if (partial === null || !hintTokens.length) { hideHintMenu(); return; }
   hintMatches = hintTokens.filter((t) => t.token.startsWith(partial));
@@ -1319,8 +1497,18 @@ function updateHintMenu() {
   renderHintItems();
   hintMenu.classList.remove("hidden");
 }
-function hideHintMenu() { hintMenu.classList.add("hidden"); hintMatches = []; hintIdx = 0; }
+function hideHintMenu() { hintMenu.classList.add("hidden"); hintMatches = []; slashMatches = []; hintIdx = 0; }
 function pickHint() {
+  if (slashMatches.length) {
+    const c = slashMatches[hintIdx];
+    if (!c) { hideHintMenu(); return; }
+    input.value = c.cmd + " ";
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    hideHintMenu();
+    autoresize();
+    return;
+  }
   const t = hintMatches[hintIdx];
   if (!t) { hideHintMenu(); return; }
   const pos = input.selectionStart ?? input.value.length;
@@ -1371,8 +1559,10 @@ try { notifyEnabled = localStorage.getItem("piweb-notify") === "1"; } catch {}
 
 function refreshNotifyBtn() {
   const b = $("#notify-btn");
-  b.textContent = notifyEnabled ? "🔔" : "🔕";
+  b.textContent = "";
+  b.appendChild(svgIcon(notifyEnabled ? "bell" : "bell-off"));
   b.title = notifyEnabled ? "Run-finished notifications on" : "Notify me when a run finishes";
+  b.setAttribute("aria-pressed", notifyEnabled ? "true" : "false");
 }
 $("#notify-btn").onclick = async () => {
   notifyEnabled = !notifyEnabled;
@@ -1414,9 +1604,14 @@ function d0Open(body) {
 
 // ---------- view toggles (sidebar footer) ----------
 function refreshViewToggles() {
-  $("#toggle-expand-think").classList.toggle("active", viewSettings.expandThink);
-  $("#toggle-expand-tool").classList.toggle("active", viewSettings.expandTools);
-  $("#toggle-tail").classList.toggle("active", viewSettings.tail);
+  for (const [id, on] of [
+    ["#toggle-expand-think", viewSettings.expandThink],
+    ["#toggle-expand-tool", viewSettings.expandTools],
+    ["#toggle-tail", viewSettings.tail],
+  ]) {
+    $(id).classList.toggle("active", on);
+    $(id).setAttribute("aria-pressed", on ? "true" : "false");
+  }
 }
 function bindExpandToggle(btnId, key, blockSel, lsKey) {
   $(btnId).onclick = () => {
@@ -1461,7 +1656,10 @@ async function openViewer(s) {
   document.body.classList.add("viewer-mode");
   const main = document.querySelector("#main");
   const banner = el("div", null); banner.id = "viewer-banner";
-  banner.appendChild(el("span", "viewer-title", `👁 Read-only — ${s.name || s.firstMessage || "session"}`));
+  const vt = el("span", "viewer-title");
+  vt.appendChild(svgIcon("eye"));
+  vt.appendChild(document.createTextNode(` Read-only — ${s.name || s.firstMessage || "session"}`));
+  banner.appendChild(vt);
   banner.appendChild(el("span", "viewer-note", "live Telegram session · follows along every 4s"));
   const close = el("button", null, "✕ close");
   close.onclick = viewerExit;
@@ -1488,7 +1686,11 @@ async function refreshViewer() {
   const banner = document.querySelector("#viewer-banner");
   if (banner) {
     const title = banner.querySelector(".viewer-title");
-    if (title && v.name) title.textContent = `👁 Read-only — ${v.name}`;
+    if (title && v.name) {
+      title.textContent = "";
+      title.appendChild(svgIcon("eye"));
+      title.appendChild(document.createTextNode(` Read-only — ${v.name}`));
+    }
     bannerNote(`follows along every 4s · updated ${fmtTime(new Date(v.modified).toISOString())}`);
   }
   messagesEl.innerHTML = "";
