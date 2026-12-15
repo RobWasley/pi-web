@@ -11,12 +11,38 @@
 <link rel="icon" href="icon.svg">
 </head>
 <body>
+<!-- Inline SVG icon set (stroke = currentColor via .ic CSS). Replaces emoji glyphs
+     so chrome icons are crisp and monochrome by construction — no grayscale filters. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-steer" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3v3.5L12 11l4-4.5V3M8 21v-3.5L12 13l4 4.5V21"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l8.57-8.57A4 4 0 1118 8.84l-8.59 8.57a2 2 0 01-2.83-2.83l8.49-8.48"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a1.94 1.94 0 01-3.4 0"/></symbol>
+  <symbol id="i-bell-off" viewBox="0 0 24 24"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M3 3l18 18"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 7.5v3a4 4 0 004 4h4a4 4 0 004-4v-3M12 14.5v2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 16v6M8 3h8l-1 7 3 3H6l3-3-1-7z"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.8 10.6c.7.6 1.3 1.4 1.3 2.4h5c0-1 .6-1.8 1.3-2.4A6 6 0 0012 3z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9l-7-7z"/><path d="M13 2v7h7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 9 7 9 7-4 7-9 7-11-7-9-7z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
 <div id="app">
   <aside id="sidebar">
     <div id="sidebar-head">
       <button id="sidebar-close" title="Close sidebar">✕</button>
     </div>
-    <button id="new-chat" class="sidebar-new">＋ New chat</button>
+    <button id="new-chat" class="sidebar-new"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> New chat</button>
     <input id="session-search" type="search" placeholder="Search sessions…" autocomplete="off">
     <div id="session-tabs">
       <button id="tab-web" class="session-tab active" title="Web and terminal sessions">Sessions</button>
@@ -27,9 +53,9 @@
       <div id="model-menu" class="hidden"></div>
       <div id="thinking-menu" class="hidden"></div>
       <div id="view-toggles">
-        <button id="toggle-expand-think" class="view-toggle" title="Auto-expand thinking blocks"><span class="ico">🧠</span> think</button>
-        <button id="toggle-expand-tool" class="view-toggle" title="Auto-expand tool blocks"><span class="ico">🔧</span> tools</button>
-        <button id="toggle-tail" class="view-toggle" title="Scroll expanded blocks to follow the output"><span class="ico">⤓</span> tail</button>
+        <button id="toggle-expand-think" class="view-toggle" title="Auto-expand thinking blocks"><svg class="ic" aria-hidden="true"><use href="#i-bulb"/></svg> think</button>
+        <button id="toggle-expand-tool" class="view-toggle" title="Auto-expand tool blocks"><svg class="ic" aria-hidden="true"><use href="#i-wrench"/></svg> tools</button>
+        <button id="toggle-tail" class="view-toggle" title="Scroll expanded blocks to follow the output"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg> tail</button>
       </div>
       <div id="footer-row">
         <button id="model-chip" title="Switch model">—</button>
@@ -40,12 +66,12 @@
 
   <main id="main">
     <header id="topbar">
-      <button id="sidebar-toggle" title="Toggle sidebar">☰</button>
+      <button id="sidebar-toggle" title="Toggle sidebar" aria-label="Toggle sidebar"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
       <span id="session-title">Pi Web</span>
       <span id="busy-dot" class="hidden" title="Pi is working">●</span>
-      <button id="export-btn" title="Export this session as Markdown">⬇</button>
-      <button id="settings-btn" title="Settings (piweb.yaml)">⚙</button>
-      <button id="notify-btn" title="Notify me when a run finishes">🔕</button>
+      <button id="export-btn" title="Export this session as Markdown" aria-label="Export as Markdown"><svg class="ic" aria-hidden="true"><use href="#i-export"/></svg></button>
+      <button id="settings-btn" title="Settings (piweb.yaml)" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
+      <button id="notify-btn" title="Notify me when a run finishes" aria-label="Notifications"></button>
     </header>
 
     <div id="chat">
@@ -56,18 +82,18 @@
       </div>
     </div>
 
-    <button id="scroll-bottom" class="hidden" title="Scroll to bottom">↓</button>
+    <button id="scroll-bottom" class="hidden" title="Scroll to bottom" aria-label="Scroll to bottom"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
     <div id="composer-wrap">
       <div id="busy-status" class="hidden"><span id="busy-verb"></span><span class="busy-dots"><span>.</span><span>.</span><span>.</span></span><span id="busy-elapsed"></span></div>
       <div id="queue-wrap" class="hidden" title="Sent while Pi is working — queued and delivered in order"></div>
       <div id="attachments" class="hidden"></div>
       <div id="composer" title="Enter to send · Shift+Enter for newline · files land in ~/.uploads">
-        <button id="attach-btn" title="Attach files">📎</button>
-        <textarea id="input" rows="1" placeholder="Message Pi…"></textarea>
-        <button id="stop-btn" class="hidden" title="Stop the current run">■</button>
-        <button id="steer-btn" class="hidden" title="Steer — inject into the current run at the next turn boundary (Enter)">⚡</button>
-        <button id="queue-btn" class="hidden" title="Queue — deliver when the run finishes">⏳</button>
-        <button id="send-btn" title="Send">➤</button>
+        <button id="attach-btn" title="Attach files" aria-label="Attach files"><svg class="ic" aria-hidden="true"><use href="#i-attach"/></svg></button>
+        <textarea id="input" rows="1" placeholder="Message Pi…" aria-label="Message"></textarea>
+        <button id="stop-btn" class="hidden" title="Stop the current run" aria-label="Stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg></button>
+        <button id="steer-btn" class="hidden" title="Steer — inject into the current run at the next turn boundary (Enter)" aria-label="Steer"><svg class="ic" aria-hidden="true"><use href="#i-steer"/></svg></button>
+        <button id="queue-btn" class="hidden" title="Queue — deliver when the run finishes" aria-label="Queue"><svg class="ic" aria-hidden="true"><use href="#i-queue"/></svg></button>
+        <button id="send-btn" title="Send" aria-label="Send"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></button>
         <div id="hint-menu" class="hidden" title="@docs = manuals/docsearch · @web = live web · any mcp.json server name works raw (e.g. @ha-mcp)"></div>
       </div>
       <div id="stats-row">
@@ -78,7 +104,7 @@
         <span id="stats-meta"></span>
         <button id="compact-btn" class="hidden" title="Summarise older context now (the /compact equivalent)">compact</button>
       </div>
-      <div id="composer-note">Enter to send (steers while busy) · Shift+Enter for newline · type <code>@</code> to prioritise a source · files land in <code>~/.uploads</code></div>
+      <div id="composer-note">Enter to send (steers while busy) · Shift+Enter for newline · <code>@</code> prioritises a source · <code>/</code> for commands</div>
     </div>
   </main>
 </div>
