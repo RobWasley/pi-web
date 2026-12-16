@@ -644,14 +644,22 @@ app.delete("/api/sessions/:id", async (req, res) => {
     // family as the TUI concurrency hazard). A holder with no SSE connections
     // and no run is a disconnected leftover the idle reaper would collect
     // anyway — reap it on demand instead of blocking the delete for 10 min.
+    // `?force=1` overrides that refusal: the holder is torn down first (abort +
+    // dispose + MCP children) so nothing writes into the unlinked inode. Use it
+    // when a stale tab (phone, sleepy browser) holds a session you want gone.
+    const force = req.query.force === "1" || req.query.force === "true";
     const myCid = cidOf(req);
-    const holder = [...clients.entries()].find(([cid, ce]) => cid !== myCid && ce.session?.sessionFile === info.path);
-    if (holder) {
-      const [holderCid, he] = holder;
-      if (he.sse.size > 0 || he.busy) {
-        return res.status(409).json({ error: "session is open in another client" });
+    const holders = [...clients.entries()].filter(([cid, ce]) => cid !== myCid && ce.session?.sessionFile === info.path);
+    for (const [holderCid, he] of holders) {
+      if (!force && (he.sse.size > 0 || he.busy)) {
+        return res.status(409).json({
+          error: "session is open in another client",
+          conflict: "holder",
+          holder: { cid: holderCid, connected: he.sse.size > 0, busy: !!he.busy },
+        });
       }
-      console.log(`pi-web: reaping disconnected holder ${holderCid.slice(0, 8)} to honour delete`);
+      console.log(`pi-web: reaping ${force && (he.sse.size > 0 || he.busy) ? "forced" : "disconnected"} holder ${holderCid.slice(0, 8)} to honour delete`);
+      if (he.busy) { try { await he.session?.abort?.(); } catch {} }
       he.unsubscribe?.();
       reapChildrenOf(he, () => true);
       Promise.resolve(he.session?.dispose()).catch(() => {});

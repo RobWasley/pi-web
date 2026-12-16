@@ -60,7 +60,7 @@ async function api(path, opts) {
   opts.headers = Object.assign({ "X-Client-Id": clientId }, opts.headers);
   const res = await fetch(path, opts);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  if (!res.ok) { const err = new Error(body.error || `HTTP ${res.status}`); err.status = res.status; err.body = body; throw err; }
   return body;
 }
 
@@ -592,7 +592,18 @@ function renderSidebar() {
         if (!confirm("Delete this session?")) return;
         try {
           await api(`/api/sessions/${s.id}`, { method: "DELETE" });
-        } catch (err) { alert(`Delete failed: ${err.message}`); }
+        } catch (err) {
+          // Held open by another client (a tab on a phone/other browser). Offer a
+          // force delete: the server tears that holder's session down first.
+          if (err.body?.conflict === "holder" && confirm(
+            `${err.message} (${err.body.holder?.busy ? "running" : "connected"}).\n\nForce delete anyway? That client loses the session and its in-flight run.`)) {
+            try {
+              await api(`/api/sessions/${s.id}?force=1`, { method: "DELETE" });
+            } catch (err2) { alert(`Delete failed: ${err2.message}`); }
+            return;
+          }
+          alert(`Delete failed: ${err.message}`);
+        }
       };
       actions.append(pin, ren, del);
     }
