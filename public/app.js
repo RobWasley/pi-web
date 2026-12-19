@@ -429,7 +429,14 @@ function renderCompactionNote() {
   }
   note.appendChild(label);
   note.appendChild(el("span", "compact-line"));
-  messagesEl.appendChild(note);
+  // Placement: while compacting, the transcript still shows the full old
+  // history, so the note belongs at the live end. Once compacted, the SDK
+  // projection puts the summary FIRST in the condensed transcript — the note
+  // must sit above it (transcript top), not be appended after everything.
+  if (compactionNote.status === "compacted" && messagesEl.firstChild)
+    messagesEl.insertBefore(note, messagesEl.firstChild);
+  else
+    messagesEl.appendChild(note);
 }
 
 // Tool-call walls: runs of consecutive tool-ish assistant messages (thinking
