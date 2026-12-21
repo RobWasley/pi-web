@@ -151,12 +151,12 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 .model-item .m-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-item .m-prov { font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
 
-#notify-btn, #export-btn, #settings-btn {
+#notify-btn, #export-btn, #metrics-btn, #settings-btn {
   background: none; border: none; cursor: pointer;
   color: var(--text-dim); /* buttons don't inherit colour — SVG icons need it */
   font-size: 14px; padding: 2px 4px; border-radius: 4px;
 }
-#notify-btn:hover, #export-btn:hover, #settings-btn:hover { color: var(--text); }
+#notify-btn:hover, #export-btn:hover, #metrics-btn:hover, #settings-btn:hover { color: var(--text); }
 
 /* ---------- Main ---------- */
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
