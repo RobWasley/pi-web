@@ -7,6 +7,7 @@ import { join, basename, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, CONFIG_PATH } from "./config.mjs";
 
@@ -956,6 +957,145 @@ app.get("/api/sessions/view", async (req, res) => {
       messages: projection.messages.map(serMessage),
     });
   } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+});
+
+// --- metrics: token usage aggregated across all sessions ----------------------
+// Pure disk read (same contract as /api/sessions/view): parse every session
+// JSONL for this workspace (web/TUI + Telegram) and sum the usage block of
+// every assistant message ever recorded. Tree branches count too — an
+// abandoned branch really did spend its tokens. Cached briefly because
+// parsing the whole corpus is heavier than the other endpoints.
+const METRICS_TTL_MS = 15_000;
+let metricsCache = { at: 0, data: null };
+
+function localDateKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// parseSessionEntries first (canonical); if a file is torn/corrupt, fall back
+// to line-by-line parsing so one bad line doesn't blank the whole session.
+function parseEntriesSafe(text) {
+  try { return parseSessionEntries(text); }
+  catch { /* fall through */ }
+  const out = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try { out.push(JSON.parse(line)); } catch { /* torn line */ }
+  }
+  return out;
+}
+
+async function computeMetrics() {
+  // Session files live in workspace-encoded subdirectories of SESSIONS_ROOT
+  // (plus telegram/). Enumerate every subdir; the header-cwd check below
+  // filters out sessions belonging to other workspaces (and stray test dirs).
+  const files = [];
+  const dirs = [TELEGRAM_SESSION_DIR];
+  try {
+    for (const name of readdirSync(SESSIONS_ROOT, { withFileTypes: true })) {
+      // telegram/ is already in the list (with its telegram flag) — skip it here
+      if (name.isDirectory() && name.name !== "telegram") dirs.unshift(join(SESSIONS_ROOT, name.name));
+    }
+  } catch { /* sessions root absent */ }
+  for (const dir of dirs) {
+    const telegram = dir === TELEGRAM_SESSION_DIR;
+    try {
+      for (const name of readdirSync(dir)) {
+        if (name.endsWith(".jsonl")) files.push({ path: join(dir, name), telegram });
+      }
+    } catch { /* unreadable dir */ }
+  }
+  const sessions = [];
+  const totals = { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0, durationMs: 0 };
+  const byDay = new Map();   // date -> {date, turns, input, output, cacheRead, total}
+  const byModel = new Map(); // provider/model -> {provider, model, turns, input, output, cacheRead, total, sessions:Set}
+  let firstAt = null, lastAt = null;
+
+  await Promise.all(files.map(async ({ path, telegram }) => {
+    let text;
+    let mtime;
+    try { [text, mtime] = await Promise.all([readFile(path, "utf8"), statSync(path).mtimeMs]); }
+    catch { return; }
+    const entries = parseEntriesSafe(text);
+    const header = entries.find((e) => e.type === "session");
+    // Sessions from other workspaces (or stray test dirs) aren't ours
+    if (!telegram && header?.cwd && header.cwd !== WORKSPACE) return;
+    let name = null, firstMessage = null, sFirst = null, sLast = null;
+    const s = { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, total: 0, durationMs: 0 };
+    const modelSet = new Set();
+    for (const e of entries) {
+      if (e.type === "session_info" && e.name) name = e.name;
+      if (e.type !== "message") continue;
+      const m = e.message;
+      if (m?.role === "user" && !firstMessage) {
+        const t = (Array.isArray(m.content) ? m.content : []).find((c) => c.type === "text");
+        if (t?.text) firstMessage = t.text.slice(0, 120);
+      }
+      if (m?.role !== "assistant" || !m.usage) continue;
+      const u = m.usage;
+      const rec = {
+        input: u.input ?? 0, output: u.output ?? 0,
+        cacheRead: u.cacheRead ?? 0, cacheWrite: u.cacheWrite ?? 0,
+        reasoning: u.reasoning ?? 0,
+        total: u.totalTokens ?? ((u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)),
+        dur: m.durationMs ?? 0,
+      };
+      s.turns++; s.input += rec.input; s.output += rec.output;
+      s.cacheRead += rec.cacheRead; s.cacheWrite += rec.cacheWrite;
+      s.reasoning += rec.reasoning; s.total += rec.total; s.durationMs += rec.dur;
+      modelSet.add(`${m.provider ?? "?"}/${m.model ?? "?"}`);
+      const ts = e.timestamp ? new Date(e.timestamp) : null;
+      if (ts && !isNaN(ts)) {
+        if (!sFirst || ts < sFirst) sFirst = ts;
+        if (!sLast || ts > sLast) sLast = ts;
+        if (!firstAt || ts < firstAt) firstAt = ts;
+        if (!lastAt || ts > lastAt) lastAt = ts;
+        const dk = localDateKey(ts);
+        let day = byDay.get(dk);
+        if (!day) { day = { date: dk, turns: 0, input: 0, output: 0, cacheRead: 0, total: 0 }; byDay.set(dk, day); }
+        day.turns++; day.input += rec.input; day.output += rec.output;
+        day.cacheRead += rec.cacheRead; day.total += rec.total;
+        for (const mk of [`${m.provider ?? "?"}/${m.model ?? "?"}`]) {
+          let mm = byModel.get(mk);
+          if (!mm) { const [provider, ...rest] = mk.split("/"); mm = { provider, model: rest.join("/"), turns: 0, input: 0, output: 0, cacheRead: 0, total: 0, sessions: new Set() }; byModel.set(mk, mm); }
+          mm.turns++; mm.input += rec.input; mm.output += rec.output;
+          mm.cacheRead += rec.cacheRead; mm.total += rec.total;
+          mm.sessions.add(path);
+        }
+      }
+    }
+    for (const k of ["turns", "input", "output", "cacheRead", "cacheWrite", "reasoning", "total", "durationMs"]) totals[k] += s[k];
+    if (s.turns > 0) {
+      sessions.push({
+        path, id: header?.id ?? null, name, telegram,
+        firstMessage,
+        modified: mtime,
+        firstAt: sFirst ? sFirst.toISOString() : null,
+        lastAt: sLast ? sLast.toISOString() : null,
+        turns: s.turns, input: s.input, output: s.output,
+        cacheRead: s.cacheRead, cacheWrite: s.cacheWrite,
+        reasoning: s.reasoning, total: s.total, durationMs: s.durationMs,
+      });
+    }
+  }));
+
+  sessions.sort((a, b) => b.modified - a.modified);
+  return {
+    generatedAt: new Date().toISOString(),
+    totals: { ...totals, sessions: sessions.length, firstAt: firstAt?.toISOString() ?? null, lastAt: lastAt?.toISOString() ?? null },
+    byDay: [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    byModel: [...byModel.values()].map((mm) => ({ ...mm, sessions: mm.sessions.size })).sort((a, b) => b.total - a.total),
+    sessions,
+  };
+}
+
+app.get("/api/metrics", async (_req, res) => {
+  try {
+    if (metricsCache.data && Date.now() - metricsCache.at < METRICS_TTL_MS) return res.json(metricsCache.data);
+    const data = await computeMetrics();
+    metricsCache = { at: Date.now(), data };
+    res.json(data);
+  } catch (e) { res.status(500).json({ error: String(e) }); }
 });
 
 app.post("/api/upload", (req, res) => {

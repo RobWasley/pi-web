@@ -149,6 +149,11 @@ function linkifyImagePaths(html) {
 
 function renderMarkdown(target, text) {
   target.innerHTML = linkifyImagePaths(marked.parse(text || ""));
+  // Chat links open in a new tab — navigating away loses the chat view.
+  target.querySelectorAll("a[href]").forEach((a) => {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  });
   highlightCode(target);
 }
 
@@ -1405,6 +1410,7 @@ messagesEl.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (viewerMode) { viewerExit(); return; }
+    if (!$("#metrics-overlay").classList.contains("hidden")) { closeMetrics(); return; }
     if (!$("#settings-overlay").classList.contains("hidden")) { closeSettings(); return; }
     if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
     if (!$("#thinking-menu").classList.contains("hidden")) { $("#thinking-menu").classList.add("hidden"); return; }
@@ -1729,6 +1735,167 @@ function bannerNote(text) {
   const note = document.querySelector("#viewer-banner .viewer-note");
   if (note) note.textContent = text;
 }
+
+// ---------- metrics view (cross-session token usage) ----------
+// Pure disk read server-side (/api/metrics parses the session corpus); the
+// modal shows totals, a per-day bar chart, a model breakdown and the top
+// sessions. Session rows open in the read-only viewer — no second writer.
+
+function fmtDuration(ms) {
+  if (!ms) return "0s";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
+function metCard(value, key, title) {
+  const c = el("div", "met-card");
+  if (title) c.title = title;
+  c.appendChild(el("div", "v", value));
+  c.appendChild(el("div", "k", key));
+  return c;
+}
+
+// Per-day token bars. Fixed viewBox; native <title> tooltips carry the breakdown.
+function dayChart(days) {
+  const W = 720, H = 130, pad = 6;
+  const n = days.length;
+  const bw = (W - pad * 2) / n;
+  const max = Math.max(1, ...days.map((d) => d.total));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("class", "met-chart");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Tokens per day");
+  for (let i = 0; i < n; i++) {
+    const d = days[i];
+    const h = Math.max(1.5, Math.round((d.total / max) * (H - 16)));
+    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    r.setAttribute("x", (pad + i * bw + bw * 0.15).toFixed(1));
+    r.setAttribute("y", H - h);
+    r.setAttribute("width", Math.max(1, bw * 0.7).toFixed(1));
+    r.setAttribute("height", h);
+    r.setAttribute("rx", Math.min(2, bw * 0.2).toFixed(1));
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    t.textContent = `${d.date} · ${fmtTokens(d.total)} tok · ${d.turns} turn${d.turns === 1 ? "" : "s"} · ↑${fmtTokens(d.input)} ↓${fmtTokens(d.output)} · ${fmtTokens(d.cacheRead)} cached`;
+    r.appendChild(t);
+    svg.appendChild(r);
+  }
+  return svg;
+}
+
+function metTable(headers, rows) {
+  const table = el("table", "met-table");
+  const thead = table.createTHead();
+  const hr = thead.insertRow();
+  for (const [label, num] of headers) {
+    const th = el("th", num ? "num" : null, label);
+    hr.appendChild(th);
+  }
+  const tbody = table.createTBody();
+  for (const { cells, onClick, title } of rows) {
+    const tr = tbody.insertRow();
+    if (onClick) { tr.className = "clickable"; tr.onclick = onClick; tr.tabIndex = 0; tr.onkeydown = (e) => { if (e.key === "Enter") onClick(); }; }
+    if (title) tr.title = title;
+    for (const [text, num] of cells) tr.appendChild(el("td", num ? "num" : null, text));
+  }
+  return table;
+}
+
+function renderMetrics(m, body) {
+  body.innerHTML = "";
+  const t = m.totals;
+  // Summary cards
+  const cards = el("div", "met-cards");
+  cards.appendChild(metCard(fmtTokens(t.total), "tokens", "input + output + cached"));
+  cards.appendChild(metCard(String(t.turns), "turns", "assistant replies (API calls)"));
+  cards.appendChild(metCard(String(t.sessions), "sessions"));
+  const promptTok = t.input + t.cacheRead + t.cacheWrite;
+  const hit = promptTok > 0 ? Math.round((t.cacheRead / promptTok) * 100) : null;
+  cards.appendChild(metCard(hit == null ? "—" : `${hit}%`, "cache hit", "prompt tokens served from cache"));
+  cards.appendChild(metCard(fmtDuration(t.durationMs), "agent time", "sum of turn durations"));
+  body.appendChild(cards);
+
+  // Per-day chart
+  body.appendChild(el("div", "met-section-title", `Tokens per day (${m.byDay.length} day${m.byDay.length === 1 ? "" : "s"})`));
+  if (m.byDay.length) {
+    body.appendChild(dayChart(m.byDay));
+    const dates = el("div", "met-dates");
+    dates.appendChild(el("span", null, m.byDay[0].date));
+    dates.appendChild(el("span", null, m.byDay[m.byDay.length - 1].date));
+    body.appendChild(dates);
+  } else {
+    body.appendChild(el("div", "met-note", "No usage recorded yet"));
+  }
+
+  // Model breakdown
+  body.appendChild(el("div", "met-section-title", "By model"));
+  if (m.byModel.length) {
+    body.appendChild(metTable(
+      [["Model", false], ["Turns", true], ["↑ input", true], ["↓ output", true], ["cached", true], ["total", true], ["sessions", true]],
+      m.byModel.map((mm) => ({
+        cells: [
+          [`${mm.model}`, false], [String(mm.turns), true], [fmtTokens(mm.input), true],
+          [fmtTokens(mm.output), true], [fmtTokens(mm.cacheRead), true],
+          [fmtTokens(mm.total), true], [String(mm.sessions), true],
+        ],
+        title: mm.provider,
+      })),
+    ));
+  } else {
+    body.appendChild(el("div", "met-note", "No model usage recorded"));
+  }
+
+  // Top sessions (click → read-only viewer)
+  body.appendChild(el("div", "met-section-title", `Sessions by tokens (top ${Math.min(25, m.sessions.length)})`));
+  if (m.sessions.length) {
+    body.appendChild(metTable(
+      [["Session", false], ["Turns", true], ["↑ in", true], ["↓ out", true], ["cached", true], ["total", true], ["last used", false]],
+      m.sessions.slice(0, 25).map((s) => {
+        const label = (s.name || s.firstMessage || s.path.split("/").pop()).slice(0, 70);
+        return {
+          cells: [
+            [s.telegram ? `tg · ${label}` : label, false], [String(s.turns), true],
+            [fmtTokens(s.input), true], [fmtTokens(s.output), true],
+            [fmtTokens(s.cacheRead), true], [fmtTokens(s.total), true],
+            [s.lastAt ? fmtTime(s.lastAt) : "—", false],
+          ],
+          title: "Open read-only",
+          onClick: () => { closeMetrics(); openViewer({ path: s.path, name: s.name, firstMessage: s.firstMessage }); },
+        };
+      }),
+    ));
+  } else {
+    body.appendChild(el("div", "met-note", "No sessions with recorded usage"));
+  }
+  const note = el("div", "met-note", `Cost is zero for local providers (no pricing recorded) — tokens are the real metric. Generated ${fmtTime(m.generatedAt)} · click a session row to open it read-only.`);
+  body.appendChild(note);
+}
+
+async function openMetrics() {
+  const body = $("#metrics-body");
+  body.innerHTML = "";
+  body.appendChild(el("div", "met-note", "Parsing the session corpus…"));
+  $("#metrics-overlay").classList.remove("hidden");
+  let m;
+  try {
+    m = await api("/api/metrics");
+  } catch (e) {
+    body.innerHTML = "";
+    body.appendChild(el("div", "met-note", `Failed to load metrics: ${e.message}`));
+    return;
+  }
+  renderMetrics(m, body);
+}
+
+function closeMetrics() { $("#metrics-overlay").classList.add("hidden"); }
+
+$("#metrics-btn").onclick = openMetrics;
+$("#metrics-close").onclick = closeMetrics;
+$("#metrics-overlay").onclick = (e) => { if (e.target === $("#metrics-overlay")) closeMetrics(); };
 
 // ---------- settings (piweb.yaml via the settings page) ----------
 // LAN/no-auth by design: the token field is write-only (masked after save, never
