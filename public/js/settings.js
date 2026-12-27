@@ -35,8 +35,19 @@ async function openSettings() {
     breadCb.type = "checkbox";
     breadCb.checked = isBreadEnabled();
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
-    appear.appendChild(settingsRow("Bread companion", breadCb));
-    appear.appendChild(el("div", "set-note", "The bread and the busy-status line are alternatives — only one shows at a time. Bread on hides the status line; bread off brings it back. Saved per browser, applies immediately."));
+    appear.appendChild(settingsRow("Companion", breadCb));
+    appear.appendChild(el("div", "set-note", "The companion and the busy-status line are alternatives — only one shows at a time. Companion on hides the status line; off brings it back. Saved per browser, applies immediately."));
+    // Editor + viewer links — relative hrefs keep them on the SAME origin as the
+    // app tab (a bread saved via a different address/proxy would not sync back).
+    const links = el("div", "set-row");
+    links.appendChild(el("span", "set-label", "Customise"));
+    const lw = el("span", "set-note");
+    const ed = el("a", null, "draw your own body"); ed.href = "bread-editor.html"; ed.target = "_blank"; ed.rel = "noopener";
+    const vw = el("a", null, "watch it react"); vw.href = "bread.html"; vw.target = "_blank"; vw.rel = "noopener";
+    lw.append(ed, document.createTextNode(" · "), vw);
+    links.appendChild(lw);
+    appear.appendChild(links);
+    appear.appendChild(el("div", "set-note", "Both open in a new tab on this same address; a saved body syncs back here live."));
     body.appendChild(appear);
 
     // --- Telegram ---
