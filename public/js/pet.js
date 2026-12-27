@@ -100,6 +100,180 @@ const DEFAULT_SPRITE = {
 };
 const DEFAULT_PAL = buildSpritePal(DEFAULT_SPRITE);
 
+// ---------- preset bodies ----------
+// Ready-made bodies, stored as char art for readability: "." = transparent,
+// letters index into the legend. Converted to the numeric sprite format at
+// load. The face is stamped over rows 6-11 (ink ~cols 4-13), so every preset
+// keeps that zone a plain body colour.
+function charSprite(legend, art) {
+  const chars = Object.keys(legend);
+  const idx = Object.fromEntries(chars.map((ch, i) => [ch, i + 1]));
+  const rows = art.map((row) => {
+    if (row.length !== BREAD_W) throw new Error(`preset row width ${row.length}: ${row}`);
+    return [...row].map((ch) => (ch === "." ? 0 : idx[ch]));
+  });
+  if (rows.length !== BREAD_H) throw new Error(`preset height ${rows.length}`);
+  return { v: 1, w: BREAD_W, h: BREAD_H, colors: chars.map((ch) => legend[ch]), rows };
+}
+
+export const PRESETS = [
+  {
+    id: "cat", name: "cat", emoji: "🐱",
+    sprite: charSprite(
+      { o: "#e8944a", d: "#a4562a", w: "#fff6ea" },
+      [
+        "...d..........d...",
+        "..odo........odo..",
+        "..ood........doo..",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oodooodooodoo...",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oooooooooooooo..",
+        "..oodooodooodoo...",
+        "..owwooooooooowwo.",
+        "...d...dddd...d...",
+        "..................",
+      ]
+    ),
+  },
+  {
+    id: "ghost", name: "ghost", emoji: "👻",
+    sprite: charSprite(
+      { g: "#f2f0e8" },
+      [
+        "..................",
+        ".....gggggggg.....",
+        "....gggggggggg....",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gggggggggggggg..",
+        "..gg..gg..gg..gg..",
+        "..gg..gg..gg..gg..",
+        "..................",
+      ]
+    ),
+  },
+  {
+    id: "invader", name: "invader", emoji: "👾",
+    sprite: charSprite(
+      { x: "#58c896" },
+      [
+        "..................",
+        "...x..........x...",
+        "....x........x....",
+        "..xxxxxxxxxxxxxx..",
+        "...xx.xxxxxx.xx...",
+        "..xxxxxxxxxxxxxx..",
+        "..xxxxxxxxxxxxxx..",
+        "..xxxxxxxxxxxxxx..",
+        "..xxxxxxxxxxxxxx..",
+        "..xxxxxxxxxxxxxx..",
+        "...xx.xxxxxx.xx...",
+        "...xx.xxxxxx.xx...",
+        "...xx........xx...",
+        "....xx......xx....",
+        "..................",
+        "..................",
+      ]
+    ),
+  },
+  {
+    id: "robot", name: "robot", emoji: "🤖",
+    sprite: charSprite(
+      { r: "#b8bec8", d: "#7d848f", t: "#10a37f" },
+      [
+        "........tt........",
+        "........tt........",
+        "..rrrrrrrrrrrrrr..",
+        "..rddddddddddddr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rdrrrrrrrrrrdr..",
+        "..rddddddddddddr..",
+        "..rrrrrrrrrrrrrr..",
+        "..dd..........dd..",
+        "..................",
+      ]
+    ),
+  },
+  {
+    id: "pumpkin", name: "pumpkin", emoji: "🎃",
+    sprite: charSprite(
+      { p: "#e8862e", d: "#b55f17", g: "#5d8a3c" },
+      [
+        "........gg........",
+        "........gg........",
+        "...pppppppppppp...",
+        "..pppppppdpppppp..",
+        "..pppppppdpppppp..",
+        "..pppppppdpppppp..",
+        "..pppppppppppppp..",
+        "..pppppppppppppp..",
+        "..pppppppppppppp..",
+        "..pppppppppppppp..",
+        "..pppppppppppppp..",
+        "..pppppppppppppp..",
+        "..pppppppdpppppp..",
+        "..pppppppdpppppp..",
+        "...pppppppppppp...",
+        "..................",
+      ]
+    ),
+  },
+  {
+    id: "shroom", name: "shroom", emoji: "🍄",
+    sprite: charSprite(
+      { r: "#e0605a", w: "#fff6ea", c: "#f0e0c0", d: "#c9b896" },
+      [
+        ".....rrrrrrrr.....",
+        "..rrrrrrrrrrrrrr..",
+        "..rrwwrrrrrrwwrr..",
+        "..rrrrrrwwrrrrrr..",
+        "..rrrrrrrrrrrrrr..",
+        "...rrrrrrrrrrrr...",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....cccccccccc....",
+        "....dddddddddd....",
+        "..................",
+        "..................",
+      ]
+    ),
+  },
+];
+
+// Live-wear a preset in this tab (the bread.html demo uses this to preview
+// bodies without saving). id=null restores the shipped default. Saved custom
+// bodies from the editor still win on next load — this is preview-only.
+export function wearPreset(id) {
+  const p = id === null ? null : PRESETS.find((x) => x.id === id);
+  if (id !== null && !p) return false;
+  customBread = p ? p.sprite : null;
+  customPal = p ? buildSpritePal(p.sprite) : null;
+  return true;
+}
+
 // ---------- custom bodies (the bread editor) ----------
 // bread-editor.html draws a body on an 18x16 grid and saves it here; the pet
 // then draws that instead of the generated bread, so the companion can be

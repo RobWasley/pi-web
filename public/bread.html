@@ -44,6 +44,10 @@
 
   <div id="scene-readout">scene: —</div>
 
+  <div class="grp" id="preset-grp">
+    <div class="grp-label">preset bodies (preview only — save your favourite in the editor)</div>
+  </div>
+
   <div class="grp">
     <div class="grp-label">run</div>
     <button class="demo-btn" id="btn-run">▶ run starts</button>
@@ -88,9 +92,24 @@
   </div>
 
   <script type="module">
-    import { initPet } from "./js/pet.js";
+    import { initPet, PRESETS, wearPreset } from "./js/pet.js";
     initPet();
     const b = window.__bread;
+
+    // preset bodies — live preview in this tab only, nothing is saved
+    const presetWrap = document.getElementById("preset-grp");
+    for (const p of PRESETS) {
+      const btn = document.createElement("button");
+      btn.className = "demo-btn";
+      btn.textContent = `${p.emoji} ${p.name}`;
+      btn.onclick = () => wearPreset(p.id);
+      presetWrap.appendChild(btn);
+    }
+    const savedBtn = document.createElement("button");
+    savedBtn.className = "demo-btn";
+    savedBtn.textContent = "🍞 default";
+    savedBtn.onclick = () => wearPreset(null);
+    presetWrap.appendChild(savedBtn);
 
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const ensureRun = () => { if (!b.agentRunning) b.onAgentStart(); };

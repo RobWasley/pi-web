@@ -86,6 +86,9 @@
         <button class="ed-btn danger" id="ed-clear">🗑 clear</button>
         <button class="ed-btn" id="ed-default">🍞 start from bread</button>
       </div>
+      <div class="ed-row" id="ed-presets">
+        <div class="ed-label">presets — click to load, then edit & save</div>
+      </div>
       <div class="ed-row" id="ed-palette">
         <div class="ed-label">colours</div>
       </div>
@@ -115,7 +118,7 @@
 
   <script type="module">
     import {
-      BREAD_W, BREAD_H, getDefaultBread,
+      BREAD_W, BREAD_H, getDefaultBread, PRESETS,
       getCustomBread, setCustomBread, clearCustomBread,
     } from "./js/pet.js";
 
@@ -310,6 +313,16 @@
       const g = undoStack.pop();
       if (g) { grid = g; draw(); drawPreview(); }
     };
+    // preset bodies — load into the grid as a starting point
+    const presetWrap = document.getElementById("ed-presets");
+    for (const p of PRESETS) {
+      const b = document.createElement("button");
+      b.className = "ed-btn";
+      b.textContent = `${p.emoji} ${p.name}`;
+      b.title = `load the ${p.name} preset`;
+      b.onclick = () => { pushUndo(); loadFromSprite(p.sprite); toast(`loaded ${p.name} — tweak it, then save`); };
+      presetWrap.appendChild(b);
+    }
     document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
     document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); toast("loaded the default bread"); };
     document.getElementById("ed-ghost").onchange = draw;
