@@ -3,11 +3,13 @@
 import { $, input, sendBtn, stopBtn, steerBtn, queueBtn } from "./dom.js";
 import { app } from "./store.js";
 
-// Working status verb (Claude Code style): a whimsical gerund above the
-// composer while a run is busy, rotating every few seconds, never twice in a row.
-export const BUSY_VERBS = ["Honking", "Deliberating", "Discombobulating", "Puzzling",
-  "Pondering", "Reticulating", "Marinating", "Percolating", "Wrangling",
-  "Contemplating", "Schlepping", "Brewing"];
+// Working status verb: a bread-and-toast pun gerund — the pet is a loaf, so the
+// app muses in bakery terms (same pool feeds the bread's thought bubble). Most
+// double as working metaphors: kneading ≈ "needin'", proofing ≈ proving, rising
+// ≈ rising to the occasion, loafing ≈ loafing around. Rotates every few seconds,
+// never twice in a row.
+export const BUSY_VERBS = ["Kneading", "Proofing", "Rising", "Toasting", "Whisking",
+  "Fermenting", "Glazing", "Scoring", "Buttering", "Loafing", "Baking", "Crumbling"];
 let busyVerbTimer = null;
 let busyTickTimer = null;
 let lastBusyVerb = -1;
