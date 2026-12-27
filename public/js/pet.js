@@ -28,12 +28,12 @@ import { BUSY_VERBS } from "./busy.js";
 // ---------- palette ----------
 const PAL = {
   ".": null,          // transparent
-  o: "#5a3a1e",       // outline / crust edge (dark brown)
-  c: "#c98a4b",       // crust (golden brown)
-  C: "#e0a866",       // crust highlight
-  b: "#f4e3c0",       // crumb (cream)
-  B: "#e3c894",       // crumb shade
-  h: "#c9a061",       // crumb hole (shadow in the soft part)
+  o: "#472a12",       // outline / crust edge (near-black brown, like the ref)
+  c: "#8a4d1a",       // crust, outer edge (dark baked brown)
+  C: "#cf9239",       // crust, inner edge (golden — measured off the ref)
+  b: "#f6d8a4",       // crumb (warm golden cream)
+  B: "#e0b878",       // crumb shade
+  p: "#c99f6a",       // crumb speckle
   e: "#3b2a1a",       // face (dark brown)
   w: "#ffffff",       // white (eye shine)
   r: "#e89b7e",       // blush
@@ -53,13 +53,17 @@ const PAL = {
 // half-width profile via a distance-to-background pass. Guaranteed symmetric and
 // it actually reads as a slice (the hand-drawn version came out egg-shaped).
 const BREAD_W = 18, BREAD_H = 16;
-// half-width per row: domed top (rows 0-3 curve out), near-vertical sides,
-// flat bottom with slightly rounded corners — a sandwich-slice silhouette
-// half-width per row: domed top, shoulders overhang the tin rim, then a
-// straight body down to a flat base — a proper slice, not a slab
-const BREAD_HW = [3, 5, 7, 8, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8];
-// crumb holes [x, y, width] in bread-local coords — stamped only onto crumb
-const HOLE_SPOTS = [[5, 10, 1], [12, 10, 1], [6, 12, 1], [8, 12, 2]];
+// half-width per row, measured off the reference slice: a short dome, a wide
+// shoulder band, a one-pixel rim step in to a narrower body, tapered foot
+const BREAD_HW = [4, 6, 8, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7];
+
+// tiny integer hash (avalanche) so the speckle pattern is identical on every
+// load and free of runs, alternation or lattice
+function hash2(x, y) {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 function makeBread() {
   // silhouette mask
@@ -93,16 +97,17 @@ function makeBread() {
     for (let x = 0; x < BREAD_W; x++) {
       if (!mask[y][x]) { row.push("."); continue; }
       const d = dist[y][x];
-      // the dome gets a thicker, harder-baked crust than the sides
-      const crustD = y <= 5 ? 4 : 3;
-      row.push(d <= 1 ? "o" : d <= crustD ? "c" : "b"); // outline / crust / crumb
+      row.push(d <= 1 ? "o" : d == 2 ? "c" : d == 3 ? "C" : "b"); // outline / dark crust / golden crust / crumb
     }
     grid.push(row);
   }
-  // crumb holes: small shadows in the soft part, never on the crust
-  for (const [hx, hy, w] of HOLE_SPOTS) {
-    for (let i = 0; i < w; i++) if (grid[hy][hx + i] === "b") grid[hy][hx + i] = "h";
-  }
+  // crumb speckles: a dense, deterministic hash scatter of tiny darker dots
+  // across the soft part — the fine texture that makes a slice read as bread.
+  // Hashed (not random, not strided) so dots stay dense without clumping into
+  // blotches or falling into a visible lattice.
+  for (let y = 0; y < BREAD_H; y++)
+    for (let x = 0; x < BREAD_W; x++)
+      if (grid[y][x] === "b" && hash2(x, y) % 3 === 0) grid[y][x] = "p";
   return grid.map((r) => r.join(""));
 }
 const BREAD = makeBread();
@@ -223,7 +228,7 @@ function toolKind(name) {
 // globe outline for the web mode (a ring of radius ~2 round the centre pixel)
 const GLOBE_RING = [[0,-2],[1,-2],[-1,-2],[2,-1],[-2,-1],[2,0],[-2,0],[2,1],[-2,1],[1,2],[-1,2],[0,2]];
 // where the crust glint can sparkle (absolute canvas coords, up on the dome)
-const GLINT_SPOTS = [[10,3],[13,4],[8,4],[11,5],[14,5]];
+const GLINT_SPOTS = [[9,3],[12,4],[8,4],[11,5],[14,5]];
 
 // ---------- canvas geometry (art pixels; CSS scales up) ----------
 const SCALE = 4;               // css px per art px
