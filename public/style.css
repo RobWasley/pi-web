@@ -637,6 +637,26 @@ body.viewer-mode #busy-status { display: none; }
   pointer-events: none;
 }
 .pet-bubble.show { opacity: 1; transform: translateY(0); }
+/* thought bubble — a cloud with trailing bubbles, shown while the bread ponders
+   (thinking scene). Sits above the bread; the little bubbles lead the eye down
+   to its head. Same whimsical verbs as the busy-status line. */
+.pet-thought {
+  position: absolute; left: 58%; bottom: calc(100% + 13px);
+  background: var(--panel); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 13px;
+  padding: 3px 11px; font-size: 11px; font-style: italic;
+  white-space: nowrap; line-height: 1.4;
+  opacity: 0; transform: translateY(4px) scale(.92);
+  transition: opacity .22s ease, transform .22s ease;
+  pointer-events: none;
+}
+.pet-thought.show { opacity: 1; transform: translateY(0) scale(1); }
+.pet-thought::before, .pet-thought::after {
+  content: ""; position: absolute;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 50%;
+}
+.pet-thought::before { width: 7px; height: 7px; left: 6px; bottom: -5px; }
+.pet-thought::after  { width: 4px; height: 4px; left: 0; bottom: -11px; }
 /* hide with the rest of the composer chrome in viewer mode */
 body.viewer-mode #pet-row { display: none; }
 /* small screens: keep the strip but trim side padding */

@@ -5,7 +5,7 @@ import { app } from "./store.js";
 
 // Working status verb (Claude Code style): a whimsical gerund above the
 // composer while a run is busy, rotating every few seconds, never twice in a row.
-const BUSY_VERBS = ["Honking", "Deliberating", "Discombobulating", "Puzzling",
+export const BUSY_VERBS = ["Honking", "Deliberating", "Discombobulating", "Puzzling",
   "Pondering", "Reticulating", "Marinating", "Percolating", "Wrangling",
   "Contemplating", "Schlepping", "Brewing"];
 let busyVerbTimer = null;
