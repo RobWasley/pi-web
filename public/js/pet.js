@@ -46,6 +46,8 @@ const PAL = {
   y: "#ffd166",       // zZ / spark
   f: "#f4a261",       // fish and candle flame, orange
   u: "#4a90d9",       // sky and water, blue
+  q: "#56c8d8",       // bash terminal accent, cyan
+  v: "#8e44ad",       // write accent, purple
 };
 
 // ---------- sprites ----------
@@ -402,7 +404,10 @@ function drawDesk(ctx, engine, now, yOff) {
     ctx.fillStyle = PAL.f;
     ctx.fillRect(X + 7, Y + 5, 1, 1);
     ctx.fillStyle = PAL.y;
-    ctx.fillRect(X + 7 + [0, -1, 1][frame % 3], Y + 4, 1, 1);
+    // slow sway — rest, lean, rest — about half a second per step; the old
+    // per-tick lean read as a nervous buzz
+    const lean = [0, 0, -1, 0, 1, 0][Math.floor(now / 480) % 6];
+    ctx.fillRect(X + 7 + lean, Y + 4, 1, 1);
   } else {                       // screensaver: a bouncing logo on a dark screen
     drawGrid(ctx, MONITOR, PAL, X, Y);
     const sx = X + 3, sy = Y + 1, sw = 10, sh = 7;
@@ -979,10 +984,10 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
     for (let i = 0; i < 4; i++) {
       const ly = sy + 1 + ((i + scroll) % (sh - 1));
       if (i % 3 === 0) {                   // prompt line: bright tick + command
-        ctx.fillStyle = PAL.l; ctx.fillRect(sx + 1, ly, 1, 1);
-        ctx.fillStyle = PAL.s; ctx.fillRect(sx + 3, ly, 2 + ((i * 7 + scroll * 2) % (sw - 5)), 1);
+        ctx.fillStyle = PAL.w; ctx.fillRect(sx + 1, ly, 1, 1);
+        ctx.fillStyle = PAL.q; ctx.fillRect(sx + 3, ly, 2 + ((i * 7 + scroll * 2) % (sw - 5)), 1);
       } else {                             // output
-        ctx.fillStyle = PAL.S; ctx.fillRect(sx + 2, ly, 3 + ((i * 3 + scroll) % (sw - 4)), 1);
+        ctx.fillStyle = PAL.g; ctx.fillRect(sx + 2, ly, 3 + ((i * 3 + scroll) % (sw - 4)), 1);
       }
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + 1, sy + sh - 2, 2, 1); }
@@ -991,27 +996,27 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
       const ly = sy + 1 + ((i + scroll) % (sh - 1));
       const plus = i % 2 === 0;
       const indent = plus ? 1 : 2;
-      ctx.fillStyle = plus ? PAL.s : PAL.R;
+      ctx.fillStyle = plus ? PAL.l : PAL.R;
       ctx.fillRect(sx + indent, ly, Math.min((plus ? 5 : 4) + ((i + scroll) % 3), sw - indent - 1), 1);
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
   } else if (mode === "read") {            // a document, highlight stepping down
     const hl = reduce ? 2 : Math.floor(now / 900) % 5;
     for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = i === hl ? PAL.l : PAL.S;
+      ctx.fillStyle = i === hl ? PAL.f : PAL.g;
       ctx.fillRect(sx + 1, sy + 1 + i, 4 + ((i * 7) % 4), 1);
     }
   } else if (mode === "write") {           // lines type themselves out
     const n = reduce ? 5 : 1 + (Math.floor(now / 450) % 5);
     for (let i = 0; i < n; i++) {
-      ctx.fillStyle = PAL.s;
+      ctx.fillStyle = PAL.v;
       ctx.fillRect(sx + 1, sy + 1 + i, 3 + ((i * 7 + 2) % 5), 1);
     }
     const lw = 3 + (((n - 1) * 7 + 2) % 5);
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + 1 + lw, sy + n, 1, 1); }
   } else if (mode === "search") {          // highlight sweeps down and back up
     for (let i = 0; i < 5; i++) {
-      ctx.fillStyle = PAL.S;
+      ctx.fillStyle = PAL.g;
       ctx.fillRect(sx + 1, sy + 1 + i, 4 + ((i * 5) % 4), 1);
     }
     const p = reduce ? 2 : Math.floor(now / 420) % 8;
@@ -1020,19 +1025,19 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
     ctx.fillRect(sx + 1, sy + 1 + hl, 5 + ((hl * 5) % 4), 1);
   } else if (mode === "web") {             // a globe, meridian spinning
     const cx = sx + 4, cy = sy + 3;
-    ctx.fillStyle = PAL.l;
+    ctx.fillStyle = PAL.u;
     for (const [dx, dy] of GLOBE_RING) ctx.fillRect(cx + dx, cy + dy, 1, 1);
     ctx.fillRect(cx - 2, cy, 5, 1);                       // equator
     const mx = reduce ? 0 : Math.round(2 * Math.sin(now / 700));
     const mh = Math.round(Math.sqrt(Math.max(0, 4 - mx * mx)));
-    ctx.fillStyle = PAL.s;
+    ctx.fillStyle = PAL.l;
     ctx.fillRect(cx + mx, cy - mh, 1, mh * 2 + 1);       // meridian
     if (blinkOn) { ctx.fillStyle = PAL.y; ctx.fillRect(sx + sw - 2, sy + 1, 1, 1); }  // signal
   } else if (mode === "text") {            // the reply streaming by
     const sp = reduce ? 0 : Math.floor(now / 130);
     for (let i = 0; i < 4; i++) {
       const ly = sy + 1 + ((i + sp) % (sh - 1));
-      ctx.fillStyle = i % 2 === 0 ? PAL.l : PAL.s;
+      ctx.fillStyle = i % 2 === 0 ? PAL.b : PAL.B;
       ctx.fillRect(sx + 1, ly, 3 + ((i * 7 + sp * 2) % (sw - 4)), 1);
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
@@ -1041,7 +1046,7 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
       const ly = sy + 1 + ((i + scroll) % (sh - 1));
       const indent = i % 2 ? 2 : 1;
       const lw = 2 + ((i * 5 + scroll * 3) % (sw - indent - 2));
-      ctx.fillStyle = i % 2 === 0 ? PAL.s : PAL.l;
+      ctx.fillStyle = i % 2 === 0 ? PAL.g : PAL.l;
       ctx.fillRect(sx + indent, ly, lw, 1);
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
