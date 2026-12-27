@@ -136,9 +136,13 @@ let customPal = customBread ? buildSpritePal(customBread) : null;
 
 // saving in the editor tab updates any open app tab live
 window.addEventListener("storage", (e) => {
-  if (e.key !== BREAD_SPRITE_KEY) return;
-  customBread = getCustomBread();
-  customPal = customBread ? buildSpritePal(customBread) : null;
+  if (e.key === BREAD_SPRITE_KEY) {
+    customBread = getCustomBread();
+    customPal = customBread ? buildSpritePal(customBread) : null;
+  } else if (e.key === PERSONALITY_KEY && engine) {
+    engine.personality = PERSONALITIES[getPersonality()];
+    engine.applyPersonality();
+  }
 });
 
 // the shipped default body, for the editor's ghost overlay and
@@ -222,6 +226,46 @@ const FACES = {
     "............",
     "...eeee.....",
     "...e..e.....",
+  ],
+  cheery: [ // cheery baseline: soft dash eyes, small smile (blush added at draw)
+    "............",
+    ".ee....ee...",
+    "............",
+    "............",
+    "...e..e.....",
+    "....ee......",
+  ],
+  wink: [ // cheery tic: one eye closed, on top of the standing blush
+    "............",
+    ".e......ee...",
+    "............",
+    "............",
+    "...e..e.....",
+    "....ee......",
+  ],
+  sleepy: [ // sleepy baseline: heavy lids, flat mouth
+    "............",
+    "............",
+    ".ee....ee...",
+    "............",
+    "....ee......",
+    "............",
+  ],
+  yawn: [ // sleepy tic: lids shut, mouth open in a small o
+    "............",
+    "............",
+    ".ee....ee...",
+    "............",
+    "....ee......",
+    "....ee......",
+  ],
+  hyper: [ // hyper baseline: wide eyes, open grin
+    "............",
+    ".ww....ww...",
+    ".we....ew...",
+    "............",
+    "...e..e.....",
+    "....ee......",
   ],
 };
 
@@ -312,6 +356,61 @@ const BLINK_EVERY_MS = [2600, 5200]; // random blink cadence range
 // physics, cursor blink) is gated on this. State changes (face/scene) still run.
 const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
 
+// Personalities: the persistent disposition layer — baseline face, fidget
+// cadence, garnish preferences and grumble pools. Chosen in settings ▸
+// Appearance; stored per browser like the companion toggle and the sprite.
+// The body (generated or drawn in the editor) stays orthogonal.
+export const PERSONALITIES = {
+  grumpy: {
+    label: "Grumpy", baseFace: "grumpy", blink: BLINK_EVERY_MS, dart: [8000, 15000],
+    zZRate: 12, glints: true, settle: "sparkles",
+    grumbles: { idle: GRUMBLE_IDLE, smug: GRUMBLE_SMUG, happy: GRUMBLE_HAPPY, poke: GRUMBLE_POKE },
+  },
+  cheery: {
+    label: "Cheery", baseFace: "cheery", blink: [2200, 4600], dart: [5000, 9000],
+    zZRate: 12, glints: true, settle: "hop", wink: true, blush: true,
+    grumbles: {
+      idle: ["hi!", "nice day.", "♪", "hm? yes?", "good."],
+      smug: ["ta-da.", "see?", "naturally."],
+      happy: ["yay!", "done!", "nice!", "o/"],
+      poke: ["eep!", "oh!", "heya!", "careful!"],
+    },
+  },
+  sleepy: {
+    label: "Sleepy", baseFace: "sleepy", blink: [4000, 8000], dart: [12000, 20000],
+    zZRate: 6, glints: false, settle: "sparkles", yawn: true,
+    grumbles: {
+      idle: ["zZ", "*yawn*", "mm…", "five more minutes."],
+      smug: ["*yawn* knew it.", "hm?"],
+      happy: ["*stretches*", "oh. done.", "nice…"],
+      poke: ["mmn?", "huh?", "*groggy*"],
+    },
+  },
+  hyper: {
+    label: "Hyper", baseFace: "hyper", blink: [1600, 3200], dart: [1800, 4200],
+    zZRate: 24, glints: true, settle: "sparkles",
+    grumbles: {
+      idle: ["ooh!", "again!", "what what?", "look!"],
+      smug: ["see?!", "told you!", "zoom."],
+      happy: ["yes!!", "done done!", "again!", "w00t"],
+      poke: ["whoa!", "hey!", "careful!!"],
+    },
+  },
+};
+
+export const PERSONALITY_KEY = "piweb-bread-personality";
+export function getPersonality() {
+  try {
+    const id = localStorage.getItem(PERSONALITY_KEY);
+    return PERSONALITIES[id] ? id : "grumpy";
+  } catch { return "grumpy"; }
+}
+export function setPersonality(id) {
+  if (!PERSONALITIES[id]) return;
+  try { localStorage.setItem(PERSONALITY_KEY, id); } catch { /* full/blocked */ }
+  if (engine) { engine.personality = PERSONALITIES[id]; engine.applyPersonality(); }
+}
+
 class BreadEngine {
   constructor() {
     this.scene = "idle";
@@ -338,6 +437,10 @@ class BreadEngine {
     this.nextLookAt = Date.now() + 6000;
     this.lookUntil = 0;
     this.lookDx = 0;        // idle eye dart (-1 / 0 / 1)
+    this.personality = PERSONALITIES[getPersonality()];
+    this.winkUntil = 0; this.nextWinkAt = Date.now() + 5000;
+    this.yawnUntil = 0; this.nextYawnAt = Date.now() + 9000;
+    this.hopT0 = 0; this.hopUntil = 0;
     this.timer = null;
     this.onRender = null;
     this.onBubble = null;
@@ -347,6 +450,16 @@ class BreadEngine {
   stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
 
   wake() { this.lastActivityAt = Date.now(); }
+
+  // re-roll the cadence timers after a personality change (or at boot)
+  applyPersonality() {
+    const p = this.personality;
+    const now = Date.now();
+    this.nextBlinkAt = now + rand(p.blink);
+    this.nextLookAt = now + rand(p.dart);
+    this.nextWinkAt = now + 4000 + Math.random() * 3500;
+    this.nextYawnAt = now + 9000 + Math.random() * 6000;
+  }
 
   tick() {
     if (app.viewerMode) return;
@@ -359,7 +472,7 @@ class BreadEngine {
     // blink scheduling (only when eyes are open-ish)
     if (now >= this.nextBlinkAt) {
       this.blinkUntil = now + 140;
-      this.nextBlinkAt = now + rand(BLINK_EVERY_MS);
+      this.nextBlinkAt = now + rand(this.personality.blink);
     }
 
     // monitor presence: slides in when a run starts, away when it settles
@@ -389,7 +502,8 @@ class BreadEngine {
 
     // zZ while asleep
     const sc = this.computeScene(now);
-    if (!mqReduce.matches && sc === "sleep" && this.frame % 12 === 0) {
+    if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
+        this.frame % this.personality.zZRate === 0) {
       this.zZ.push({ x: BREAD_X + 14, y: BREAD_Y + 2, life: 40 });
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
@@ -397,7 +511,7 @@ class BreadEngine {
 
     // crust glint: now and then a highlight pixel sparkles up on the dome
     if (!mqReduce.matches) {
-      if (now >= this.nextGlintAt) {
+      if (this.personality.glints && now >= this.nextGlintAt) {
         this.glintPos = pick(GLINT_SPOTS);
         this.glintUntil = now + 220;
         this.nextGlintAt = now + 6000 + Math.random() * 5000;
@@ -409,7 +523,7 @@ class BreadEngine {
       if (now >= this.nextLookAt) {
         this.lookDx = Math.random() < 0.5 ? -1 : 1;
         this.lookUntil = now + 650;
-        this.nextLookAt = now + 8000 + Math.random() * 7000;
+        this.nextLookAt = now + rand(this.personality.dart);
       } else if (this.lookDx && now >= this.lookUntil) {
         this.lookDx = 0;
       }
@@ -417,10 +531,22 @@ class BreadEngine {
       this.lookDx = 0;
     }
 
+    // personality tics: cheery winks, sleepy yawns — idle only
+    if (sc === "idle") {
+      if (this.personality.wink && now >= this.nextWinkAt) {
+        this.winkUntil = now + 380;
+        this.nextWinkAt = now + 4000 + Math.random() * 3500;
+      }
+      if (this.personality.yawn && now >= this.nextYawnAt) {
+        this.yawnUntil = now + 1600;
+        this.nextYawnAt = now + 9000 + Math.random() * 6000;
+      }
+    }
+
     // occasional idle grumble
     if (sc === "idle" && now - this.lastGrumbleAt > 18_000 && Math.random() < 0.2) {
       this.lastGrumbleAt = now;
-      this.emitBubble(pick(GRUMBLE_IDLE));
+      this.emitBubble(pick(this.personality.grumbles.idle));
     }
 
     this.updateFace(now, sc);
@@ -458,9 +584,13 @@ class BreadEngine {
       case "thinking": this.face = "focused"; break;
       case "error": this.face = "smug"; break;
       case "annoyed": this.face = "annoyed"; break;
-      default:
+      default: {
+        const p = this.personality;
         if (blinking) this.face = "blink";
-        else this.face = "grumpy";
+        else if (p.wink && now < this.winkUntil) this.face = "wink";
+        else if (p.yawn && now < this.yawnUntil) this.face = "yawn";
+        else this.face = p.baseFace;
+      }
     }
   }
 
@@ -495,7 +625,10 @@ class BreadEngine {
         });
       }
     }
-    this.react("happy", 2000, Math.random() < 0.5 ? pick(GRUMBLE_HAPPY) : undefined);
+    if (this.personality.settle === "hop" && !mqReduce.matches) {
+      this.hopT0 = Date.now(); this.hopUntil = Date.now() + 420;
+    }
+    this.react("happy", 2000, Math.random() < 0.5 ? pick(this.personality.grumbles.happy) : undefined);
   }
   onMessageUpdate() { this.wake(); this.override = null; this.lastStreamAt = Date.now(); }
   onToolStart(id, name, args, parent) {
@@ -507,17 +640,17 @@ class BreadEngine {
   onToolEnd(id, isError) {
     this.wake(); this.activeTools.delete(id);
     if (this.activeTools.size === 0) this.workStart = null;
-    if (isError) { this.errorUntil = Date.now() + 2200; this.react("error", 2200, pick(GRUMBLE_SMUG)); }
+    if (isError) { this.errorUntil = Date.now() + 2200; this.react("error", 2200, pick(this.personality.grumbles.smug)); }
   }
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
   onCompact() { this.react("tidy", 2500, "sweep sweep"); }
-  onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(GRUMBLE_SMUG)); }
+  onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(this.personality.grumbles.smug)); }
 
   poke() {
     this.wake();
     this.react("annoyed", 900);
-    this.emitBubble(pick(GRUMBLE_POKE));
+    this.emitBubble(pick(this.personality.grumbles.poke));
     // scatter crumbs from the bread's midsection (skipped under reduced motion)
     if (!mqReduce.matches) {
       for (let i = 0; i < 10; i++) {
@@ -546,14 +679,19 @@ function render() {
   const scene = engine.computeScene(now);
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
 
+  // settle hop (cheery): the body pops up ~2px and back; the monitor and the
+  // shadow stay grounded — he hops, the desk doesn't
+  const hopP = now < engine.hopUntil ? (now - engine.hopT0) / 420 : -1;
+  const hopY = hopP >= 0 ? Math.round(Math.sin(hopP * Math.PI) * 2) : 0;
+
   // ground shadow (subtle, grounds the bread)
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(BREAD_X + 2, BREAD_Y + BREAD_H - 1, 14, 1);
   ctx.fillRect(BREAD_X + 4, BREAD_Y + BREAD_H, 10, 1);
 
   // body — a saved custom sprite from the editor wins over the shipped default
-  if (customBread) drawGrid(ctx, customBread.rows, customPal, BREAD_X, BREAD_Y);
-  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, BREAD_X, BREAD_Y);
+  if (customBread) drawGrid(ctx, customBread.rows, customPal, BREAD_X, BREAD_Y - hopY);
+  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, BREAD_X, BREAD_Y - hopY);
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
@@ -576,13 +714,13 @@ function render() {
   } else if (scene === "idle") {
     gazeDx = engine.lookDx;
   }
-  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y, gazeDx);
+  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y - hopY, gazeDx);
 
   // blush when annoyed/poked (tracks the centred face)
-  if (engine.face === "annoyed") {
+  if (engine.face === "annoyed" || engine.personality.blush) {
     ctx.fillStyle = PAL.r;
-    ctx.fillRect(faceDrawX + 1, BREAD_Y + FACE_Y + 3, 1, 1);
-    ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3, 1, 1);
+    ctx.fillRect(faceDrawX + 1, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
+    ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
   }
 
   // the monitor stands BESIDE the bread (never in front of it), sliding in
@@ -602,7 +740,7 @@ function render() {
   // crust glints are aimed at the bread's dome — skipped for custom bodies
   if (engine.glintPos && now < engine.glintUntil && !customBread) {
     ctx.fillStyle = PAL.w;
-    ctx.fillRect(engine.glintPos[0], engine.glintPos[1], 1, 1);
+    ctx.fillRect(engine.glintPos[0], engine.glintPos[1] - hopY, 1, 1);
   }
 
   // crumbs

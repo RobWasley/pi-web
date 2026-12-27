@@ -5,7 +5,7 @@
 import { $, el } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
-import { isBreadEnabled, setBreadEnabled } from "./pet.js";
+import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -48,6 +48,14 @@ async function openSettings() {
     links.appendChild(lw);
     appear.appendChild(links);
     appear.appendChild(el("div", "set-note", "Both open in a new tab on this same address; a saved body syncs back here live."));
+    const pers = el("select"); pers.id = "set-personality";
+    for (const [id, p] of Object.entries(PERSONALITIES)) {
+      const o = el("option", null, p.label); o.value = id; pers.appendChild(o);
+    }
+    pers.value = getPersonality();
+    pers.onchange = () => setPersonality(pers.value);
+    appear.appendChild(settingsRow("Personality", pers));
+    appear.appendChild(el("div", "set-note", "How he carries it — faces, fidgets and grumbles. Saved per browser."));
     body.appendChild(appear);
 
     // --- Telegram ---
