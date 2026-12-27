@@ -192,7 +192,6 @@ const LAPTOP_X = 3, LAPTOP_Y = 11; // centred in front, top edge just below the 
 
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
-const GRUMBLE_WORK = ["typing…", "hold on", "*clack*", "concentrating", "gggrrrh"];
 const GRUMBLE_SMUG = ["told you so.", "hmph. knew it.", "*smug*", "oops?"];
 const GRUMBLE_POKE = ["oi!", "hey!", "don't.", "*grumble*", "personal space."];
 const GRUMBLE_HAPPY = ["…fine.", "not bad.", "hmph, ok.", "whatever."];
@@ -286,7 +285,7 @@ class BreadEngine {
       this.emitBubble(pick(GRUMBLE_IDLE));
     }
 
-    this._updateThought(now, sc);
+    this._updateThought(now);
     this.updateFace(now, sc);
     this.onRender?.();
   }
@@ -300,11 +299,13 @@ class BreadEngine {
     return "idle";
   }
 
-  // thought bubble: while the bread ponders (thinking scene), it muses the
-  // app's whimsical working verbs — the same pool the busy-status line uses —
-  // rotating every couple of seconds, never twice in a row
-  _updateThought(now, sc) {
-    if (sc === "thinking") {
+  // thought bubble: the bread muses the app's whimsical working verbs — the
+  // same pool the busy-status line uses — rotating every couple of seconds,
+  // never twice in a row. It tracks the WHOLE run (agentRunning), not just the
+  // pre-first-token "thinking" scene: otherwise it blinks off the instant
+  // streaming or a tool starts, while the agent is obviously still at work.
+  _updateThought(now) {
+    if (this.agentRunning) {
       if (this.thoughtVerb == null || now - this._lastThoughtAt > 2500) {
         let v;
         do { v = pick(BUSY_VERBS); } while (v === this.thoughtVerb && BUSY_VERBS.length > 1);
@@ -359,7 +360,8 @@ class BreadEngine {
     this.wake(); this.override = null;
     this.activeTools.set(id, { name, args, parent });
     if (this.workStart == null) this.workStart = Date.now();
-    if (Math.random() < 0.3) this.emitBubble(pick(GRUMBLE_WORK));
+    // no work grumble here: the thought bubble is already up for the whole run,
+    // and two speech bubbles at once just reads as clutter
   }
   onToolEnd(id, isError) {
     this.wake(); this.activeTools.delete(id);
