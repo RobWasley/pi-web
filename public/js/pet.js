@@ -29,8 +29,8 @@ import { BUSY_VERBS } from "./busy.js";
 const PAL = {
   ".": null,          // transparent
   o: "#472a12",       // outline / crust edge (near-black brown, like the ref)
-  c: "#8a4d1a",       // crust, outer edge (dark baked brown)
-  C: "#cf9239",       // crust, inner edge (golden — measured off the ref)
+  c: "#a45d25",       // crust band (single mid-brown, measured off the ref —
+                       //  one tone keeps the slice flat and front-facing)
   b: "#f6d8a4",       // crumb (warm golden cream)
   B: "#e0b878",       // crumb shade
   p: "#c99f6a",       // crumb speckle
@@ -53,9 +53,10 @@ const PAL = {
 // half-width profile via a distance-to-background pass. Guaranteed symmetric and
 // it actually reads as a slice (the hand-drawn version came out egg-shaped).
 const BREAD_W = 18, BREAD_H = 16;
-// half-width per row, measured off the reference slice: a short dome, a wide
-// shoulder band, a one-pixel rim step in to a narrower body, tapered foot
-const BREAD_HW = [4, 6, 8, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7];
+// half-width per row, measured off the reference slice: a BROAD domed top
+// (two-thirds of max width at the crown), a short plateau at the shoulders,
+// then a gentle taper to the body and a tucked foot
+const BREAD_HW = [6, 7, 8, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7];
 
 // tiny integer hash (avalanche) so the speckle pattern is identical on every
 // load and free of runs, alternation or lattice
@@ -97,7 +98,7 @@ function makeBread() {
     for (let x = 0; x < BREAD_W; x++) {
       if (!mask[y][x]) { row.push("."); continue; }
       const d = dist[y][x];
-      row.push(d <= 1 ? "o" : d == 2 ? "c" : d == 3 ? "C" : "b"); // outline / dark crust / golden crust / crumb
+      row.push(d <= 1 ? "o" : d <= 3 ? "c" : "b"); // outline / crust band / crumb
     }
     grid.push(row);
   }
