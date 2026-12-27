@@ -33,6 +33,7 @@ const PAL = {
   C: "#e0a866",       // crust highlight
   b: "#f4e3c0",       // crumb (cream)
   B: "#e3c894",       // crumb shade
+  h: "#c9a061",       // crumb hole (shadow in the soft part)
   e: "#3b2a1a",       // face (dark brown)
   w: "#ffffff",       // white (eye shine)
   r: "#e89b7e",       // blush
@@ -54,7 +55,11 @@ const PAL = {
 const BREAD_W = 18, BREAD_H = 16;
 // half-width per row: domed top (rows 0-3 curve out), near-vertical sides,
 // flat bottom with slightly rounded corners — a sandwich-slice silhouette
-const BREAD_HW = [4, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7];
+// half-width per row: domed top, shoulders overhang the tin rim, then a
+// straight body down to a flat base — a proper slice, not a slab
+const BREAD_HW = [3, 5, 7, 8, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8];
+// crumb holes [x, y, width] in bread-local coords — stamped only onto crumb
+const HOLE_SPOTS = [[5, 10, 1], [12, 10, 1], [6, 12, 1], [8, 12, 2]];
 
 function makeBread() {
   // silhouette mask
@@ -88,11 +93,17 @@ function makeBread() {
     for (let x = 0; x < BREAD_W; x++) {
       if (!mask[y][x]) { row.push("."); continue; }
       const d = dist[y][x];
-      row.push(d <= 1 ? "o" : d <= 3 ? "c" : "b"); // outline / crust / crumb
+      // the dome gets a thicker, harder-baked crust than the sides
+      const crustD = y <= 5 ? 4 : 3;
+      row.push(d <= 1 ? "o" : d <= crustD ? "c" : "b"); // outline / crust / crumb
     }
-    grid.push(row.join(""));
+    grid.push(row);
   }
-  return grid;
+  // crumb holes: small shadows in the soft part, never on the crust
+  for (const [hx, hy, w] of HOLE_SPOTS) {
+    for (let i = 0; i < w; i++) if (grid[hy][hx + i] === "b") grid[hy][hx + i] = "h";
+  }
+  return grid.map((r) => r.join(""));
 }
 const BREAD = makeBread();
 
@@ -212,7 +223,7 @@ function toolKind(name) {
 // globe outline for the web mode (a ring of radius ~2 round the centre pixel)
 const GLOBE_RING = [[0,-2],[1,-2],[-1,-2],[2,-1],[-2,-1],[2,0],[-2,0],[2,1],[-2,1],[1,2],[-1,2],[0,2]];
 // where the crust glint can sparkle (absolute canvas coords, up on the dome)
-const GLINT_SPOTS = [[7,2],[10,2],[6,3],[12,3],[8,3]];
+const GLINT_SPOTS = [[10,3],[13,4],[8,4],[11,5],[14,5]];
 
 // ---------- canvas geometry (art pixels; CSS scales up) ----------
 const SCALE = 4;               // css px per art px
