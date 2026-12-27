@@ -91,8 +91,10 @@ function makeBread() {
 }
 const BREAD = makeBread();
 
-// Faces are small grids stamped onto the crumb. 12 wide, 6 tall, centred.
-const FACE_X = 3, FACE_Y = 6;
+// Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
+// horizontal position is computed at draw time (see render) so every face is
+// centred on the bread from its own ink bounds; FACE_Y is the vertical offset.
+const FACE_Y = 6;
 const FACES = {
   // grumpy baseline: brows angled down-inward, half-lidded eyes, firm frown
   grumpy: [
@@ -128,12 +130,12 @@ const FACES = {
     ".........e..",
   ],
   deep: [ // long tool call: very angry, gritted teeth
-    "ee......ee....",
-    ".ee....ee....",
-    ".ee....ee....",
+    ".ee......ee.",
+    "..ee....ee..",
+    "..ee....ee..",
     "............",
-    "..eeeeee....",
-    "..e.e.e.e...",
+    "...eeeeee...",
+    "...e.e.e.e..",
   ],
   sleep: [
     "............",
@@ -409,15 +411,22 @@ function render() {
   // bread body
   drawGrid(ctx, BREAD, PAL, BREAD_X, BREAD_Y);
 
-  // face
+  // face — centred on the bread from the ink's own bounding box, so every
+  // expression (even the deliberately lopsided ones) sits square on the crumb
+  // instead of leaning to one side and reading as "looking away"
   const faceGrid = FACES[engine.face] || FACES.grumpy;
-  drawGrid(ctx, faceGrid, PAL, BREAD_X + FACE_X, BREAD_Y + FACE_Y);
+  let fMin = Infinity, fMax = -Infinity;
+  for (const row of faceGrid)
+    for (let c = 0; c < row.length; c++)
+      if (row[c] !== ".") { if (c < fMin) fMin = c; if (c > fMax) fMax = c; }
+  const faceDrawX = Math.round(BREAD_X + (BREAD_W - 1) / 2 - (fMin + fMax) / 2);
+  drawGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y);
 
-  // blush when annoyed/poked
+  // blush when annoyed/poked (tracks the centred face)
   if (engine.face === "annoyed") {
     ctx.fillStyle = PAL.r;
-    ctx.fillRect(BREAD_X + FACE_X + 1, BREAD_Y + FACE_Y + 3, 1, 1);
-    ctx.fillRect(BREAD_X + FACE_X + 10, BREAD_Y + FACE_Y + 3, 1, 1);
+    ctx.fillRect(faceDrawX + 1, BREAD_Y + FACE_Y + 3, 1, 1);
+    ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3, 1, 1);
   }
 
   // laptop is drawn LAST so it sits in FRONT of the bread's lower body — the
