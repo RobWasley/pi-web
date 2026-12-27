@@ -1,5 +1,5 @@
-// Pi Pet — a grumpy slice of bread that lives above the composer and reacts to
-// what Pi is doing. Pure reactive: no stats, no XP, no menu — it just has a
+// Pi Pet — a grumpy slice of bread that lives beside the composer and reacts
+// to what Pi is doing. Pure reactive: no stats, no XP, no menu — it just has a
 // disposition. Pixel art is defined as string grids (one char per pixel, mapped
 // through a palette) and drawn to a small canvas that CSS scales up with
 // `image-rendering: pixelated`, so it stays crisp and the art stays plain text.
@@ -8,15 +8,19 @@
 //   idle      — grumpy default; blinks now and then, mutters the occasional hmph
 //   thinking  — agent running, no output yet; squints, "…"
 //   talking   — assistant streaming; watches, grudgingly attentive
-//   working   — tools executing; a little laptop slides in and it "works",
-//               screen scrolling; the longer the call runs, the deeper the frown
+//   working   — tools executing; a PC monitor stands beside it and the screen
+//               reflects the tool at hand (terminal, diffs, a scanning cursor…);
+//               the longer the call runs, the deeper the frown
 //   error     — a tool errored; smug "told you so"
 //   happy     — run settled; a reluctant half-smile of approval
 //   sleep     — idle 45s; slumps, zZ
 //   surprised — model / thinking-level switch; eyes pop
 //   tidy      — compaction; sweeps up
 //
-// Garnish: click it and it grumbles + drops crumbs.
+// Garnish: click it and it grumbles + drops crumbs; the crust glints every
+// so often; the eyes dart around when idle, watch the monitor while working,
+// and scan side to side while reading; settling a run pops little sparks; a
+// failed tool scrawls a red X across the monitor.
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
 import { BUSY_VERBS } from "./busy.js";
@@ -32,9 +36,10 @@ const PAL = {
   e: "#3b2a1a",       // face (dark brown)
   w: "#ffffff",       // white (eye shine)
   r: "#e89b7e",       // blush
-  k: "#3a3f47",       // laptop dark
-  K: "#23262c",       // laptop darker
-  g: "#8b929c",       // laptop grey
+  k: "#3a3f47",       // monitor frame
+  K: "#23262c",       // monitor screen (dark)
+  g: "#8b929c",       // monitor stand
+  R: "#e0605a",       // diff deletions / error X
   s: "#10a37f",       // screen accent (pi-web green)
   S: "#0c6b54",       // screen accent dark
   l: "#bff0e0",       // screen light
@@ -171,24 +176,49 @@ const FACES = {
   ],
 };
 
-// Little laptop, shown while tools run. 16 wide.
-const LAPTOP = [
-  ".gggggggggggggg.",
-  ".g............g.",
-  ".g............g.",
-  ".g............g.",
-  ".g............g.",
-  ".g............g.",
-  ".gggggggggggggg.",
+// PC monitor on the desk beside the bread — not a laptop in its face. Shown
+// while a run is in progress: dark frame, 10×7 screen (content drawn live by
+// drawMonitorScreen), grey stand, green power LED on the bottom bezel.
+const MONITOR = [
   "..kkkkkkkkkkkk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kKKKKKKKKKKk..",
+  "..kkkkkkkkkkkk..",
+  ".......gg.......",
+  ".......gg.......",
+  "....gggggggg....",
+  "..gggggggggggg..",
 ];
-const LAPTOP_W = 16, LAPTOP_H = 8;
+const MONITOR_W = 16, MONITOR_H = 13;
+
+// tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
+// grep, ls, read, write, powershell) and buckets MCP/other tools sensibly.
+function toolKind(name) {
+  const n = String(name || "").toLowerCase();
+  if (/bash|shell|powershell|exec|terminal|command/.test(n)) return "bash";
+  if (/edit|patch|diff|mutation/.test(n)) return "edit";
+  if (/write|create|save/.test(n)) return "write";
+  if (/read|open|cat|view/.test(n)) return "read";
+  if (/grep|find|search|(^|__)ls($|__)|glob|list|where/.test(n)) return "search";
+  if (/web|fetch|crawl|scrape|browse|http|url/.test(n)) return "web";
+  return "code";
+}
+
+// globe outline for the web mode (a ring of radius ~2 round the centre pixel)
+const GLOBE_RING = [[0,-2],[1,-2],[-1,-2],[2,-1],[-2,-1],[2,0],[-2,0],[2,1],[-2,1],[1,2],[-1,2],[0,2]];
+// where the crust glint can sparkle (absolute canvas coords, up on the dome)
+const GLINT_SPOTS = [[7,2],[10,2],[6,3],[12,3],[8,3]];
 
 // ---------- canvas geometry (art pixels; CSS scales up) ----------
 const SCALE = 4;               // css px per art px
-const CANVAS_W = 30, CANVAS_H = 18;  // 18 rows: solid bread/laptop ends at row 17 → sits flush on the baseline
+const CANVAS_W = 40, CANVAS_H = 18;  // wide enough for the bread AND its monitor
 const BREAD_X = 2, BREAD_Y = 2;
-const LAPTOP_X = 3, LAPTOP_Y = 11; // centred in front, top edge just below the eyes
+const MONITOR_X = 22, MONITOR_Y = 5; // beside the bread (which ends at x19), feet on the baseline
 
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
@@ -205,6 +235,20 @@ function drawGrid(ctx, grid, pal, ox, oy) {
     for (let x = 0; x < row.length; x++) {
       const col = pal[row[x]];
       if (col) { ctx.fillStyle = col; ctx.fillRect(ox + x, oy + y, 1, 1); }
+    }
+  }
+}
+
+// face stamping with a gaze shift: the top three rows (brows + eyes) move by
+// gx pixels so he can glance at the monitor or scan a document; the mouth
+// (lower rows) stays put
+function drawFaceGrid(ctx, grid, pal, ox, oy, gx) {
+  for (let y = 0; y < grid.length; y++) {
+    const row = grid[y];
+    const shift = y <= 2 ? gx : 0;
+    for (let x = 0; x < row.length; x++) {
+      const col = pal[row[x]];
+      if (col) ctx.fillRect(ox + x + shift, oy + y, 1, 1);
     }
   }
 }
@@ -237,6 +281,16 @@ class BreadEngine {
     this.lastGrumbleAt = 0;
     this.thoughtVerb = null; // thought-bubble verb while thinking
     this._lastThoughtAt = 0;
+    this.monitorPhase = "hidden"; // hidden | in | shown | out — the slide animation
+    this.monitorT0 = 0;
+    this.errorUntil = 0;    // red X on the monitor until this timestamp
+    this.sparkles = [];     // sparks that rise when a run settles
+    this.nextGlintAt = Date.now() + 4000;
+    this.glintUntil = 0;
+    this.glintPos = null;
+    this.nextLookAt = Date.now() + 6000;
+    this.lookUntil = 0;
+    this.lookDx = 0;        // idle eye dart (-1 / 0 / 1)
     this.timer = null;
     this.onRender = null;
     this.onBubble = null;
@@ -262,14 +316,30 @@ class BreadEngine {
       this.nextBlinkAt = now + rand(BLINK_EVERY_MS);
     }
 
-    // screen scroll while working (static under reduced motion)
-    if (!mqReduce.matches && this.computeScene(now) === "working") this.screenScroll = (this.screenScroll + 1) % 6;
+    // monitor presence: slides in when a run starts, away when it settles
+    // (instant under reduced motion). The screen scrolls while it's up.
+    if (mqReduce.matches) {
+      this.monitorPhase = this.agentRunning ? "shown" : "hidden";
+    } else {
+      if (this.agentRunning && (this.monitorPhase === "hidden" || this.monitorPhase === "out")) {
+        this.monitorPhase = "in"; this.monitorT0 = now;
+      } else if (!this.agentRunning && (this.monitorPhase === "shown" || this.monitorPhase === "in")) {
+        this.monitorPhase = "out"; this.monitorT0 = now;
+      }
+      if (this.monitorPhase === "in" && now - this.monitorT0 >= 200) this.monitorPhase = "shown";
+      else if (this.monitorPhase === "out" && now - this.monitorT0 >= 200) this.monitorPhase = "hidden";
+    }
+    if (!mqReduce.matches && this.monitorPhase !== "hidden") this.screenScroll = (this.screenScroll + 1) % 6;
 
     // crumbs physics
     for (const c of this.crumbs) {
       c.x += c.vx; c.y += c.vy; c.vy += 0.35; c.life--;
     }
     this.crumbs = this.crumbs.filter((c) => c.life > 0 && c.y < CANVAS_H + 2);
+
+    // settle sparks drift up and fade
+    for (const s of this.sparkles) { s.x += s.vx; s.y += s.vy; s.life--; }
+    this.sparkles = this.sparkles.filter((s) => s.life > 0);
 
     // zZ while asleep
     const sc = this.computeScene(now);
@@ -278,6 +348,28 @@ class BreadEngine {
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
     this.zZ = this.zZ.filter((z) => z.life > 0);
+
+    // crust glint: now and then a highlight pixel sparkles up on the dome
+    if (!mqReduce.matches) {
+      if (now >= this.nextGlintAt) {
+        this.glintPos = pick(GLINT_SPOTS);
+        this.glintUntil = now + 220;
+        this.nextGlintAt = now + 6000 + Math.random() * 5000;
+      }
+    }
+
+    // idle: the eyes dart off to one side every so often, then come back
+    if (sc === "idle" && !mqReduce.matches) {
+      if (now >= this.nextLookAt) {
+        this.lookDx = Math.random() < 0.5 ? -1 : 1;
+        this.lookUntil = now + 650;
+        this.nextLookAt = now + 8000 + Math.random() * 7000;
+      } else if (this.lookDx && now >= this.lookUntil) {
+        this.lookDx = 0;
+      }
+    } else {
+      this.lookDx = 0;
+    }
 
     // occasional idle grumble
     if (sc === "idle" && now - this.lastGrumbleAt > 18_000 && Math.random() < 0.2) {
@@ -297,6 +389,13 @@ class BreadEngine {
     if (this.agentRunning) return "thinking";
     if (now - this.lastActivityAt > SLEEP_AFTER_MS) return "sleep";
     return "idle";
+  }
+
+  // what the screen should show right now: the most recent tool's kind, or null
+  toolKindNow() {
+    let k = null;
+    for (const t of this.activeTools.values()) k = toolKind(t.name);
+    return k;
   }
 
   // thought bubble: the bread muses the app's whimsical working verbs — the
@@ -358,8 +457,20 @@ class BreadEngine {
     this.wake(); this.agentRunning = false; this.workStart = null;
     // settled means the whole run is over, so no tool can still be in flight —
     // clear any that never got a tool_execution_end (e.g. aborted mid-call),
-    // or the laptop sticks on for the rest of the session
+    // or the monitor sticks on for the rest of the session
     this.activeTools.clear();
+    // a small shower of sparks: the job is (vaguely) done
+    if (!mqReduce.matches) {
+      for (let i = 0; i < 5; i++) {
+        this.sparkles.push({
+          x: BREAD_X + 2 + Math.random() * 14,
+          y: BREAD_Y + 1 + Math.random() * 8,
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: -0.35 - Math.random() * 0.45,
+          life: 26 + Math.floor(Math.random() * 14),
+        });
+      }
+    }
     this.react("happy", 2000, Math.random() < 0.5 ? pick(GRUMBLE_HAPPY) : undefined);
   }
   onMessageUpdate() { this.wake(); this.override = null; this.lastStreamAt = Date.now(); }
@@ -373,12 +484,12 @@ class BreadEngine {
   onToolEnd(id, isError) {
     this.wake(); this.activeTools.delete(id);
     if (this.activeTools.size === 0) this.workStart = null;
-    if (isError) this.react("error", 2200, pick(GRUMBLE_SMUG));
+    if (isError) { this.errorUntil = Date.now() + 2200; this.react("error", 2200, pick(GRUMBLE_SMUG)); }
   }
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
   onCompact() { this.react("tidy", 2500, "sweep sweep"); }
-  onError() { this.react("error", 2000, pick(GRUMBLE_SMUG)); }
+  onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(GRUMBLE_SMUG)); }
 
   poke() {
     this.wake();
@@ -429,7 +540,19 @@ function render() {
     for (let c = 0; c < row.length; c++)
       if (row[c] !== ".") { if (c < fMin) fMin = c; if (c > fMax) fMax = c; }
   const faceDrawX = Math.round(BREAD_X + (BREAD_W - 1) / 2 - (fMin + fMax) / 2);
-  drawGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y);
+  // where is he looking? at the monitor while working (side to side while
+  // reading), off into the distance while thinking or after an error, the
+  // odd idle dart when nothing is going on, straight at you otherwise
+  let gazeDx = 0;
+  if (scene === "working") {
+    gazeDx = engine.toolKindNow() === "read" && !mqReduce.matches
+      ? Math.round(Math.sin(now / 420)) : 1;
+  } else if (scene === "thinking" || scene === "error") {
+    gazeDx = -1;
+  } else if (scene === "idle") {
+    gazeDx = engine.lookDx;
+  }
+  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y, gazeDx);
 
   // blush when annoyed/poked (tracks the centred face)
   if (engine.face === "annoyed") {
@@ -438,11 +561,23 @@ function render() {
     ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3, 1, 1);
   }
 
-  // laptop is drawn LAST so it sits in FRONT of the bread's lower body — the
-  // bread reads as sitting behind it and "working" at it, head above the screen
-  if (scene === "working") {
-    drawGrid(ctx, LAPTOP, PAL, LAPTOP_X, LAPTOP_Y);
-    drawScreen(ctx, engine.screenScroll);
+  // the monitor stands BESIDE the bread (never in front of it), sliding in
+  // when a run starts and away when it settles
+  if (engine.monitorPhase !== "hidden") {
+    let p = 1;
+    if (engine.monitorPhase === "in") p = Math.min(1, (now - engine.monitorT0) / 200);
+    else if (engine.monitorPhase === "out") p = 1 - Math.min(1, (now - engine.monitorT0) / 200);
+    const yOff = Math.round((1 - p) * (MONITOR_H + 1));
+    drawGrid(ctx, MONITOR, PAL, MONITOR_X, MONITOR_Y + yOff);
+    ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
+    ctx.fillRect(MONITOR_X + 13, MONITOR_Y + 8 + yOff, 1, 1);
+    drawMonitorScreen(ctx, engine, now, yOff);
+  }
+
+  // crust glint: a brief white sparkle up on the dome
+  if (engine.glintPos && now < engine.glintUntil) {
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(engine.glintPos[0], engine.glintPos[1], 1, 1);
   }
 
   // crumbs
@@ -450,6 +585,10 @@ function render() {
     ctx.fillStyle = c.col;
     ctx.fillRect(Math.round(c.x), Math.round(c.y), 1, 1);
   }
+
+  // settle sparks
+  ctx.fillStyle = PAL.y;
+  for (const s of engine.sparkles) ctx.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
 
   // zZ
   ctx.fillStyle = PAL.y;
@@ -459,24 +598,101 @@ function render() {
   }
 }
 
-// animated screen: scrolling code-ish lines + a blinking cursor
-function drawScreen(ctx, scroll) {
-  const sx = LAPTOP_X + 2, sy = LAPTOP_Y + 1, sw = LAPTOP_W - 4, sh = LAPTOP_H - 3;
-  // screen background — dark, clearly "powered on"
+// what's on the monitor: the screen reflects whatever the bread is doing —
+// a terminal for bash, red/green diffs for edit, a highlight stepping down
+// while reading, lines appearing as they're written, a sweeping highlight for
+// search, a spinning globe for web fetches, the reply streaming by while
+// talking, plain code between tools, and a red X when something fails
+function drawMonitorScreen(ctx, engine, now, yOff) {
+  const sx = MONITOR_X + 3, sy = MONITOR_Y + 1 + yOff, sw = 10, sh = 7;
   ctx.fillStyle = PAL.K;
   ctx.fillRect(sx, sy, sw, sh);
-  // scrolling syntax-highlighted "code" lines (green + mint, alternating)
-  for (let i = 0; i < 3; i++) {
-    const ly = sy + 1 + ((i + scroll) % (sh - 1));
-    const indent = i % 2 ? 2 : 1;
-    const lw = 2 + ((i * 5 + scroll * 3) % (sw - indent - 2));
-    ctx.fillStyle = i % 2 === 0 ? PAL.s : PAL.l;
-    ctx.fillRect(sx + indent, ly, lw, 1);
+  const reduce = mqReduce.matches;
+  const blinkOn = reduce || Math.floor(now / 400) % 2 === 0;
+
+  if (now < engine.errorUntil) {           // a tool failed: big red X, briefly
+    ctx.fillStyle = PAL.R;
+    for (let i = 0; i < sh - 2; i++) {
+      ctx.fillRect(sx + 1 + i, sy + 1 + i, 1, 1);
+      ctx.fillRect(sx + sw - 2 - i, sy + 1 + i, 1, 1);
+    }
+    return;
   }
-  // cursor (steady under reduced motion, blinking otherwise)
-  if (mqReduce.matches || Math.floor(Date.now() / 400) % 2 === 0) {
-    ctx.fillStyle = PAL.w;
-    ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1);
+
+  const kind = engine.toolKindNow();
+  const scroll = engine.screenScroll;
+  const mode = kind || (engine.computeScene(now) === "talking" ? "text" : "code");
+
+  if (mode === "bash") {                   // terminal: prompt ticks + output
+    for (let i = 0; i < 4; i++) {
+      const ly = sy + 1 + ((i + scroll) % (sh - 1));
+      if (i % 3 === 0) {                   // prompt line: bright tick + command
+        ctx.fillStyle = PAL.l; ctx.fillRect(sx + 1, ly, 1, 1);
+        ctx.fillStyle = PAL.s; ctx.fillRect(sx + 3, ly, 2 + ((i * 7 + scroll * 2) % (sw - 5)), 1);
+      } else {                             // output
+        ctx.fillStyle = PAL.S; ctx.fillRect(sx + 2, ly, 3 + ((i * 3 + scroll) % (sw - 4)), 1);
+      }
+    }
+    if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + 1, sy + sh - 2, 2, 1); }
+  } else if (mode === "edit") {            // diffs: green additions, red deletions
+    for (let i = 0; i < 4; i++) {
+      const ly = sy + 1 + ((i + scroll) % (sh - 1));
+      const plus = i % 2 === 0;
+      const indent = plus ? 1 : 2;
+      ctx.fillStyle = plus ? PAL.s : PAL.R;
+      ctx.fillRect(sx + indent, ly, Math.min((plus ? 5 : 4) + ((i + scroll) % 3), sw - indent - 1), 1);
+    }
+    if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
+  } else if (mode === "read") {            // a document, highlight stepping down
+    const hl = reduce ? 2 : Math.floor(now / 900) % 5;
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i === hl ? PAL.l : PAL.S;
+      ctx.fillRect(sx + 1, sy + 1 + i, 4 + ((i * 7) % 4), 1);
+    }
+  } else if (mode === "write") {           // lines type themselves out
+    const n = reduce ? 5 : 1 + (Math.floor(now / 450) % 5);
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = PAL.s;
+      ctx.fillRect(sx + 1, sy + 1 + i, 3 + ((i * 7 + 2) % 5), 1);
+    }
+    const lw = 3 + (((n - 1) * 7 + 2) % 5);
+    if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + 1 + lw, sy + n, 1, 1); }
+  } else if (mode === "search") {          // highlight sweeps down and back up
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = PAL.S;
+      ctx.fillRect(sx + 1, sy + 1 + i, 4 + ((i * 5) % 4), 1);
+    }
+    const p = reduce ? 2 : Math.floor(now / 420) % 8;
+    const hl = p < 5 ? p : 8 - p;
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(sx + 1, sy + 1 + hl, 5 + ((hl * 5) % 4), 1);
+  } else if (mode === "web") {             // a globe, meridian spinning
+    const cx = sx + 4, cy = sy + 3;
+    ctx.fillStyle = PAL.l;
+    for (const [dx, dy] of GLOBE_RING) ctx.fillRect(cx + dx, cy + dy, 1, 1);
+    ctx.fillRect(cx - 2, cy, 5, 1);                       // equator
+    const mx = reduce ? 0 : Math.round(2 * Math.sin(now / 700));
+    const mh = Math.round(Math.sqrt(Math.max(0, 4 - mx * mx)));
+    ctx.fillStyle = PAL.s;
+    ctx.fillRect(cx + mx, cy - mh, 1, mh * 2 + 1);       // meridian
+    if (blinkOn) { ctx.fillStyle = PAL.y; ctx.fillRect(sx + sw - 2, sy + 1, 1, 1); }  // signal
+  } else if (mode === "text") {            // the reply streaming by
+    const sp = reduce ? 0 : Math.floor(now / 130);
+    for (let i = 0; i < 4; i++) {
+      const ly = sy + 1 + ((i + sp) % (sh - 1));
+      ctx.fillStyle = i % 2 === 0 ? PAL.l : PAL.s;
+      ctx.fillRect(sx + 1, ly, 3 + ((i * 7 + sp * 2) % (sw - 4)), 1);
+    }
+    if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
+  } else {                                 // code: the default at-work screen
+    for (let i = 0; i < 3; i++) {
+      const ly = sy + 1 + ((i + scroll) % (sh - 1));
+      const indent = i % 2 ? 2 : 1;
+      const lw = 2 + ((i * 5 + scroll * 3) % (sw - indent - 2));
+      ctx.fillStyle = i % 2 === 0 ? PAL.s : PAL.l;
+      ctx.fillRect(sx + indent, ly, lw, 1);
+    }
+    if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
   }
 }
 

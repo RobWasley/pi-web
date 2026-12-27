@@ -628,14 +628,14 @@ body.viewer-mode #busy-status { display: none; }
 }
 .pet-stage { position: relative; display: inline-block; line-height: 0; }
 #pet-canvas {
-  width: 120px; height: 72px;            /* CANVAS 30x18 art px @ SCALE 4 */
+  width: 160px; height: 72px;            /* CANVAS 40x18 art px @ SCALE 4 — bread + monitor */
   image-rendering: pixelated; image-rendering: crisp-edges;
   cursor: pointer; display: block;
 }
 /* grumble bubble — small, brief speech bubble. The input box sits to the bread's
    right now, so there's no room beside it: the grumble goes overhead instead. */
 .pet-bubble {
-  position: absolute; left: 34%; bottom: calc(100% + 10px);
+  position: absolute; left: 26%; bottom: calc(100% + 10px);
   background: var(--panel); color: var(--text-dim);
   border: 1px solid var(--border); border-radius: 8px 8px 8px 2px;
   font-size: 11px; padding: 2px 8px; white-space: nowrap; line-height: 1.4;
@@ -647,7 +647,7 @@ body.viewer-mode #busy-status { display: none; }
    (thinking scene). Sits above the bread; the little bubbles lead the eye down
    to its head. Same whimsical verbs as the busy-status line. */
 .pet-thought {
-  position: absolute; left: 58%; bottom: calc(100% + 13px);
+  position: absolute; left: 22%; bottom: calc(100% + 13px);
   background: var(--panel); color: var(--text-dim);
   border: 1px solid var(--border); border-radius: 13px;
   padding: 3px 11px; font-size: 11px; font-style: italic;
@@ -672,5 +672,5 @@ body.bread-on #busy-status { display: none; }
 body:not(.bread-on) #pet-row { display: none; }
 /* small screens: keep the strip but trim side padding */
 @media (max-width: 720px) {
-  #pet-canvas { width: 96px; height: 58px; }
+  #pet-canvas { width: 96px; height: 43px; }
 }
