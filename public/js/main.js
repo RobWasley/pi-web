@@ -20,6 +20,7 @@ import { initExport } from "./export.js";
 import { viewerExit } from "./viewer.js";
 import { initMetrics, closeMetrics } from "./metrics.js";
 import { initSettings, closeSettings } from "./settings.js";
+import { initPet, closePetMenuForEsc } from "./pet.js";
 
 function initGlobalUI() {
   // ---------- image lightbox ----------
@@ -42,6 +43,7 @@ function initGlobalUI() {
       if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
       if (!$("#thinking-menu").classList.contains("hidden")) { $("#thinking-menu").classList.add("hidden"); return; }
       if (!$("#lightbox").classList.contains("hidden")) { $("#lightbox").classList.add("hidden"); return; }
+      if (closePetMenuForEsc()) return;
       if (document.querySelector("textarea.edit-area")) return; // the inline editor's own Esc cancels
       if (app.isBusy) api("/api/stop", { method: "POST" }).catch(() => {});
       return;
@@ -70,6 +72,7 @@ function main() {
   initComposer();
   initMetrics();
   initSettings();
+  initPet();
   initGlobalUI();
 
   connectSSE();

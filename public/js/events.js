@@ -11,6 +11,7 @@ import { renderQueue } from "./composer.js";
 import { runFinishedNotify } from "./notify.js";
 import { scrollDown } from "./scroll.js";
 import { applyState } from "./apply.js";
+import { petEvent } from "./pet.js";
 
 function startLiveAssistant() {
   app.live = {
@@ -42,6 +43,7 @@ function d0Open(body) {
 function handleEvent(ev) {
   if (app.viewerMode) return; // live events belong to the real session, not the viewer
   if (!ev || !ev.type) return;
+  petEvent(ev); // the pet watches every event, whatever this switch does with it
   switch (ev.type) {
     case "agent_start":
       setBusy(true);
