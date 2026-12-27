@@ -353,6 +353,10 @@ class BreadEngine {
   }
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
+    // settled means the whole run is over, so no tool can still be in flight —
+    // clear any that never got a tool_execution_end (e.g. aborted mid-call),
+    // or the laptop sticks on for the rest of the session
+    this.activeTools.clear();
     this.react("happy", 2000, Math.random() < 0.5 ? pick(GRUMBLE_HAPPY) : undefined);
   }
   onMessageUpdate() { this.wake(); this.override = null; this.lastStreamAt = Date.now(); }
