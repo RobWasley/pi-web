@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bread editor — pi-web</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  /* editor-only layout */
+  body {
+    height: auto; min-height: 100vh; overflow: auto;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 14px; padding: 24px 16px 48px;
+  }
+  .ed-title { font-size: 15px; font-weight: 600; }
+  .ed-title a, .ed-links a { color: inherit; opacity: .6; text-decoration: none; }
+  .ed-title a:hover, .ed-links a:hover { opacity: 1; }
+  .ed-links { font-size: 12px; display: flex; gap: 14px; }
+  #wrap { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  #grid-canvas {
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    border: 1px solid rgba(255,255,255,.2); border-radius: 4px;
+    cursor: crosshair; touch-action: none; display: block;
+  }
+  .ed-col { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .ed-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  .ed-btn {
+    font: inherit; font-size: 12px; color: inherit; cursor: pointer;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 6px; padding: 5px 10px;
+  }
+  .ed-btn:hover { background: rgba(255,255,255,.12); }
+  .ed-btn.on { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.5); }
+  .ed-btn.danger:hover { background: rgba(224,96,90,.25); border-color: #e0605a; }
+  .ed-label { font-size: 10px; opacity: .5; text-transform: uppercase; letter-spacing: .12em; width: 100%; text-align: center; }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 5px; cursor: pointer;
+    border: 2px solid rgba(255,255,255,.25); padding: 0;
+  }
+  .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+  .swatch.transparent {
+    background-image: linear-gradient(45deg, #555 25%, transparent 25%, transparent 75%, #555 75%),
+                      linear-gradient(45deg, #555 25%, transparent 25%, transparent 75%, #555 75%);
+    background-size: 8px 8px; background-position: 0 0, 4px 4px; background-color: #222;
+  }
+  #ed-preview { image-rendering: pixelated; border: 1px solid rgba(255,255,255,.15); border-radius: 3px; }
+  .ed-note { font-size: 11px; opacity: .55; max-width: 340px; text-align: center; }
+  .ed-check { font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #ed-toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(8px);
+    background: rgba(20,22,26,.95); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 8px; padding: 8px 14px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  #ed-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #ed-file { display: none; }
+</style>
+</head>
+<body>
+  <div class="ed-title">🍞 bread editor <span style="opacity:.5;font-weight:400">— draw the body, keep the grumpy face</span></div>
+  <div class="ed-links">
+    <a href="/">← pi-web app</a>
+    <a href="bread.html">← bread showcase</a>
+  </div>
+
+  <div id="wrap">
+    <div class="ed-col">
+      <canvas id="grid-canvas"></canvas>
+      <label class="ed-check"><input type="checkbox" id="ed-ghost"> ghost of the default bread behind</label>
+      <div class="ed-row">
+        <canvas id="ed-preview" width="72" height="64"></canvas>
+        <span class="ed-note">actual size, as the app draws it (4×)</span>
+      </div>
+    </div>
+
+    <div class="ed-col" style="max-width: 360px">
+      <div class="ed-row">
+        <div class="ed-label">tools</div>
+        <button class="ed-btn on" id="t-pen" title="paint (P)">✏️ pen</button>
+        <button class="ed-btn" id="t-eraser" title="erase (E)">⌫ eraser</button>
+        <button class="ed-btn" id="t-fill" title="flood fill (F)">🪣 fill</button>
+        <button class="ed-btn" id="t-eyedropper" title="pick colour (I)">💧 pick</button>
+      </div>
+      <div class="ed-row">
+        <button class="ed-btn" id="ed-undo" title="Ctrl+Z">↩ undo</button>
+        <button class="ed-btn danger" id="ed-clear">🗑 clear</button>
+        <button class="ed-btn" id="ed-default">🍞 start from bread</button>
+      </div>
+      <div class="ed-row" id="ed-palette">
+        <div class="ed-label">colours</div>
+      </div>
+      <div class="ed-row">
+        <input type="color" id="ed-color" value="#7fb069" title="custom colour — adds a swatch">
+        <span class="ed-note" style="max-width:220px">pick any colour, it becomes a swatch</span>
+      </div>
+      <div class="ed-row">
+        <div class="ed-label">save</div>
+        <button class="ed-btn" id="ed-save">💾 save as pet</button>
+        <button class="ed-btn danger" id="ed-remove">↺ remove custom</button>
+      </div>
+      <div class="ed-row">
+        <button class="ed-btn" id="ed-export">⬇ export json</button>
+        <button class="ed-btn" id="ed-import">⬆ import json</button>
+        <input type="file" id="ed-file" accept=".json,application/json">
+      </div>
+      <div class="ed-note">
+        Saves in this browser only. The app picks it up on refresh — or live,
+        if it's open in another tab. The reactive face, monitor, crumbs and
+        zZ still work on whatever you draw.
+      </div>
+    </div>
+  </div>
+
+  <div id="ed-toast"></div>
+
+  <script type="module">
+    import {
+      BREAD_W, BREAD_H, getDefaultBread,
+      getCustomBread, setCustomBread, clearCustomBread,
+    } from "./js/pet.js";
+
+    // base palette: the bread's own tones first, then the drawing basics
+    const BASE_COLORS = [
+      "#472a12", "#a45d25", "#f6d8a4", "#c99f6a",   // outline, crust, crumb, speckle
+      "#3b2a1a", "#ffffff", "#e89b7e",              // face ink, white, blush
+      "#e0605a", "#f4a261", "#ffd166", "#5d8a3c",   // red, orange, yellow, green
+      "#10a37f", "#4a90d9", "#8e44ad",              // teal, blue, purple
+      "#23262c", "#8b929c",                         // near-black, grey
+    ];
+    const BREAD_CHAR_COLORS = { o: "#472a12", c: "#a45d25", b: "#f6d8a4", p: "#c99f6a" };
+
+    const Z = 20;
+    const canvas = document.getElementById("grid-canvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = BREAD_W * Z;
+    canvas.height = BREAD_H * Z;
+    const preview = document.getElementById("ed-preview");
+    const pctx = preview.getContext("2d");
+
+    let colors = BASE_COLORS.slice();
+    let grid = emptyGrid();
+    let sel = 3;                       // 1-based colour index (crumb cream)
+    let tool = "pen";
+    let undoStack = [];
+    let painting = false;
+
+    function emptyGrid() {
+      return Array.from({ length: BREAD_H }, () => new Array(BREAD_W).fill(0));
+    }
+    function cloneGrid(g) { return g.map((r) => r.slice()); }
+    function colorIndex(hex) {
+      const i = colors.indexOf(hex);
+      if (i >= 0) return i + 1;
+      colors.push(hex);
+      renderSwatches();
+      return colors.length;
+    }
+
+    // ---- load / save ----
+    function loadFromChars(chars) {
+      const g = emptyGrid();
+      for (let y = 0; y < BREAD_H; y++)
+        for (let x = 0; x < BREAD_W; x++) {
+          const ch = chars[y][x];
+          if (ch !== "." && BREAD_CHAR_COLORS[ch]) g[y][x] = colorIndex(BREAD_CHAR_COLORS[ch]);
+        }
+      grid = g;
+      draw(); drawPreview();
+    }
+    function loadFromSprite(s) {
+      colors = s.colors.slice();
+      grid = cloneGrid(s.rows);
+      renderSwatches();
+      sel = Math.min(sel, colors.length);
+      draw(); drawPreview();
+    }
+    function toSprite() {
+      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid) };
+    }
+    function validateSprite(s) {
+      if (!s || s.w !== BREAD_W || s.h !== BREAD_H) return null;
+      if (!Array.isArray(s.colors) || !s.colors.length) return null;
+      if (!Array.isArray(s.rows) || s.rows.length !== BREAD_H) return null;
+      for (const row of s.rows) {
+        if (!Array.isArray(row) || row.length !== BREAD_W) return null;
+        for (const v of row) if (!Number.isInteger(v) || v < 0 || v > s.colors.length) return null;
+      }
+      return s;
+    }
+
+    // ---- drawing ----
+    function draw() {
+      ctx.fillStyle = "#1a1d23";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // ghost of the generated bread, to draw a slice-shaped thing against
+      if (document.getElementById("ed-ghost").checked) {
+        const chars = getDefaultBread();
+        ctx.globalAlpha = 0.18;
+        for (let y = 0; y < BREAD_H; y++)
+          for (let x = 0; x < BREAD_W; x++) {
+            const ch = chars[y][x];
+            if (ch !== "." && BREAD_CHAR_COLORS[ch]) {
+              ctx.fillStyle = BREAD_CHAR_COLORS[ch];
+              ctx.fillRect(x * Z, y * Z, Z, Z);
+            }
+          }
+        ctx.globalAlpha = 1;
+      }
+      for (let y = 0; y < BREAD_H; y++)
+        for (let x = 0; x < BREAD_W; x++) {
+          const v = grid[y][x];
+          if (v) { ctx.fillStyle = colors[v - 1]; ctx.fillRect(x * Z, y * Z, Z, Z); }
+        }
+      ctx.strokeStyle = "rgba(255,255,255,.07)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 1; x < BREAD_W; x++) { ctx.moveTo(x * Z + .5, 0); ctx.lineTo(x * Z + .5, canvas.height); }
+      for (let y = 1; y < BREAD_H; y++) { ctx.moveTo(0, y * Z + .5); ctx.lineTo(canvas.width, y * Z + .5); }
+      ctx.stroke();
+    }
+    function drawPreview() {
+      pctx.fillStyle = "#1a1d23";
+      pctx.fillRect(0, 0, preview.width, preview.height);
+      for (let y = 0; y < BREAD_H; y++)
+        for (let x = 0; x < BREAD_W; x++) {
+          const v = grid[y][x];
+          if (v) { pctx.fillStyle = colors[v - 1]; pctx.fillRect(x * 4, y * 4, 4, 4); }
+        }
+    }
+
+    // ---- editing ----
+    function pushUndo() {
+      undoStack.push(cloneGrid(grid));
+      if (undoStack.length > 60) undoStack.shift();
+    }
+    function cellAt(e) {
+      const r = canvas.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) / (r.width / BREAD_W));
+      const y = Math.floor((e.clientY - r.top) / (r.height / BREAD_H));
+      if (x < 0 || y < 0 || x >= BREAD_W || y >= BREAD_H) return null;
+      return [x, y];
+    }
+    function floodFill(x, y, v) {
+      const from = grid[y][x];
+      if (from === v) return;
+      const stack = [[x, y]];
+      while (stack.length) {
+        const [cx, cy] = stack.pop();
+        if (cx < 0 || cy < 0 || cx >= BREAD_W || cy >= BREAD_H) continue;
+        if (grid[cy][cx] !== from) continue;
+        grid[cy][cx] = v;
+        stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+      }
+    }
+    function applyTool(x, y) {
+      if (tool === "pen") grid[y][x] = sel;
+      else if (tool === "eraser") grid[y][x] = 0;
+      else if (tool === "fill") { pushUndo(); floodFill(x, y, sel); }
+      else if (tool === "eyedropper") {
+        const v = grid[y][x];
+        if (v) { sel = v; renderSwatches(); }
+        return;
+      }
+      draw(); drawPreview();
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const c = cellAt(e); if (!c) return;
+      canvas.setPointerCapture(e.pointerId);
+      if (tool === "fill" || tool === "eyedropper") { applyTool(c[0], c[1]); return; }
+      painting = true;
+      pushUndo();
+      applyTool(c[0], c[1]);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!painting) return;
+      const c = cellAt(e); if (!c) return;
+      applyTool(c[0], c[1]);
+    });
+    canvas.addEventListener("pointerup", () => { painting = false; });
+    canvas.addEventListener("pointercancel", () => { painting = false; });
+
+    // ---- ui ----
+    const toastEl = document.getElementById("ed-toast");
+    let toastTimer = null;
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2400);
+    }
+
+    function setTool(t) {
+      tool = t;
+      for (const name of ["pen", "eraser", "fill", "eyedropper"])
+        document.getElementById("t-" + name).classList.toggle("on", name === t);
+    }
+    for (const name of ["pen", "eraser", "fill", "eyedropper"])
+      document.getElementById("t-" + name).onclick = () => setTool(name);
+
+    function renderSwatches() {
+      const wrap = document.getElementById("ed-palette");
+      wrap.querySelectorAll(".swatch").forEach((s) => s.remove());
+      // transparent "eraser to nothing" swatch first
+      const none = document.createElement("button");
+      none.className = "swatch transparent" + (tool === "eraser" ? " on" : "");
+      none.title = "transparent";
+      none.onclick = () => setTool("eraser");
+      wrap.appendChild(none);
+      colors.forEach((c, i) => {
+        const b = document.createElement("button");
+        b.className = "swatch" + (sel === i + 1 && tool !== "eraser" ? " on" : "");
+        b.style.background = c;
+        b.title = c;
+        b.onclick = () => { sel = i + 1; setTool("pen"); renderSwatches(); };
+        wrap.appendChild(b);
+      });
+    }
+
+    document.getElementById("ed-undo").onclick = () => {
+      const g = undoStack.pop();
+      if (g) { grid = g; draw(); drawPreview(); }
+    };
+    document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
+    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromChars(getDefaultBread()); toast("loaded the generated bread"); };
+    document.getElementById("ed-ghost").onchange = draw;
+    document.getElementById("ed-color").oninput = (e) => {
+      sel = colorIndex(e.target.value);
+      setTool("pen");
+      renderSwatches();
+    };
+
+    document.getElementById("ed-save").onclick = () => {
+      setCustomBread(toSprite());
+      toast("saved — the app wears your bread now (refresh, or it's live in other tabs)");
+    };
+    document.getElementById("ed-remove").onclick = () => {
+      clearCustomBread();
+      loadFromChars(getDefaultBread());
+      toast("custom body removed — generated bread restored");
+    };
+    document.getElementById("ed-export").onclick = () => {
+      const blob = new Blob([JSON.stringify(toSprite(), null, 1)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "pi-web-bread.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast("exported pi-web-bread.json");
+    };
+    document.getElementById("ed-import").onclick = () => document.getElementById("ed-file").click();
+    document.getElementById("ed-file").onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const s = validateSprite(JSON.parse(reader.result));
+          if (!s) { toast("that file isn't a bread sprite"); return; }
+          loadFromSprite(s);
+          toast("imported — save to wear it");
+        } catch { toast("couldn't read that file"); }
+      };
+      reader.readAsText(f);
+      e.target.value = "";
+    };
+
+    window.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); document.getElementById("ed-undo").click(); return; }
+      const k = e.key.toLowerCase();
+      if (k === "p") setTool("pen");
+      else if (k === "e") setTool("eraser");
+      else if (k === "f") setTool("fill");
+      else if (k === "i") setTool("eyedropper");
+    });
+
+    // ---- boot ----
+    const saved = getCustomBread();
+    if (saved) loadFromSprite(saved);
+    else loadFromChars(getDefaultBread());
+    renderSwatches();
+
+    // console/testing hook
+    window.__editor = {
+      get grid() { return grid; },
+      get colors() { return colors; },
+      setTool, colorIndex, toSprite, validateSprite,
+      save: () => document.getElementById("ed-save").click(),
+      remove: () => document.getElementById("ed-remove").click(),
+      paint: (x, y, v) => { grid[y][x] = v; draw(); drawPreview(); },
+    };
+  </script>
+</body>
+</html>

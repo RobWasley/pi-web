@@ -52,7 +52,7 @@ const PAL = {
 // 1px outline, a 2px crust ring and a crumb interior, computed from a per-row
 // half-width profile via a distance-to-background pass. Guaranteed symmetric and
 // it actually reads as a slice (the hand-drawn version came out egg-shaped).
-const BREAD_W = 18, BREAD_H = 16;
+export const BREAD_W = 18, BREAD_H = 16;
 // half-width per row, measured off the reference slice: a BROAD domed top
 // (two-thirds of max width at the crown), a short plateau at the shoulders,
 // then a gentle taper to the body and a tucked foot
@@ -112,6 +112,54 @@ function makeBread() {
   return grid.map((r) => r.join(""));
 }
 const BREAD = makeBread();
+
+// ---------- custom bodies (the bread editor) ----------
+// bread-editor.html draws a body on an 18x16 grid and saves it here; the pet
+// then draws that instead of the generated bread, so the companion can be
+// anything at all. Grid values: 0 = transparent, 1..N index into colors.
+// Validated hard on load — corrupt or stale storage falls back to the bread.
+export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
+
+export function getCustomBread() {
+  try {
+    const s = JSON.parse(localStorage.getItem(BREAD_SPRITE_KEY));
+    if (!s || s.w !== BREAD_W || s.h !== BREAD_H) return null;
+    if (!Array.isArray(s.colors) || !s.colors.length) return null;
+    if (!Array.isArray(s.rows) || s.rows.length !== BREAD_H) return null;
+    for (const row of s.rows) {
+      if (!Array.isArray(row) || row.length !== BREAD_W) return null;
+      for (const v of row) if (!Number.isInteger(v) || v < 0 || v > s.colors.length) return null;
+    }
+    return s;
+  } catch { return null; }
+}
+
+export function setCustomBread(sprite) {
+  try { localStorage.setItem(BREAD_SPRITE_KEY, JSON.stringify(sprite)); } catch { /* full/blocked */ }
+}
+
+export function clearCustomBread() {
+  try { localStorage.removeItem(BREAD_SPRITE_KEY); } catch { /* ignore */ }
+}
+
+function buildSpritePal(sprite) {
+  const pal = { 0: null };
+  sprite.colors.forEach((c, i) => { pal[i + 1] = c; });
+  return pal;
+}
+
+let customBread = getCustomBread();
+let customPal = customBread ? buildSpritePal(customBread) : null;
+
+// saving in the editor tab updates any open app tab live
+window.addEventListener("storage", (e) => {
+  if (e.key !== BREAD_SPRITE_KEY) return;
+  customBread = getCustomBread();
+  customPal = customBread ? buildSpritePal(customBread) : null;
+});
+
+// the generated bread, for the editor's "start from the bread" button
+export function getDefaultBread() { return BREAD; }
 
 // Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
 // horizontal position is computed at draw time (see render) so every face is
@@ -542,11 +590,12 @@ function render() {
 
   // ground shadow (subtle, grounds the bread)
   ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.fillRect(BREAD_X + 2, BREAD_Y + BREAD.length - 1, 14, 1);
-  ctx.fillRect(BREAD_X + 4, BREAD_Y + BREAD.length, 10, 1);
+  ctx.fillRect(BREAD_X + 2, BREAD_Y + BREAD_H - 1, 14, 1);
+  ctx.fillRect(BREAD_X + 4, BREAD_Y + BREAD_H, 10, 1);
 
-  // bread body
-  drawGrid(ctx, BREAD, PAL, BREAD_X, BREAD_Y);
+  // body — a saved custom sprite from the editor wins over the generated bread
+  if (customBread) drawGrid(ctx, customBread.rows, customPal, BREAD_X, BREAD_Y);
+  else drawGrid(ctx, BREAD, PAL, BREAD_X, BREAD_Y);
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
@@ -592,7 +641,8 @@ function render() {
   }
 
   // crust glint: a brief white sparkle up on the dome
-  if (engine.glintPos && now < engine.glintUntil) {
+  // crust glints are aimed at the bread's dome — skipped for custom bodies
+  if (engine.glintPos && now < engine.glintUntil && !customBread) {
     ctx.fillStyle = PAL.w;
     ctx.fillRect(engine.glintPos[0], engine.glintPos[1], 1, 1);
   }
