@@ -47,70 +47,54 @@ const PAL = {
 };
 
 // ---------- sprites ----------
-// The bread slice is generated, not hand-drawn: a domed-top silhouette with a
-// 1px outline, a 2px crust ring and a crumb interior, computed from a per-row
-// half-width profile via a distance-to-background pass. Guaranteed symmetric and
-// it actually reads as a slice (the hand-drawn version came out egg-shaped).
 export const BREAD_W = 18, BREAD_H = 16;
-// half-width per row, measured off the reference slice: a BROAD domed top
-// (two-thirds of max width at the crown), a short plateau at the shoulders,
-// then a gentle taper to the body and a tucked foot
-const BREAD_HW = [6, 7, 8, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7];
 
-// tiny integer hash (avalanche) so the speckle pattern is identical on every
-// load and free of runs, alternation or lattice
-function hash2(x, y) {
-  let h = (x * 374761393 + y * 668265263) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-function makeBread() {
-  // silhouette mask
-  const mask = [];
-  for (let y = 0; y < BREAD_H; y++) {
-    const row = new Array(BREAD_W).fill(false);
-    const hw = BREAD_HW[y];
-    for (let x = 9 - hw; x <= 8 + hw; x++) row[x] = true;
-    mask.push(row);
-  }
-  const inMask = (x, y) => x >= 0 && x < BREAD_W && y >= 0 && y < BREAD_H && mask[y][x];
-  // distance-to-background (BFS from all non-mask cells)
-  const dist = mask.map((r) => r.map(() => Infinity));
-  const queue = [];
-  for (let y = 0; y < BREAD_H; y++)
-    for (let x = 0; x < BREAD_W; x++)
-      if (!mask[y][x]) { dist[y][x] = 0; queue.push([x, y]); }
-  for (let i = 0; i < queue.length; i++) {
-    const [x, y] = queue[i];
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nx = x + dx, ny = y + dy;
-      if (inMask(nx, ny) && dist[ny][nx] === Infinity) {
-        dist[ny][nx] = dist[y][x] + 1;
-        queue.push([nx, ny]);
-      }
-    }
-  }
-  const grid = [];
-  for (let y = 0; y < BREAD_H; y++) {
-    const row = [];
-    for (let x = 0; x < BREAD_W; x++) {
-      if (!mask[y][x]) { row.push("."); continue; }
-      const d = dist[y][x];
-      row.push(d <= 1 ? "o" : d <= 3 ? "c" : "b"); // outline / crust band / crumb
-    }
-    grid.push(row);
-  }
-  // crumb speckles: a dense, deterministic hash scatter of tiny darker dots
-  // across the soft part — the fine texture that makes a slice read as bread.
-  // Hashed (not random, not strided) so dots stay dense without clumping into
-  // blotches or falling into a visible lattice.
-  for (let y = 0; y < BREAD_H; y++)
-    for (let x = 0; x < BREAD_W; x++)
-      if (grid[y][x] === "b" && hash2(x, y) % 3 === 0) grid[y][x] = "p";
-  return grid.map((r) => r.join(""));
-}
-const BREAD = makeBread();
+// The shipped default body: Rob's own bread, drawn in the editor and exported
+// 2026-12-27, baked in so every browser wears it out of the box. Sprite format
+// (same as the editor's): 0 = transparent, 1..N index into colors. A saved
+// custom body still overrides this per browser. (Until this commit the default
+// was a procedurally generated slice — distance-to-background crust ring plus
+// hash-scattered speckle; that machinery is gone.)
+const DEFAULT_SPRITE = {
+  v: 1, w: BREAD_W, h: BREAD_H,
+  colors: [
+    "#472a12",
+    "#a45d25",
+    "#f6d8a4",
+    "#c99f6a",
+    "#3b2a1a",
+    "#ffffff",
+    "#e89b7e",
+    "#e0605a",
+    "#f4a261",
+    "#ffd166",
+    "#5d8a3c",
+    "#10a37f",
+    "#4a90d9",
+    "#8e44ad",
+    "#23262c",
+    "#8b929c"
+  ],
+  rows: [
+    [0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0],
+    [0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,1,0,0],
+    [0,1,2,2,3,3,3,3,3,3,3,3,3,4,2,2,1,0],
+    [1,2,2,3,3,3,3,3,3,3,3,3,3,3,4,2,2,1],
+    [2,2,3,3,3,3,3,3,3,3,3,3,3,3,3,4,2,2],
+    [1,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,2,1],
+    [0,2,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,3,2,1,0],
+    [0,1,2,3,3,3,3,3,3,3,3,3,3,3,2,2,1,0],
+    [0,1,2,2,3,3,3,3,3,3,3,3,3,4,2,2,1,0],
+    [0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,1,0,0]
+  ],
+};
+const DEFAULT_PAL = buildSpritePal(DEFAULT_SPRITE);
 
 // ---------- custom bodies (the bread editor) ----------
 // bread-editor.html draws a body on an 18x16 grid and saves it here; the pet
@@ -157,8 +141,9 @@ window.addEventListener("storage", (e) => {
   customPal = customBread ? buildSpritePal(customBread) : null;
 });
 
-// the generated bread, for the editor's "start from the bread" button
-export function getDefaultBread() { return BREAD; }
+// the shipped default body, for the editor's ghost overlay and
+// "start from bread" button
+export function getDefaultBread() { return DEFAULT_SPRITE; }
 
 // Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
 // horizontal position is computed at draw time (see render) so every face is
@@ -566,9 +551,9 @@ function render() {
   ctx.fillRect(BREAD_X + 2, BREAD_Y + BREAD_H - 1, 14, 1);
   ctx.fillRect(BREAD_X + 4, BREAD_Y + BREAD_H, 10, 1);
 
-  // body — a saved custom sprite from the editor wins over the generated bread
+  // body — a saved custom sprite from the editor wins over the shipped default
   if (customBread) drawGrid(ctx, customBread.rows, customPal, BREAD_X, BREAD_Y);
-  else drawGrid(ctx, BREAD, PAL, BREAD_X, BREAD_Y);
+  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, BREAD_X, BREAD_Y);
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb

@@ -127,7 +127,6 @@
       "#10a37f", "#4a90d9", "#8e44ad",              // teal, blue, purple
       "#23262c", "#8b929c",                         // near-black, grey
     ];
-    const BREAD_CHAR_COLORS = { o: "#472a12", c: "#a45d25", b: "#f6d8a4", p: "#c99f6a" };
 
     const Z = 20;
     const canvas = document.getElementById("grid-canvas");
@@ -157,16 +156,6 @@
     }
 
     // ---- load / save ----
-    function loadFromChars(chars) {
-      const g = emptyGrid();
-      for (let y = 0; y < BREAD_H; y++)
-        for (let x = 0; x < BREAD_W; x++) {
-          const ch = chars[y][x];
-          if (ch !== "." && BREAD_CHAR_COLORS[ch]) g[y][x] = colorIndex(BREAD_CHAR_COLORS[ch]);
-        }
-      grid = g;
-      draw(); drawPreview();
-    }
     function loadFromSprite(s) {
       colors = s.colors.slice();
       grid = cloneGrid(s.rows);
@@ -192,15 +181,15 @@
     function draw() {
       ctx.fillStyle = "#1a1d23";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      // ghost of the generated bread, to draw a slice-shaped thing against
+      // ghost of the default body, to draw a shape against
       if (document.getElementById("ed-ghost").checked) {
-        const chars = getDefaultBread();
+        const def = getDefaultBread();
         ctx.globalAlpha = 0.18;
         for (let y = 0; y < BREAD_H; y++)
           for (let x = 0; x < BREAD_W; x++) {
-            const ch = chars[y][x];
-            if (ch !== "." && BREAD_CHAR_COLORS[ch]) {
-              ctx.fillStyle = BREAD_CHAR_COLORS[ch];
+            const v = def.rows[y][x];
+            if (v) {
+              ctx.fillStyle = def.colors[v - 1];
               ctx.fillRect(x * Z, y * Z, Z, Z);
             }
           }
@@ -322,7 +311,7 @@
       if (g) { grid = g; draw(); drawPreview(); }
     };
     document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
-    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromChars(getDefaultBread()); toast("loaded the generated bread"); };
+    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); toast("loaded the default bread"); };
     document.getElementById("ed-ghost").onchange = draw;
     document.getElementById("ed-color").oninput = (e) => {
       sel = colorIndex(e.target.value);
@@ -336,8 +325,8 @@
     };
     document.getElementById("ed-remove").onclick = () => {
       clearCustomBread();
-      loadFromChars(getDefaultBread());
-      toast("custom body removed — generated bread restored");
+      loadFromSprite(getDefaultBread());
+      toast("custom body removed — default bread restored");
     };
     document.getElementById("ed-export").onclick = () => {
       const blob = new Blob([JSON.stringify(toSprite(), null, 1)], { type: "application/json" });
@@ -377,7 +366,7 @@
     // ---- boot ----
     const saved = getCustomBread();
     if (saved) loadFromSprite(saved);
-    else loadFromChars(getDefaultBread());
+    else loadFromSprite(getDefaultBread());
     renderSwatches();
 
     // console/testing hook
