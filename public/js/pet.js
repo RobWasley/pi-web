@@ -775,7 +775,7 @@ export function initPet() {
   canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
   ctx = canvas.getContext("2d");
-  canvas.title = "the bread. unimpressed.";
+  canvas.title = "unimpressed."; // body-agnostic: the editor may give him a non-bread body
   canvas.addEventListener("click", () => engine.poke());
   bubbleEl = el("div", "pet-bubble");
   stageEl.appendChild(canvas);
