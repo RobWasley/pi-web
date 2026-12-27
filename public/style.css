@@ -613,93 +613,34 @@ body.viewer-mode #busy-status { display: none; }
 }
 #viewer-banner button:hover { color: var(--text); border-color: var(--accent); }
 
-/* ---------- Pi Pet (companion above the composer) ---------- */
-/* The pet floats above the composer block, aligned to the transcript column's
-   right edge. #messages gets extra bottom padding while the pet is visible
-   (body.pet-on) so the card never sits on top of transcript content — and
-   never on top of the composer's own send/stop buttons, which a fixed
-   bottom-right corner would. */
-#composer-wrap { position: relative; }
-body.pet-on #messages { padding-bottom: 140px; }
-.pet-widget {
-  position: absolute; z-index: 6;
-  right: max(20px, calc((100% - var(--col-w)) / 2 + 20px));
-  bottom: calc(100% + 6px);
-  font-family: ui-monospace, monospace; user-select: none;
+/* ---------- Pi Pet — the grumpy bread (baked in above the composer) ---------- */
+/* Not a floating card: a slim strip in normal flow at the top of the composer
+   column. The bread sits openly on it (no box/border), grounded by a canvas
+   shadow. #messages needs no reserved padding because the strip is in flow. */
+#pet-row {
+  max-width: var(--col-w); margin: 0 auto; padding: 2px 20px 0;
+  display: flex; align-items: flex-end;
 }
-.pet-card {
-  background: rgba(23, 23, 23, .92); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 8px 12px 9px; cursor: pointer;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, .45); opacity: .88;
-  transition: opacity .15s;
+.pet-stage { position: relative; display: inline-block; line-height: 0; }
+#pet-canvas {
+  width: 120px; height: 88px;            /* CANVAS 30x22 art px @ SCALE 4 */
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  cursor: pointer; display: block;
 }
-.pet-card:hover { opacity: 1; }
-.pet-card.hidden { display: none; }
-.pet-head { font-size: 11.5px; margin-bottom: 4px; white-space: nowrap; }
-.pet-name { color: var(--accent); font-weight: 600; }
-.pet-meta { color: var(--text-dim); }
-.pet-art-row { display: flex; align-items: flex-start; gap: 8px; }
-.pet-art {
-  margin: 0; font-family: inherit; font-size: 12px; line-height: 1.25;
-  color: var(--text-dim); white-space: pre;
-}
-.pet-art.sick { color: var(--error); }
-.pet-art.sparkle { color: var(--accent); }
+/* grumble bubble — small, brief, clearly a speech bubble not a container */
 .pet-bubble {
-  font-size: 11.5px; color: var(--text); background: var(--panel);
-  border-radius: 8px; padding: 2px 8px; margin-top: 2px; white-space: nowrap;
+  position: absolute; left: 100%; bottom: 46px; margin-left: 2px;
+  background: var(--panel); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 8px 8px 8px 2px;
+  font-size: 11px; padding: 2px 8px; white-space: nowrap; line-height: 1.4;
+  opacity: 0; transform: translateY(3px); transition: opacity .18s, transform .18s;
+  pointer-events: none;
 }
-.pet-bubble.hidden { display: none; }
-.pet-helpers { font-size: 11px; color: var(--accent); margin-top: 3px; }
-.pet-helpers.hidden { display: none; }
-.pet-bars { font-size: 11px; color: var(--text-dim); margin-top: 5px; white-space: pre; }
-/* Starving: gentle attention pulse (killed by the global reduced-motion rule) */
-.pet-card.pet-alert { border-color: var(--error); animation: pet-alert 2s infinite; }
-@keyframes pet-alert {
-  0%, 100% { box-shadow: 0 4px 18px rgba(0, 0, 0, .45); }
-  50% { box-shadow: 0 4px 18px rgba(0, 0, 0, .45), 0 0 12px rgba(239, 83, 80, .5); }
-}
-.pet-pill {
-  background: rgba(23, 23, 23, .8); border: 1px solid var(--border);
-  border-radius: 999px; color: var(--text-dim); font-size: 11px;
-  font-family: ui-monospace, monospace; padding: 3px 10px; cursor: pointer;
-}
-.pet-pill:hover { color: var(--text); }
-.pet-pill.hidden { display: none; }
-/* Options popover, anchored above the card */
-.pet-menu {
-  position: absolute; right: 0; bottom: calc(100% + 8px); width: 232px;
-  background: var(--sidebar-bg); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, .55);
-  cursor: default;
-}
-.pet-menu.hidden { display: none; }
-.pet-menu-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
-.pet-menu-btn {
-  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
-  color: var(--text-dim); font-size: 11.5px; font-family: inherit;
-  padding: 3px 9px; cursor: pointer;
-}
-.pet-menu-btn:hover { color: var(--text); background: var(--panel-hover); }
-.pet-menu-btn.current { color: var(--accent); border-color: var(--accent); }
-.pet-menu-species { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
-.pet-menu-rename { display: flex; gap: 5px; margin-bottom: 8px; }
-.pet-rename-input {
-  flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--border);
-  border-radius: 6px; color: var(--text); font-size: 11.5px; padding: 3px 8px;
-}
-.pet-rename-input:focus { outline: 1px solid var(--accent); }
-.pet-menu-stats {
-  font-size: 11px; color: var(--text-dim); white-space: pre-line;
-  border-top: 1px solid var(--border); padding-top: 7px; margin-bottom: 8px;
-}
-.pet-menu-hide { width: 100%; }
-/* The pet hides with the rest of the composer chrome in viewer mode */
-body.viewer-mode .pet-widget { display: none; }
-/* Small screens: shrink out of the transcript's way */
+.pet-bubble.show { opacity: 1; transform: translateY(0); }
+/* hide with the rest of the composer chrome in viewer mode */
+body.viewer-mode #pet-row { display: none; }
+/* small screens: keep the strip but trim side padding */
 @media (max-width: 720px) {
-  .pet-widget { right: 12px; }
-  .pet-card { padding: 6px 9px 7px; }
-  .pet-art { font-size: 10.5px; }
-  .pet-bars { display: none; }
+  #pet-row { padding: 2px 12px 0; }
+  #pet-canvas { width: 96px; height: 70px; }
 }
