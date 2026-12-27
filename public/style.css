@@ -395,7 +395,7 @@ details.block.tool.is-error summary { color: var(--error); }
 }
 .chip button { background: none; border: none; color: var(--text-dim); cursor: pointer; }
 #composer {
-  max-width: var(--col-w); margin: 0 auto;
+  flex: 1; min-width: 0;
   display: flex; align-items: flex-end; gap: 6px;
   background: var(--panel); border-radius: 24px; padding: 8px 10px;
   position: relative;
@@ -614,22 +614,28 @@ body.viewer-mode #busy-status { display: none; }
 #viewer-banner button:hover { color: var(--text); border-color: var(--accent); }
 
 /* ---------- Pi Pet — the grumpy bread (baked in above the composer) ---------- */
-/* Not a floating card: a slim strip in normal flow at the top of the composer
-   column. The bread sits openly on it (no box/border), grounded by a canvas
-   shadow. #messages needs no reserved padding because the strip is in flow. */
+/* Not a floating card: the bread sits openly in normal flow (no box/border),
+   sharing the composer's row so it costs no extra vertical space. #composer-row
+   centres the bread + input pair in the column; the bread is bottom-aligned so
+   it sits flush on the input's baseline. */
+#composer-row {
+  display: flex; align-items: flex-end; gap: 6px;
+  max-width: var(--col-w); margin: 0 auto;
+}
 #pet-row {
-  max-width: var(--col-w); margin: 0 auto; padding: 2px 20px 0;
+  flex-shrink: 0; padding: 2px 0 0;
   display: flex; align-items: flex-end;
 }
 .pet-stage { position: relative; display: inline-block; line-height: 0; }
 #pet-canvas {
-  width: 120px; height: 88px;            /* CANVAS 30x22 art px @ SCALE 4 */
+  width: 120px; height: 72px;            /* CANVAS 30x18 art px @ SCALE 4 */
   image-rendering: pixelated; image-rendering: crisp-edges;
   cursor: pointer; display: block;
 }
-/* grumble bubble — small, brief, clearly a speech bubble not a container */
+/* grumble bubble — small, brief speech bubble. The input box sits to the bread's
+   right now, so there's no room beside it: the grumble goes overhead instead. */
 .pet-bubble {
-  position: absolute; left: 100%; bottom: 46px; margin-left: 2px;
+  position: absolute; left: 34%; bottom: calc(100% + 10px);
   background: var(--panel); color: var(--text-dim);
   border: 1px solid var(--border); border-radius: 8px 8px 8px 2px;
   font-size: 11px; padding: 2px 8px; white-space: nowrap; line-height: 1.4;
@@ -666,6 +672,5 @@ body.bread-on #busy-status { display: none; }
 body:not(.bread-on) #pet-row { display: none; }
 /* small screens: keep the strip but trim side padding */
 @media (max-width: 720px) {
-  #pet-row { padding: 2px 12px 0; }
-  #pet-canvas { width: 96px; height: 70px; }
+  #pet-canvas { width: 96px; height: 58px; }
 }

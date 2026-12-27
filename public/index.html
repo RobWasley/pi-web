@@ -90,6 +90,7 @@
       <div id="busy-status" class="hidden"><span id="busy-verb"></span><span class="busy-dots"><span>.</span><span>.</span><span>.</span></span><span id="busy-elapsed"></span></div>
       <div id="queue-wrap" class="hidden" title="Sent while Pi is working — queued and delivered in order"></div>
       <div id="attachments" class="hidden"></div>
+      <div id="composer-row">
       <div id="composer" title="Enter to send · Shift+Enter for newline · files land in ~/.uploads">
         <button id="attach-btn" title="Attach files" aria-label="Attach files"><svg class="ic" aria-hidden="true"><use href="#i-attach"/></svg></button>
         <textarea id="input" rows="1" placeholder="Message Pi…" aria-label="Message"></textarea>
@@ -98,6 +99,7 @@
         <button id="queue-btn" class="hidden" title="Queue — deliver when the run finishes" aria-label="Queue"><svg class="ic" aria-hidden="true"><use href="#i-queue"/></svg></button>
         <button id="send-btn" title="Send" aria-label="Send"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></button>
         <div id="hint-menu" class="hidden" title="@docs = manuals/docsearch · @web = live web · any mcp.json server name works raw (e.g. @ha-mcp)"></div>
+      </div>
       </div>
       <div id="stats-row">
         <span id="ctx-wrap" title="Context window usage">

@@ -186,7 +186,7 @@ const LAPTOP_W = 16, LAPTOP_H = 8;
 
 // ---------- canvas geometry (art pixels; CSS scales up) ----------
 const SCALE = 4;               // css px per art px
-const CANVAS_W = 30, CANVAS_H = 22;
+const CANVAS_W = 30, CANVAS_H = 18;  // 18 rows: solid bread/laptop ends at row 17 → sits flush on the baseline
 const BREAD_X = 2, BREAD_Y = 2;
 const LAPTOP_X = 3, LAPTOP_Y = 11; // centred in front, top edge just below the eyes
 
@@ -346,7 +346,10 @@ class BreadEngine {
     if (bubble) this.emitBubble(bubble);
   }
 
-  emitBubble(text) { this.onBubble?.(text); }
+  // one voice at a time: while the thought bubble is up for the run, grumbles
+  // hold off — the input box now sits beside the bread, so two bubbles would
+  // overlap. Idle grumbles and the settle "happy" line still show (not running).
+  emitBubble(text) { if (this.agentRunning) return; this.onBubble?.(text); }
 
   onAgentStart() {
     this.wake(); this.override = null; this.agentRunning = true;
@@ -530,9 +533,9 @@ export function initPet() {
   stageEl.appendChild(thoughtEl);
   row.appendChild(stageEl);
 
-  // baked in: first child of the composer column, in normal flow (no floating
-  // card). #pet-row carries the same column centring as the other composer rows.
-  $("#composer-wrap").insertBefore(row, $("#composer-wrap").firstChild);
+  // baked in beside the composer: #pet-row is the first child of #composer-row,
+  // so the bread shares the input's row and costs no extra vertical space.
+  $("#composer-row").insertBefore(row, $("#composer"));
 
   engine.start();
   render();
