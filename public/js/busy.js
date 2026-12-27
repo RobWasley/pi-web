@@ -4,7 +4,7 @@ import { $, input, sendBtn, stopBtn, steerBtn, queueBtn } from "./dom.js";
 import { app } from "./store.js";
 
 // Working status verb: a bread-and-toast pun gerund — the pet is a loaf, so the
-// app muses in bakery terms (same pool feeds the bread's thought bubble). Most
+// app muses in bakery terms. Most
 // double as working metaphors: kneading ≈ "needin'", proofing ≈ proving, rising
 // ≈ rising to the occasion, loafing ≈ loafing around. Rotates every few seconds,
 // never twice in a row.

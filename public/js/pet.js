@@ -23,7 +23,6 @@
 // failed tool scrawls a red X across the monitor.
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
-import { BUSY_VERBS } from "./busy.js";
 
 // ---------- palette ----------
 const PAL = {
@@ -344,8 +343,6 @@ class BreadEngine {
     this.blinkUntil = 0;
     this.nextBlinkAt = Date.now() + rand(BLINK_EVERY_MS);
     this.lastGrumbleAt = 0;
-    this.thoughtVerb = null; // thought-bubble verb while thinking
-    this._lastThoughtAt = 0;
     this.monitorPhase = "hidden"; // hidden | in | shown | out — the slide animation
     this.monitorT0 = 0;
     this.errorUntil = 0;    // red X on the monitor until this timestamp
@@ -359,7 +356,6 @@ class BreadEngine {
     this.timer = null;
     this.onRender = null;
     this.onBubble = null;
-    this.onThought = null;
   }
 
   start() { this.stop(); this.timer = setInterval(() => this.tick(), 90); }
@@ -442,7 +438,6 @@ class BreadEngine {
       this.emitBubble(pick(GRUMBLE_IDLE));
     }
 
-    this._updateThought(now);
     this.updateFace(now, sc);
     this.onRender?.();
   }
@@ -461,26 +456,6 @@ class BreadEngine {
     let k = null;
     for (const t of this.activeTools.values()) k = toolKind(t.name);
     return k;
-  }
-
-  // thought bubble: the bread muses the app's whimsical working verbs — the
-  // same pool the busy-status line uses — rotating every couple of seconds,
-  // never twice in a row. It tracks the WHOLE run (agentRunning), not just the
-  // pre-first-token "thinking" scene: otherwise it blinks off the instant
-  // streaming or a tool starts, while the agent is obviously still at work.
-  _updateThought(now) {
-    if (this.agentRunning) {
-      if (this.thoughtVerb == null || now - this._lastThoughtAt > 2500) {
-        let v;
-        do { v = pick(BUSY_VERBS); } while (v === this.thoughtVerb && BUSY_VERBS.length > 1);
-        this.thoughtVerb = v;
-        this._lastThoughtAt = now;
-        this.onThought?.(v + "\u2026");
-      }
-    } else if (this.thoughtVerb != null) {
-      this.thoughtVerb = null;
-      this.onThought?.(null);
-    }
   }
 
   updateFace(now, scene) {
@@ -510,9 +485,8 @@ class BreadEngine {
     if (bubble) this.emitBubble(bubble);
   }
 
-  // one voice at a time: while the thought bubble is up for the run, grumbles
-  // hold off — the input box now sits beside the bread, so two bubbles would
-  // overlap. Idle grumbles and the settle "happy" line still show (not running).
+  // the bread stays silent mid-run — the monitor is its voice there. Idle
+  // grumbles and the settle "happy" line still show (not running).
   emitBubble(text) { if (this.agentRunning) return; this.onBubble?.(text); }
 
   onAgentStart() {
@@ -543,8 +517,7 @@ class BreadEngine {
     this.wake(); this.override = null;
     this.activeTools.set(id, { name, args, parent });
     if (this.workStart == null) this.workStart = Date.now();
-    // no work grumble here: the thought bubble is already up for the whole run,
-    // and two speech bubbles at once just reads as clutter
+    // no work grumble here: emitBubble is suppressed mid-run anyway (see above)
   }
   onToolEnd(id, isError) {
     this.wake(); this.activeTools.delete(id);
@@ -580,7 +553,7 @@ function rand([lo, hi]) { return lo + Math.random() * (hi - lo); }
 
 // ---------- rendering ----------
 let engine = null;
-let canvas, ctx, bubbleEl, stageEl, thoughtEl;
+let canvas, ctx, bubbleEl, stageEl;
 
 function render() {
   if (!ctx || !engine) return;
@@ -792,11 +765,6 @@ export function initPet() {
   engine = new BreadEngine();
   engine.onRender = render;
   engine.onBubble = showBubble;
-  engine.onThought = (text) => {
-    if (!thoughtEl) return;
-    if (text == null) thoughtEl.classList.remove("show");
-    else { thoughtEl.textContent = text; thoughtEl.classList.add("show"); }
-  };
 
   const row = el("div", "pet-row");
   row.id = "pet-row";
@@ -810,10 +778,8 @@ export function initPet() {
   canvas.title = "the bread. unimpressed.";
   canvas.addEventListener("click", () => engine.poke());
   bubbleEl = el("div", "pet-bubble");
-  thoughtEl = el("div", "pet-thought");
   stageEl.appendChild(canvas);
   stageEl.appendChild(bubbleEl);
-  stageEl.appendChild(thoughtEl);
   row.appendChild(stageEl);
 
   // baked in beside the composer: #pet-row is the first child of #composer-row,
