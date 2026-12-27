@@ -44,6 +44,8 @@ const PAL = {
   S: "#0c6b54",       // screen accent dark
   l: "#bff0e0",       // screen light
   y: "#ffd166",       // zZ / spark
+  f: "#f4a261",       // fish and candle flame, orange
+  u: "#4a90d9",       // sky and water, blue
 };
 
 // ---------- sprites ----------
@@ -289,6 +291,130 @@ const MONITOR = [
 ];
 const MONITOR_W = 16, MONITOR_H = 13;
 
+// ---------- idle desk garnish ----------
+// While the bread idles (and nothing is running), the desk space beside him
+// hosts a slowly rotating ambient object; when he snoozes, the machine snoozes
+// with him (standby monitor, amber LED, zZ rising from it). Everything slides
+// in/out on the monitor's 200 ms move and draws after the bread, never in front.
+const DESK_SWAP_MS = 18_000;
+const DESK_ITEMS = ["fish", "window", "candle", "saver"];
+
+const DESK_FISH = [
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "..gggggggggggg..",
+  "..g..........g..",
+  ".g............g.",
+  ".g............g.",
+  ".g............g.",
+  ".g............g.",
+  ".g............g.",
+  "..gggggggggggg..",
+];
+
+const DESK_WINDOW = [
+  ".kkkkkkkkkkkkkk.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".kkkkkkkkkkkkkk.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".k............k.",
+  ".kkkkkkkkkkkkkk.",
+];
+
+const DESK_CANDLE = [
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  "................",
+  ".......e........",
+  "......bbbB......",
+  "......bbbB......",
+  "......bbbB......",
+  "......bbbB......",
+  "....kkkkkkkk....",
+  "....kkkkkkkk....",
+];
+
+function drawDesk(ctx, engine, now, yOff) {
+  const X = MONITOR_X, Y = MONITOR_Y + yOff;
+  const frame = engine.frame || 0;
+  const cur = engine.deskCur;
+  if (cur === "snooze") {        // machine asleep with him: dark screen, amber LED
+    drawGrid(ctx, MONITOR, PAL, X, Y);
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(X + 13, Y + 8, 1, 1);
+    return;
+  }
+  if (cur === 0) {               // fishbowl: fish patrols, bubbles rise
+    drawGrid(ctx, DESK_FISH, PAL, X, Y);
+    for (let y = 6; y <= 10; y++) {
+      const l = y === 6 ? 3 : 2, r = y === 6 ? 12 : 13;
+      ctx.fillStyle = PAL.u;
+      ctx.fillRect(X + l, Y + y, r - l + 1, 1);
+    }
+    ctx.fillStyle = PAL.B;       // sand
+    ctx.fillRect(X + 2, Y + 11, 12, 1);
+    const dir = Math.cos(now / 900) >= 0 ? 1 : -1;
+    const fx = X + 7 + Math.round(4 * Math.sin(now / 900));
+    const fy = Y + 8 + Math.round(Math.sin(now / 600));
+    ctx.fillStyle = PAL.f;       // body, tail opposite the direction of travel
+    ctx.fillRect(fx, fy, 2, 1);
+    ctx.fillRect(fx - dir, fy, 1, 1);
+    ctx.fillStyle = PAL.w;       // bubbles
+    ctx.fillRect(X + 4, Y + 10 - (Math.floor(now / 260) % 5), 1, 1);
+    ctx.fillRect(X + 11, Y + 10 - ((Math.floor(now / 260) + 3) % 5), 1, 1);
+  } else if (cur === 1) {        // window: the sky follows the box's clock
+    const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
+    for (let y = 1; y <= 11; y++) {
+      if (y === 6) continue;     // mullion
+      ctx.fillStyle = night ? PAL.K : PAL.u;
+      ctx.fillRect(X + 2, Y + y, 12, 1);
+    }
+    if (night) {
+      ctx.fillStyle = PAL.w;
+      for (const [sx, sy] of [[3, 2], [9, 1], [12, 3], [5, 8], [10, 9], [4, 10]])
+        if ((frame + sx) % 18 < 14) ctx.fillRect(X + sx, Y + sy, 1, 1);
+      ctx.fillRect(X + 11, Y + 1, 2, 2);            // moon
+    } else {
+      ctx.fillStyle = PAL.w;                        // clouds drift
+      const c1 = 2 + (Math.floor(now / 500) % 9);
+      ctx.fillRect(X + c1, Y + 2, 3, 1);
+      ctx.fillRect(X + c1 + 1, Y + 1, 1, 1);
+      const c2 = 13 - (Math.floor(now / 700) % 9);
+      ctx.fillRect(X + c2 - 2, Y + 8, 3, 1);
+      ctx.fillRect(X + c2 - 1, Y + 9, 1, 1);
+    }
+    drawGrid(ctx, DESK_WINDOW, PAL, X, Y);          // frame over the sky
+  } else if (cur === 2) {        // candle: two-pixel flame, leaning now and then
+    drawGrid(ctx, DESK_CANDLE, PAL, X, Y);
+    ctx.fillStyle = PAL.f;
+    ctx.fillRect(X + 7, Y + 5, 1, 1);
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(X + 7 + [0, -1, 1][frame % 3], Y + 4, 1, 1);
+  } else {                       // screensaver: a bouncing logo on a dark screen
+    drawGrid(ctx, MONITOR, PAL, X, Y);
+    const sx = X + 3, sy = Y + 1, sw = 10, sh = 7;
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(sx, sy, sw, sh);
+    const lx = sx + 1 + (Math.floor(now / 240) % (sw - 4));
+    const ly = sy + 1 + (Math.floor(now / 320) % (sh - 3));
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(lx, ly, 3, 2);
+  }
+}
+
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
 // grep, ls, read, write, powershell) and buckets MCP/other tools sensibly.
 function toolKind(name) {
@@ -429,6 +555,12 @@ class BreadEngine {
     this.lastGrumbleAt = 0;
     this.monitorPhase = "hidden"; // hidden | in | shown | out — the slide animation
     this.monitorT0 = 0;
+    this.deskItem = 0;            // rotator index into DESK_ITEMS
+    this.deskCur = 0;             // what's on the desk: "snooze" or a DESK_ITEMS index
+    this.deskPend = null;
+    this.deskPhase = "hidden";    // hidden | in | shown | out
+    this.deskT0 = 0;
+    this.nextDeskSwapAt = 0;
     this.errorUntil = 0;    // red X on the monitor until this timestamp
     this.sparkles = [];     // sparks that rise when a run settles
     this.nextGlintAt = Date.now() + 4000;
@@ -502,9 +634,58 @@ class BreadEngine {
 
     // zZ while asleep
     const sc = this.computeScene(now);
+
+    // idle desk garnish: rotator while he idles, snooze when he snoozes,
+    // hidden while anything runs or the monitor is still out — one object
+    // in that space at a time
+    const deskWant = sc === "sleep" ? (this.monitorPhase === "hidden" ? "snooze" : "hide")
+      : sc === "idle" && this.monitorPhase === "hidden" ? "item" : "hide";
+    if (mqReduce.matches) {
+      this.deskPhase = deskWant === "hide" ? "hidden" : "shown";
+      if (deskWant !== "hide") this.deskCur = deskWant === "snooze" ? "snooze" : this.deskItem;
+    } else if (this.deskPhase === "hidden") {
+      if (deskWant !== "hide") {
+        this.deskCur = deskWant === "snooze" ? "snooze" : this.deskItem;
+        this.deskPend = null;
+        this.deskPhase = "in"; this.deskT0 = now;
+        this.nextDeskSwapAt = now + DESK_SWAP_MS;
+      }
+    } else if (this.deskPhase === "shown") {
+      if (deskWant === "hide" || (deskWant === "snooze" && this.deskCur !== "snooze")
+          || (deskWant === "item" && this.deskCur === "snooze")) {
+        this.deskPend = deskWant === "hide" ? null : deskWant === "snooze" ? "snooze" : "item";
+        this.deskPhase = "out"; this.deskT0 = now;
+      } else if (deskWant === "item" && now >= this.nextDeskSwapAt) {
+        this.deskPend = "swap"; this.deskPhase = "out"; this.deskT0 = now;
+      }
+    } else if (this.deskPhase === "out") {
+      if (deskWant === "hide") this.deskPend = null;
+      else if (this.deskPend === null) this.deskPend = deskWant === "snooze" ? "snooze" : "item";
+      else if (deskWant === "snooze" && this.deskPend !== "snooze") this.deskPend = "snooze";
+      if (now - this.deskT0 >= 200) {
+        if (this.deskPend === "swap") {
+          this.deskItem = (this.deskItem + 1) % DESK_ITEMS.length;
+          this.deskCur = this.deskItem;
+          this.deskPend = null;
+          this.deskPhase = "in"; this.deskT0 = now;
+          this.nextDeskSwapAt = now + DESK_SWAP_MS;
+        } else if (this.deskPend) {
+          this.deskCur = this.deskPend === "item" ? this.deskItem : this.deskPend;
+          this.deskPend = null;
+          this.deskPhase = "in"; this.deskT0 = now;
+        } else {
+          this.deskPhase = "hidden";
+        }
+      }
+    } else if (now - this.deskT0 >= 200) {
+      this.deskPhase = "shown";
+    }
+
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
       this.zZ.push({ x: BREAD_X + 14, y: BREAD_Y + 2, life: 40 });
+      if (this.deskPhase === "shown" && this.deskCur === "snooze")
+        this.zZ.push({ x: MONITOR_X + 13, y: MONITOR_Y + 1, life: 40 });
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
     this.zZ = this.zZ.filter((z) => z.life > 0);
@@ -734,6 +915,14 @@ function render() {
     ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
     ctx.fillRect(MONITOR_X + 13, MONITOR_Y + 8 + yOff, 1, 1);
     drawMonitorScreen(ctx, engine, now, yOff);
+  }
+
+  // idle desk garnish in the monitor's spot (the two never share it)
+  if (engine.deskPhase !== "hidden") {
+    let dp = 1;
+    if (engine.deskPhase === "in") dp = Math.min(1, (now - engine.deskT0) / 200);
+    else if (engine.deskPhase === "out") dp = 1 - Math.min(1, (now - engine.deskT0) / 200);
+    drawDesk(ctx, engine, now, Math.round((1 - dp) * 14));
   }
 
   // crust glint: a brief white sparkle up on the dome
