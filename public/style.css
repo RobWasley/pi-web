@@ -659,6 +659,11 @@ body.viewer-mode #busy-status { display: none; }
 .pet-thought::after  { width: 4px; height: 4px; left: 0; bottom: -11px; }
 /* hide with the rest of the composer chrome in viewer mode */
 body.viewer-mode #pet-row { display: none; }
+/* Bread toggle: the bread companion and the busy-status line are mutually
+   exclusive — only one shows at a time. body.bread-on is set by pet.js from
+   the per-browser preference; settings.js renders the tickbox. */
+body.bread-on #busy-status { display: none; }
+body:not(.bread-on) #pet-row { display: none; }
 /* small screens: keep the strip but trim side padding */
 @media (max-width: 720px) {
   #pet-row { padding: 2px 12px 0; }

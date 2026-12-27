@@ -5,6 +5,7 @@
 import { $, el } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
+import { isBreadEnabled, setBreadEnabled } from "./pet.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -27,6 +28,16 @@ async function openSettings() {
   try {
     const [s, modelsResp] = await Promise.all([api("/api/settings"), api("/api/models").catch(() => ({ models: [] }))]);
     settingsPayload = s;
+
+    // --- appearance (per-browser preference, not part of piweb.yaml) ---
+    const appear = settingsSection("Appearance (this browser)");
+    const breadCb = el("input");
+    breadCb.type = "checkbox";
+    breadCb.checked = isBreadEnabled();
+    breadCb.onchange = () => setBreadEnabled(breadCb.checked);
+    appear.appendChild(settingsRow("Bread companion", breadCb));
+    appear.appendChild(el("div", "set-note", "The bread and the busy-status line are alternatives — only one shows at a time. Bread on hides the status line; bread off brings it back. Saved per browser, applies immediately."));
+    body.appendChild(appear);
 
     // --- Telegram ---
     const tg = settingsSection("Telegram bridge");

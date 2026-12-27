@@ -473,7 +473,21 @@ function showBubble(text) {
 }
 
 // ---------- init ----------
+// The bread companion and the busy-status line are mutually exclusive — only
+// one is visible at a time. This is the per-browser preference for which one;
+// pet.js owns it (the bread lives here) and settings.js renders the tickbox.
+// Default on. "0" = off; anything else (including unset) = on.
+const BREAD_KEY = "piweb-bread";
+export function isBreadEnabled() {
+  try { return localStorage.getItem(BREAD_KEY) !== "0"; } catch { return true; }
+}
+export function setBreadEnabled(on) {
+  try { localStorage.setItem(BREAD_KEY, on ? "1" : "0"); } catch {}
+  document.body.classList.toggle("bread-on", on);
+}
+
 export function initPet() {
+  document.body.classList.toggle("bread-on", isBreadEnabled());
   engine = new BreadEngine();
   engine.onRender = render;
   engine.onBubble = showBubble;
