@@ -61,8 +61,6 @@ const PAL = {
   M: "#7e3a34",       // rug shade / armchair legs
   G: "#5d8a3c",       // plant leaves, green
   D: "#3f6027",       // plant leaf shade
-  HW: "#322a22",      // home wall, warm dark
-  OW: "#242a35",      // office wall, cool dark
 };
 
 // ---------- sprites ----------
@@ -528,20 +526,8 @@ function drawFloor(ctx) {
   ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1);          // threshold
 }
 
-// the walls behind it all (T19): warm on the home side, cool on the office
-// side, each with a baseboard along the floor line
-function drawWalls(ctx) {
-  if (!zonesOn()) {
-    ctx.fillStyle = PAL.OW; ctx.fillRect(0, 0, ART_W, 21);
-    ctx.fillStyle = "#333b49"; ctx.fillRect(0, 20, ART_W, 1);
-    return;
-  }
-  const s = zoneSplit();
-  ctx.fillStyle = PAL.HW; ctx.fillRect(0, 0, s, 21);
-  ctx.fillStyle = PAL.OW; ctx.fillRect(s, 0, ART_W - s, 21);
-  ctx.fillStyle = "#4a3b2c"; ctx.fillRect(0, 20, s, 1);
-  ctx.fillStyle = "#333b49"; ctx.fillRect(s, 20, ART_W - s, 1);
-}
+// the walls are gone (T20, Rob: no wallpaper) — the band is transparent
+// again; the doorway stands on its own
 
 // the doorway between the two rooms, at the zone split: an open door with
 // the leaf swung against the office side. The pet walks in front of it.
@@ -557,35 +543,37 @@ function drawDoor(ctx, s) {
   ctx.fillRect(x + 7, 14, 1, 1);       // knob
 }
 
-// a small wall window, 10×7: the sky follows the box's clock — clouds drift
+// a wall window, 14x10: the sky follows the box's clock — clouds drift
 // by day, stars twinkle and the moon shows at night. Background, so the pet
 // walks in front of it.
 function drawWallWindow(ctx, x, y, now) {
   const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
   ctx.fillStyle = night ? PAL.K : PAL.u;
-  ctx.fillRect(x + 1, y + 1, 8, 5);
+  ctx.fillRect(x + 1, y + 1, 12, 8);
   if (night) {
     ctx.fillStyle = PAL.w;
-    for (const [sx, sy] of [[2, 1], [5, 3], [7, 2], [3, 4]])
+    for (const [sx, sy] of [[2, 1], [4, 2], [9, 1], [11, 3], [3, 6], [8, 7], [10, 6], [5, 4]])
       if (((engine?.frame || 0) + sx) % 16 < 12) ctx.fillRect(x + sx, y + sy, 1, 1);
-    ctx.fillRect(x + 6, y + 1, 2, 2);                        // moon
+    ctx.fillRect(x + 10, y + 1, 2, 2);                       // moon
   } else {
     ctx.fillStyle = PAL.w;
-    const c1 = 1 + (Math.floor(now / 600) % 6);
+    const c1 = 1 + (Math.floor(now / 600) % 9);
     ctx.fillRect(x + c1, y + 2, 3, 1);
     ctx.fillRect(x + c1 + 1, y + 1, 1, 1);
+    const c2 = 12 - (Math.floor(now / 700) % 9);
+    ctx.fillRect(x + c2 - 2, y + 6, 3, 1);
+    ctx.fillRect(x + c2 - 1, y + 5, 1, 1);
   }
   drawWindowFrame(ctx, x, y);
 }
 
-// the frame + mullions every window shares. Stand grey, not the darker
-// monitor k: at night the sky is near-black and the frame has to carry the
-// window against the dark page background.
+// the frame + mullions every window shares. Stand grey so the frame carries
+// the window against whatever is behind it.
 function drawWindowFrame(ctx, x, y) {
   ctx.fillStyle = PAL.g;
-  ctx.fillRect(x, y, 10, 1); ctx.fillRect(x, y + 6, 10, 1);
-  ctx.fillRect(x, y, 1, 7); ctx.fillRect(x + 9, y, 1, 7);
-  ctx.fillRect(x + 4, y + 1, 1, 5); ctx.fillRect(x + 1, y + 3, 8, 1);
+  ctx.fillRect(x, y, 14, 1); ctx.fillRect(x, y + 9, 14, 1);
+  ctx.fillRect(x, y, 1, 10); ctx.fillRect(x + 13, y, 1, 10);
+  ctx.fillRect(x + 6, y + 1, 1, 8); ctx.fillRect(x + 1, y + 4, 12, 1);
 }
 
 // Lv8 office window: the view upgrades to a city skyline — silhouetted
@@ -593,12 +581,12 @@ function drawWindowFrame(ctx, x, y) {
 function drawCityWindow(ctx, x, y, now) {
   const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
   ctx.fillStyle = night ? PAL.K : PAL.u;
-  ctx.fillRect(x + 1, y + 1, 8, 5);
+  ctx.fillRect(x + 1, y + 1, 12, 8);
   ctx.fillStyle = PAL.o;                                     // towers from the sill
-  const heights = [3, 4, 2, 3];
-  for (let b = 0; b < 4; b++) ctx.fillRect(x + 1 + b * 2, y + 6 - heights[b], 2, heights[b]);
+  const heights = [4, 6, 3, 5];
+  for (let b = 0; b < 4; b++) ctx.fillRect(x + 1 + b * 3, y + 9 - heights[b], 2, heights[b]);
   ctx.fillStyle = PAL.y;                                     // lit windows, twinkling
-  for (const [sx, sy] of [[1, 4], [2, 3], [3, 3], [4, 4], [5, 4], [6, 5], [7, 4]])
+  for (const [sx, sy] of [[1, 6], [2, 5], [4, 4], [5, 6], [7, 7], [8, 6], [10, 5], [11, 6]])
     if (mqReduce.matches || ((engine?.frame || 0) + sx * 5 + sy * 3) % 7 !== 0)
       ctx.fillRect(x + sx, y + sy, 1, 1);
   drawWindowFrame(ctx, x, y);
@@ -825,31 +813,31 @@ function drawFurniture(ctx, now) {
   const lvl = levelForXp(getGameState().xp);
   const streak = getGameState().streak?.count || 0;
   const s = zoneSplit();
-  drawWalls(ctx);
   drawFloor(ctx);
-  if (!zonesOn()) {  // phones: one cool office room
+  if (!zonesOn()) {  // phones: office only
     drawChairBack(ctx);
     if (lvl >= 2) drawLamp(ctx, lvl);
     if (lvl >= 3) drawSecondMonitor(ctx);
     return;
   }
   drawDoor(ctx, s);
-  const officeWinX = Math.floor(s + (stationX() - s - 10) / 2);
+  const officeWinX = Math.floor(s + (stationX() - s - 14) / 2);
   if (lvl >= 10 && s >= 60) drawStringLights(ctx, s);
-  drawWallWindow(ctx, Math.max(1, Math.floor((s - 10) / 2)), 1, now);
+  drawWallWindow(ctx, Math.max(1, Math.floor((s - 14) / 2)), 1, now);
   if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
   else drawWallWindow(ctx, officeWinX, 1, now);
   if (lvl >= 4) drawPoster(ctx, s + 4, 2);
-  // floor pieces, back to front
-  const plantX = Math.floor(s * 0.30);
-  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor((plantX + bedX() - 1) / 2));
-  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.min(Math.floor(s * 0.66), bedX() - 11), now);
+  // floor pieces, back to front: bed far left, fishbowl beside it, then the
+  // unlockables working towards the door
+  const plantX = Math.max(Math.floor(s * 0.30), 37);
+  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor(s * 0.80));
+  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.floor(s * 0.66), now);
   if (lvl >= 2 && s >= 40) drawRug(ctx, s);
   drawChairBack(ctx);
   if (bedVisible()) drawBed(ctx, bedX());
   if (lvl >= 3 && s >= 50) drawPlant(ctx, plantX);
-  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) - 8); }
-  drawFishbowl(ctx, 3, now);
+  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) + 11); }
+  drawFishbowl(ctx, 22, now);
   if (lvl >= 6) drawTrophyShelf(ctx, s + 6, streak, now);
   if (lvl >= 2) drawLamp(ctx, lvl);
   if (lvl >= 3) drawSecondMonitor(ctx);
@@ -899,10 +887,11 @@ const officeRange = () => {
 };
 const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
 
-// default furniture anchors (T19): the bed lives on the home side near the
-// door, the office chair parks in front of the monitor
-const bedX = () => zoneSplit() - 26;
-const bedVisible = () => zonesOn() && zoneSplit() >= 48;
+// default furniture anchors (T19): the bed sits at the far left of the home
+// zone with the fishbowl beside it; the office chair parks in front of the
+// monitor
+const bedX = () => 2;
+const bedVisible = () => zonesOn();
 const chairX = () => stationX() - 13;
 const sitX = () => chairX() + 3;
 
@@ -1153,7 +1142,7 @@ class BreadEngine {
 
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
-      this.zZ.push({ x: this.inBed ? bedX() + 3 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
+      this.zZ.push({ x: this.inBed ? bedX() + 5 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
       this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 }); // the monitor snoozes with him
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
