@@ -57,8 +57,10 @@ const PAL = {
   v: "#8e44ad",       // write accent, purple
   W: "#7a5230",       // home floorboards, wood
   V: "#4a515b",       // office floor, slate
-  N: "#a8524a",       // rug, warm red (Lv2)
-  M: "#7e3a34",       // rug shade (Lv2)
+  N: "#a8524a",       // rug / armchair, warm red
+  M: "#7e3a34",       // rug shade / armchair legs
+  G: "#5d8a3c",       // plant leaves, green
+  D: "#3f6027",       // plant leaf shade
 };
 
 // ---------- sprites ----------
@@ -587,12 +589,33 @@ function drawWallWindow(ctx, x, y, now) {
     ctx.fillRect(x + c1, y + 2, 3, 1);
     ctx.fillRect(x + c1 + 1, y + 1, 1, 1);
   }
-  ctx.fillStyle = PAL.g;                                     // frame + mullions
-  // (stand grey, not the darker monitor k: at night the sky is near-black and
-  // the frame has to carry the window against the dark page background)
+  drawWindowFrame(ctx, x, y);
+}
+
+// the frame + mullions every window shares. Stand grey, not the darker
+// monitor k: at night the sky is near-black and the frame has to carry the
+// window against the dark page background.
+function drawWindowFrame(ctx, x, y) {
+  ctx.fillStyle = PAL.g;
   ctx.fillRect(x, y, 10, 1); ctx.fillRect(x, y + 6, 10, 1);
   ctx.fillRect(x, y, 1, 7); ctx.fillRect(x + 9, y, 1, 7);
   ctx.fillRect(x + 4, y + 1, 1, 5); ctx.fillRect(x + 1, y + 3, 8, 1);
+}
+
+// Lv8 office window: the view upgrades to a city skyline — silhouetted
+// towers with lit windows blinking on and off
+function drawCityWindow(ctx, x, y, now) {
+  const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
+  ctx.fillStyle = night ? PAL.K : PAL.u;
+  ctx.fillRect(x + 1, y + 1, 8, 5);
+  ctx.fillStyle = PAL.o;                                     // towers from the sill
+  const heights = [3, 4, 2, 3];
+  for (let b = 0; b < 4; b++) ctx.fillRect(x + 1 + b * 2, y + 6 - heights[b], 2, heights[b]);
+  ctx.fillStyle = PAL.y;                                     // lit windows, twinkling
+  for (const [sx, sy] of [[1, 4], [2, 3], [3, 3], [4, 4], [5, 4], [6, 5], [7, 4]])
+    if (mqReduce.matches || ((engine?.frame || 0) + sx * 5 + sy * 3) % 7 !== 0)
+      ctx.fillRect(x + sx, y + sy, 1, 1);
+  drawWindowFrame(ctx, x, y);
 }
 
 // the fishbowl — home dressing: fish patrols, bubbles rise
@@ -618,28 +641,193 @@ function drawFishbowl(ctx, x, now) {
 }
 
 // Lv2 dressing: a rug on the home floor, a floor lamp beside the monitor.
-function drawRug(ctx) {
-  const x = Math.max(2, Math.floor(zoneSplit() * 0.55) - 7);
+function drawRug(ctx, split) {
+  const x = Math.max(2, Math.floor(split * 0.55) - 7);
   ctx.fillStyle = PAL.N; ctx.fillRect(x, 20, 14, 1);
   ctx.fillStyle = PAL.M; ctx.fillRect(x, 21, 14, 1);
 }
-function drawLamp(ctx) {
+function drawLamp(ctx, lvl) {
   const x = stationX() - 5;
-  ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade
+  ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade (gold when ascended)
   ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
   ctx.fillRect(x, 20, 3, 1);                              // base
 }
 
-// level-gated dressing — the unlock tree beyond Lv2 lands with the rest of
-// the furniture pass (spec: vault projects/pi-web.md, 2026-12-28)
+// ---- the unlock tree (T18b) ----
+// Each piece gates on level (and, for the home floor pieces, on the zone
+// being wide enough not to pile up). Positions anchor to the zone split so
+// the room composes itself at any band width; the pet walks in front of all
+// of it (furniture draws first).
+
+// Lv3: potted plant (home)
+const PLANT = [
+  "..GGG..",
+  ".GGDGG.",
+  "GG.G.GG",
+  ".GDGGG.",
+  "..GGG..",
+  "...c...",
+  "..ccc..",
+  ".ccccc.",
+  "..ccc..",
+];
+
+// Lv4: bookshelf (home) — two shelves of coloured spines
+const BOOKSHELF = [
+  "kkkkkkkkk",
+  "kvvsqqvvk",
+  "kvvsqqvvk",
+  "kvvsqqvvk",
+  "kkkkkkkkk",
+  "kqssrvsqk",
+  "kqssrvsqk",
+  "kqssrvsqk",
+  "kkkkkkkkk",
+];
+
+// Lv6: armchair (home) + its cat bed
+const ARMCHAIR = [
+  ".NNNNNNNN.",
+  ".N.NNNN.N.",
+  ".N.NNNN.N.",
+  ".NNNNNNNN.",
+  ".M......M.",
+];
+const CATBED = [
+  ".vvvvv.",
+  "vvvvvvv",
+];
+
+// Lv8: fireplace (home) — brick surround, dark opening, a flame that leans
+// and flickers on the candle's old cadence
+const FIREPLACE = [
+  "oooooooooo",
+  "cccccccccc",
+  "cccccccccc",
+  "cc.KKKK.cc",
+  "cc.KKKK.cc",
+  "cc.KKKK.cc",
+  "cccccccccc",
+  "oooooooooo",
+];
+
+// Lv6: trophy shelf (office) — plank, two gold cups, and the streak burning
+// on it while the daily streak is alive
+const TROPHY_SHELF = [
+  ".y....y.",
+  ".y....y.",
+  "..y..y..",
+  "kkkkkkkk",
+  "k......k",
+];
+
+// Lv4: whiteboard (office wall) — marker lines on a white board
+const POSTER = [
+  "kkkkkkk",
+  "kwwwwwk",
+  "k.sss.k",
+  "kwwwwwk",
+  "k.qq..k",
+  "kwwwwwk",
+  "kkkkkkk",
+];
+
+// Lv3: a second monitor stacked over the first (office)
+const MONITOR2 = [
+  ".kkkkkkkkkk.",
+  ".kKKKKKKKKk.",
+  ".kKKKKKKKKk.",
+  ".kKKKKKKKKk.",
+  ".kkkkkkkkkk.",
+];
+
+function drawPlant(ctx, x) { drawGrid(ctx, PLANT, PAL, x, 13); }
+function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
+function drawArmchair(ctx, x) { drawGrid(ctx, ARMCHAIR, PAL, x, 17); }
+function drawCatBed(ctx, x) { drawGrid(ctx, CATBED, PAL, x, 20); }
+function drawPoster(ctx, x, y) { drawGrid(ctx, POSTER, PAL, x, y); }
+
+function drawFireplace(ctx, x, now) {
+  drawGrid(ctx, FIREPLACE, PAL, x, 14);
+  const lean = mqReduce.matches ? 0 : [0, 0, -1, 0, 1, 0][Math.floor(now / 480) % 6];
+  ctx.fillStyle = PAL.f;
+  ctx.fillRect(x + 4 + lean, 18, 2, 2);
+  ctx.fillStyle = PAL.y;
+  ctx.fillRect(x + 4 + lean, 17, 1, 1);
+}
+
+function drawTrophyShelf(ctx, x, streak, now) {
+  drawGrid(ctx, TROPHY_SHELF, PAL, x, 17);
+  if (streak >= 1) {  // the streak burns on the middle of the shelf
+    const lean = mqReduce.matches ? 0 : [0, -1, 0, 1][Math.floor(now / 400) % 4];
+    ctx.fillStyle = PAL.f;
+    ctx.fillRect(x + 3 + lean, 15, 2, 2);
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(x + 3 + lean, 14, 1, 1);
+  }
+}
+
+function drawSecondMonitor(ctx) {
+  const x = stationX() + 2, y = 4;   // sits on the main monitor's bezel
+  drawGrid(ctx, MONITOR2, PAL, x, y);
+  ctx.fillStyle = PAL.q;             // a chart line and an axis on the small screen
+  ctx.fillRect(x + 3, y + 2, 3, 1);
+  ctx.fillStyle = PAL.s;
+  ctx.fillRect(x + 2, y + 3, 8, 1);
+}
+
+// Lv10 (Ascended): a gold-framed side screen left of the desk
+function drawSideScreen(ctx) {
+  const x = stationX() - 12, y = 2;
+  ctx.fillStyle = PAL.y;
+  ctx.fillRect(x, y, 8, 1); ctx.fillRect(x, y + 3, 8, 1);
+  ctx.fillRect(x, y, 1, 4); ctx.fillRect(x + 7, y, 1, 4);
+  ctx.fillStyle = PAL.K;
+  ctx.fillRect(x + 1, y + 1, 6, 2);
+  ctx.fillStyle = PAL.s;
+  ctx.fillRect(x + 2, y + 2, 4, 1);
+}
+
+// Lv10 (Ascended home): string lights along the home wall, twinkling
+function drawStringLights(ctx, split) {
+  const cols = [PAL.y, PAL.s, PAL.R, PAL.q, PAL.v];
+  let i = 0;
+  for (let x = 3; x < split - 3; x += 4, i++) {
+    if (!mqReduce.matches && ((engine?.frame || 0) + x * 3) % 9 === 0) continue;
+    ctx.fillStyle = cols[i % cols.length];
+    ctx.fillRect(x, 2, 1, 1);
+  }
+}
+
+// level-gated dressing — Lv3-10 dressing tree, gated by level (and by zone width for the home floor
+// pieces so they never pile up). Spec: vault projects/pi-web.md, 2026-12-28)
 function drawFurniture(ctx, now) {
   const lvl = levelForXp(getGameState().xp);
+  const streak = getGameState().streak?.count || 0;
   drawFloor(ctx);
-  if (!zonesOn()) { if (lvl >= 2) drawLamp(ctx); return; }
-  drawWallWindow(ctx, Math.max(1, Math.floor((zoneSplit() - 10) / 2)), 1, now);
-  drawWallWindow(ctx, Math.floor(zoneSplit() + (stationX() - zoneSplit() - 10) / 2), 1, now);
+  if (!zonesOn()) {  // phones: office only
+    if (lvl >= 2) drawLamp(ctx, lvl);
+    if (lvl >= 3) drawSecondMonitor(ctx);
+    return;
+  }
+  const s = zoneSplit();
+  const officeWinX = Math.floor(s + (stationX() - s - 10) / 2);
+  if (lvl >= 10 && s >= 60) drawStringLights(ctx, s);
+  drawWallWindow(ctx, Math.max(1, Math.floor((s - 10) / 2)), 1, now);
+  if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
+  else drawWallWindow(ctx, officeWinX, 1, now);
+  if (lvl >= 4) drawPoster(ctx, s + 4, 2);
+  // floor pieces, back to front
+  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor(s * 0.78));
+  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.floor(s * 0.66), now);
+  if (lvl >= 2 && s >= 40) drawRug(ctx, s);
+  if (lvl >= 3 && s >= 50) drawPlant(ctx, Math.floor(s * 0.30));
+  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) + 11); }
   drawFishbowl(ctx, 3, now);
-  if (lvl >= 2) { drawRug(ctx); drawLamp(ctx); }
+  if (lvl >= 6) drawTrophyShelf(ctx, s + 6, streak, now);
+  if (lvl >= 2) drawLamp(ctx, lvl);
+  if (lvl >= 3) drawSecondMonitor(ctx);
+  if (lvl >= 10) drawSideScreen(ctx);
 }
 
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
@@ -1277,7 +1465,12 @@ function render() {
   // the office monitor is always there (T18): tool screens while pi works,
   // a screensaver when idle, snooze while he snoozes
   drawGrid(ctx, MONITOR, PAL, stationX(), MONITOR_Y);
-  ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
+  const ascended = levelForXp(getGameState().xp) >= 10;
+  if (ascended) {  // gold trim on the bezel + gold LED
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(stationX() + 2, MONITOR_Y, 12, 1);
+  }
+  ctx.fillStyle = ascended ? PAL.y : PAL.s;   // power LED, bottom-right of the bezel
   ctx.fillRect(stationX() + 13, MONITOR_Y + 8, 1, 1);
   drawMonitorScreen(ctx, engine, now, 0);
 
