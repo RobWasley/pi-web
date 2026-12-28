@@ -856,3 +856,54 @@ body.pixel-mode :where(input[type="text"], input[type="search"], input[type="num
   border: 2px solid var(--border); font-family: var(--font-ui);
 }
 body.pixel-mode :where(input, select, textarea):focus { border-color: var(--accent); outline: none; }
+
+/* ---- T4: transcript — bubbles, blocks, meta, code, tables ---- */
+
+/* User bubble: pixel panel with a hard shadow */
+body.pixel-mode .msg.user .bubble {
+  border: 2px solid var(--border); box-shadow: 3px 3px 0 0 #07080f;
+  font-family: var(--font-ui); font-size: 16px;
+}
+body.pixel-mode .msg.error .bubble { border-color: var(--error); color: var(--error); }
+
+/* Thinking/tool blocks: 2px frame; thinking heading in the HUD face,
+   tool heading in the terminal face */
+body.pixel-mode details.block { border-width: 2px; }
+body.pixel-mode details.block summary { font-family: "Silkscreen", monospace; font-size: 11px; letter-spacing: .02em; }
+body.pixel-mode details.block .body { border-top-width: 2px; font-size: 14px; }
+body.pixel-mode details.block.tool summary { font-family: var(--font-mono); font-size: 14px; }
+body.pixel-mode details.tool-group summary { font-family: var(--font-head); font-size: 9px; }
+body.pixel-mode .block-expand { font-family: "Silkscreen", monospace; font-size: 11px; }
+
+/* Edit & resend: chunky display-face buttons, dark text on accent */
+body.pixel-mode .edit-area { border-width: 2px; font-family: var(--font-ui); font-size: 16px; }
+body.pixel-mode .edit-row button {
+  border: 2px solid var(--border); box-shadow: 2px 2px 0 0 #07080f;
+  font-family: var(--font-head); font-size: 9px; padding: 7px 12px;
+}
+body.pixel-mode .edit-row button:active { transform: translate(2px, 2px); box-shadow: none; }
+body.pixel-mode .edit-row .edit-save { color: #10121f; }
+
+/* Code blocks: terminal window — near-black indigo, 2px frame, hard shadow */
+body.pixel-mode .markdown pre {
+  background: #0d0e17; border: 2px solid var(--border);
+  box-shadow: 3px 3px 0 0 #07080f;
+}
+body.pixel-mode .copy-code {
+  border: 1px solid var(--border); font-family: "Silkscreen", monospace; font-size: 10px;
+}
+body.pixel-mode .copy-code:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Tables: chunky grid, HUD header row */
+body.pixel-mode .markdown th, body.pixel-mode .markdown td { border-width: 2px; }
+body.pixel-mode .markdown th { background: var(--panel); font-family: "Silkscreen", monospace; font-size: 11px; }
+
+/* Compaction divider: 2px rule + uppercase HUD label */
+body.pixel-mode .compact-line { border-top-width: 2px; }
+body.pixel-mode .compact-label {
+  font-family: "Silkscreen", monospace; font-size: 10px; font-style: normal;
+  text-transform: uppercase; letter-spacing: .05em;
+}
+
+/* Lightbox: framed like a cartridge label */
+body.pixel-mode #lightbox img { border: 2px solid var(--border); box-shadow: 4px 4px 0 0 #000; }
