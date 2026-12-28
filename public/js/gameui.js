@@ -4,6 +4,7 @@
 import { $, el } from "./dom.js";
 import { isPixelMode } from "./pixel.js";
 import { getGameState, xpProgress, rankName, getAchievements, flameGrid } from "./game.js";
+import { sndClick, sndLevelUp, sndAchievement, sndStreak } from "./sound.js";
 
 let hud, hudFill, hudLabel, overlay, panel;
 let hudFlame, hudFlameCanvas, hudFlameCount, hudFlameTier = null;
@@ -23,6 +24,7 @@ function onXp(e) {
   const d = e.detail;
   // Presentation is pixel-mode only; the engine keeps accruing underneath.
   if (d.leveledUp && isPixelMode()) {
+    sndLevelUp();
     showToast("LEVEL UP", `Lv ${d.level} — ${rankName(d.level)}`, "level");
     confetti();
     window.dispatchEvent(new CustomEvent("piweb-celebrate"));
@@ -113,7 +115,8 @@ function onAchievement(e) {
   const a = getAchievements().find((x) => x.id === e.detail.id);
   if (!a) return;
   showToast("ACHIEVEMENT UNLOCKED", `${a.name} — ${a.desc}`, "ach", a.grid);
-  if (a.id.startsWith("streak_")) confetti(); // streak milestones deserve confetti
+  if (a.id.startsWith("streak_")) { confetti(); sndStreak(); }
+  else sndAchievement();
   window.dispatchEvent(new CustomEvent("piweb-celebrate")); // pet happy wiggle
 }
 
@@ -138,7 +141,7 @@ function buildHud() {
   bar.appendChild(hudFill);
   hudLabel = el("span", "hud-label");
   hud.append(hudFlame, bar, hudLabel);
-  hud.onclick = openGameModal;
+  hud.onclick = () => { sndClick(); openGameModal(); };
   const footer = $("#sidebar-footer");
   footer.insertBefore(hud, footer.firstChild);
 }

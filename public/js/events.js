@@ -4,6 +4,7 @@ import { $, el, withIcon, scheduleRender, messagesEl, emptyHint } from "./dom.js
 import { app, viewSettings } from "./store.js";
 import { api, clientId } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
+import { sndError } from "./sound.js";
 import { setBusy } from "./busy.js";
 import { addMessage, addErrorWithRetry, addBlockExpand, renderCompactionNote, groupToolWall, applyTailScroll, syncUserEntryIds } from "./transcript.js";
 import { fmtTokens } from "./dom.js";
@@ -195,6 +196,7 @@ function handleEvent(ev) {
       break;
     case "error":
       addErrorWithRetry(ev.message || "error");
+      sndError();
       break;
   }
 }

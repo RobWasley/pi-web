@@ -7,6 +7,7 @@ import { api } from "./api.js";
 import { applyState } from "./apply.js";
 import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
+import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -37,7 +38,13 @@ async function openSettings() {
     pixelCb.checked = isPixelMode();
     pixelCb.onchange = () => setPixelMode(pixelCb.checked);
     appear.appendChild(settingsRow("Pixel mode", pixelCb));
-    appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome — and soon XP, achievements and streaks. Saved per browser, applies immediately. Work in progress."));
+    appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome, XP/levels, achievements and streaks. Saved per browser, applies immediately."));
+    const soundCb = el("input");
+    soundCb.type = "checkbox";
+    soundCb.checked = isSoundOn();
+    soundCb.onchange = () => { setSoundOn(soundCb.checked); if (soundCb.checked) sndClick(); };
+    appear.appendChild(settingsRow("Sound", soundCb));
+    appear.appendChild(el("div", "set-note", "8-bit blips for sends, level-ups, achievements and errors. Off by default."));
     const breadCb = el("input");
     breadCb.type = "checkbox";
     breadCb.checked = isBreadEnabled();

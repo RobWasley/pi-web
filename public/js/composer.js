@@ -11,6 +11,7 @@ import { runCompact } from "./stats.js";
 import { setModelByName, setThinkingByName } from "./chips.js";
 import { viewerExit } from "./viewer.js";
 import { gameMessageSent } from "./game.js";
+import { sndSend, sndError } from "./sound.js";
 
 export function autoresize() {
   input.style.height = "auto";
@@ -171,6 +172,7 @@ export async function doPrompt(text, images, mode = "steer") {
   } catch (e) {
     if (willQueue) { app.queuedPrompts.shift(); renderQueue(); } // never queued; drop the chip
     addErrorWithRetry(e.message);
+    sndError();
   }
 }
 
@@ -208,6 +210,7 @@ export async function send(mode = "steer") {
   renderAttachments();
   updateSendArea();
   gameMessageSent(text);
+  sndSend();
   await doPrompt(full, images, mode);
 }
 
