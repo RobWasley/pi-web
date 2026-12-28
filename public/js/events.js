@@ -13,6 +13,7 @@ import { runFinishedNotify } from "./notify.js";
 import { scrollDown } from "./scroll.js";
 import { applyState } from "./apply.js";
 import { todoEvent, hideTodosOnSettle } from "./todos.js";
+import { gameTurnSettled, gameToolDone } from "./game.js";
 import { petEvent } from "./pet.js";
 
 function startLiveAssistant() {
@@ -64,6 +65,7 @@ function handleEvent(ev) {
       renderQueue();
       fetchStats(); // context usage + compaction count change after a run
       hideTodosOnSettle(); // dismiss the stale todos widget once the run ends
+      gameTurnSettled(); // gamification: +XP for a settled turn
       syncUserEntryIds(); // give the just-sent user bubble its edit button
       if (app.notifyEnabled && dur > 3000) runFinishedNotify();
       break;
@@ -152,6 +154,7 @@ function handleEvent(ev) {
     }
     case "tool_execution_end": {
       todoEvent(ev); // todo tool also feeds the sticky widget above the composer
+      gameToolDone(); // gamification: +XP per completed tool call
       const body = app.live?.toolEls?.[ev.toolCallId];
       if (!body) break;
       body.querySelectorAll(".running").forEach((n) => n.classList.remove("running"));

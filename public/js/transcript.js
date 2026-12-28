@@ -6,6 +6,7 @@ import { api } from "./api.js";
 import { renderMarkdown, linkifyImagePaths } from "./markdown.js";
 import { scrollDown } from "./scroll.js";
 import { doPrompt, autoresize } from "./composer.js";
+import { gameFork, gameMessageSent } from "./game.js";
 
 // Per-block expand/collapse. The .body is capped at 150px with its own scroll;
 // this lifts the cap so a long thinking/tool output can be read in full. The
@@ -175,6 +176,7 @@ function makeUserActions(wrap, bubble, blocks, entryId) {
       $("#input").value = text;
       autoresize();
       $("#input").focus();
+      gameFork();
     } catch (e) { alert(`Fork failed: ${e.message}`); }
   };
   return [edit, fork];
@@ -210,6 +212,7 @@ function startEdit(wrap, bubble, blocks, entryId) {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entryId, text }),
       });
+      gameMessageSent(text);
     } catch (e) {
       alert(`Edit failed: ${e.message}`);
       renderTranscript();

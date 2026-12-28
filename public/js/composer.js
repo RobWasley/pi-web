@@ -10,6 +10,7 @@ import { addMessage, addErrorWithRetry, showNotice } from "./transcript.js";
 import { runCompact } from "./stats.js";
 import { setModelByName, setThinkingByName } from "./chips.js";
 import { viewerExit } from "./viewer.js";
+import { gameMessageSent } from "./game.js";
 
 export function autoresize() {
   input.style.height = "auto";
@@ -206,6 +207,7 @@ export async function send(mode = "steer") {
   app.pendingAttachments = [];
   renderAttachments();
   updateSendArea();
+  gameMessageSent(text);
   await doPrompt(full, images, mode);
 }
 

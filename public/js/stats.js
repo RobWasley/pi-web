@@ -3,6 +3,7 @@ import { $, fmtTokens } from "./dom.js";
 import { app } from "./store.js";
 import { api } from "./api.js";
 import { renderSidebar } from "./sidebar.js";
+import { gameCompact } from "./game.js";
 
 function renderStats(stats) {
   const cu = stats?.contextUsage;
@@ -37,6 +38,7 @@ export async function runCompact() {
   b.textContent = "compacting…";
   try {
     await api("/api/compact", { method: "POST" });
+    gameCompact();
     // Server broadcasts the new state (compaction changes the projection)
   } catch (e) {
     alert(`Compaction failed: ${e.message}`);

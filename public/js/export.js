@@ -5,6 +5,7 @@
 import { $ } from "./dom.js";
 import { app } from "./store.js";
 import { currentTitle } from "./chips.js";
+import { gameExport } from "./game.js";
 
 function buildExportMarkdown() {
   const msgs = app.state?.messages ?? [];
@@ -46,6 +47,7 @@ export function initExport() {
     a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
     a.download = `${slug}-${new Date().toISOString().slice(0, 10)}.md`;
     a.click();
+    gameExport();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
 }
