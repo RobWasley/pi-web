@@ -4,6 +4,8 @@
 // click, HUD click) to satisfy autoplay policy; stray calls while it is
 // suspended simply stay silent.
 
+import { isPixelMode } from "./pixel.js";
+
 const SOUND_KEY = "piweb-sound";
 let ctx = null;
 
@@ -26,7 +28,8 @@ export function setSoundOn(on) {
 }
 
 function blip(freq, t0, dur, vol = 0.04, type = "square") {
-  if (!isSoundOn()) return;
+  // sound is a pixel-mode resident: silent in office mode regardless of the toggle
+  if (!isSoundOn() || !isPixelMode()) return;
   const a = ac();
   if (!a) return;
   const o = a.createOscillator();

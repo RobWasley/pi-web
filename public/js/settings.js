@@ -38,19 +38,23 @@ async function openSettings() {
     pixelCb.checked = isPixelMode();
     pixelCb.onchange = () => setPixelMode(pixelCb.checked);
     appear.appendChild(settingsRow("Pixel mode", pixelCb));
-    appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome, XP/levels, achievements and streaks. Saved per browser, applies immediately."));
+    appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome, XP/levels, achievements and streaks. The companion and sound live inside it — with pixel mode off, pi-web is office-plain. Saved per browser, applies immediately."));
+    // Companion/sound/personality controls only exist in pixel mode; the CSS
+    // hides the wrapper when the body class flips, so toggling inside an
+    // open modal updates the list live.
+    const pixelOnly = el("div", "set-pixel-only");
     const soundCb = el("input");
     soundCb.type = "checkbox";
     soundCb.checked = isSoundOn();
     soundCb.onchange = () => { setSoundOn(soundCb.checked); if (soundCb.checked) sndClick(); };
-    appear.appendChild(settingsRow("Sound", soundCb));
-    appear.appendChild(el("div", "set-note", "8-bit blips for sends, level-ups, achievements and errors. Off by default."));
+    pixelOnly.appendChild(settingsRow("Sound", soundCb));
+    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. 8-bit blips for sends, level-ups, achievements and errors. Off by default."));
     const breadCb = el("input");
     breadCb.type = "checkbox";
     breadCb.checked = isBreadEnabled();
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
-    appear.appendChild(settingsRow("Companion", breadCb));
-    appear.appendChild(el("div", "set-note", "The companion and the busy-status line are alternatives — only one shows at a time. Companion on hides the status line; off brings it back. Saved per browser, applies immediately."));
+    pixelOnly.appendChild(settingsRow("Companion", breadCb));
+    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
     // Editor + viewer links — relative hrefs keep them on the SAME origin as the
     // app tab (a bread saved via a different address/proxy would not sync back).
     const links = el("div", "set-row");
@@ -60,16 +64,17 @@ async function openSettings() {
     const vw = el("a", null, "watch it react"); vw.href = "pet-demo.html"; vw.target = "_blank"; vw.rel = "noopener";
     lw.append(ed, document.createTextNode(" · "), vw);
     links.appendChild(lw);
-    appear.appendChild(links);
-    appear.appendChild(el("div", "set-note", "Both open in a new tab on this same address; a saved body syncs back here live."));
+    pixelOnly.appendChild(links);
+    pixelOnly.appendChild(el("div", "set-note", "Both open in a new tab on this same address; a saved body syncs back here live."));
     const pers = el("select"); pers.id = "set-personality";
     for (const [id, p] of Object.entries(PERSONALITIES)) {
       const o = el("option", null, p.label); o.value = id; pers.appendChild(o);
     }
     pers.value = getPersonality();
     pers.onchange = () => setPersonality(pers.value);
-    appear.appendChild(settingsRow("Personality", pers));
-    appear.appendChild(el("div", "set-note", "How he carries it — faces, fidgets and grumbles. Saved per browser."));
+    pixelOnly.appendChild(settingsRow("Personality", pers));
+    pixelOnly.appendChild(el("div", "set-note", "How he carries it — faces, fidgets and grumbles. Saved per browser."));
+    appear.appendChild(pixelOnly);
     body.appendChild(appear);
 
     // --- Telegram ---

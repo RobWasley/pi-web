@@ -1339,13 +1339,23 @@ const BREAD_KEY = "piweb-bread";
 export function isBreadEnabled() {
   try { return localStorage.getItem(BREAD_KEY) !== "0"; } catch { return true; }
 }
+// Companion and pixel mode are tied (2026-12-28, Rob): the pet only exists
+// inside pixel mode — off means office vibes, busy-status line and all.
+// The stored preference survives, so toggling pixel mode back restores it.
+export function companionActive() {
+  return isBreadEnabled() && isPixelMode();
+}
+function applyCompanion() {
+  document.body.classList.toggle("bread-on", companionActive());
+}
 export function setBreadEnabled(on) {
   try { localStorage.setItem(BREAD_KEY, on ? "1" : "0"); } catch {}
-  document.body.classList.toggle("bread-on", on);
+  applyCompanion();
 }
 
 export function initPet() {
-  document.body.classList.toggle("bread-on", isBreadEnabled());
+  applyCompanion();
+  window.addEventListener("piweb-pixel-mode", applyCompanion);
   engine = new BreadEngine();
   engine.onRender = render;
   engine.onBubble = showBubble;
