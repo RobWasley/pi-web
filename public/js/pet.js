@@ -25,6 +25,8 @@
 //   tidy      — compaction; sweeps up
 //   idle acts — occasional bits of business between runs: a flop, a stretch,
 //               watching the fish, snacking a crumb (T21)
+//   coffee run — a long, quiet stretch of a run earns a break: trek to the
+//               machine by the office door, brew, carry the cup back (T23)
 //
 // Garnish: click it and it grumbles + drops crumbs; the crust glints every
 // so often; the eyes dart around when idle, watch the monitor while working,
@@ -797,24 +799,48 @@ function drawBedBlanket(ctx) {
   ctx.fillStyle = PAL.M; ctx.fillRect(bx + 2, 19, 18, 1);
 }
 
-// the office chair: backrest and base draw before the pet, the seat front
-// after — he sits *in* it (sunk 2px) while a run is up
+// the office chair: everything draws before the pet (T23 — the seat used to
+// draw over him and read as "the chair is in front of the companion"). He sits
+// sunk 2px in front of the backrest, which still reads as sitting in it.
 function drawChairBack(ctx) {
   const x = chairX();
   ctx.fillStyle = PAL.k; ctx.fillRect(x, 12, 3, 7);       // backrest, y12..18
+  ctx.fillRect(x + 3, 18, 7, 2);                          // seat, behind him
   ctx.fillStyle = PAL.g; ctx.fillRect(x + 5, 19, 1, 2);   // gas lift
   ctx.fillRect(x + 3, 21, 5, 1);                          // star base
-}
-function drawChairSeat(ctx) {
-  const x = chairX();
-  ctx.fillStyle = PAL.k; ctx.fillRect(x + 3, 18, 7, 2);   // seat front over him
-  ctx.fillStyle = PAL.g;
   ctx.fillRect(x + 3, 21, 1, 1); ctx.fillRect(x + 7, 21, 1, 1); // castors
+}
+
+// coffee machine on a side counter by the office door (T23): a permanent
+// fixture — long runs earn a coffee break. brewing=true while he's at it.
+const coffeeX = () => zoneSplit() + 12;
+const coffeeStandX = () => coffeeX() + 10;
+function drawCoffeeMachine(ctx, now, brewing) {
+  const x = coffeeX();
+  ctx.fillStyle = "#8a5a33"; ctx.fillRect(x - 2, 16, 14, 2);      // counter top
+  ctx.fillStyle = "#6b4527";
+  ctx.fillRect(x - 1, 18, 1, 3); ctx.fillRect(x + 10, 18, 1, 3);  // legs
+  ctx.fillStyle = "#3c3c46"; ctx.fillRect(x, 8, 10, 8);           // machine body
+  ctx.fillStyle = "#55555f"; ctx.fillRect(x, 8, 10, 1);           // top highlight
+  ctx.fillStyle = "#26262e"; ctx.fillRect(x + 3, 12, 4, 4);       // alcove
+  // status light: green when ready, amber blinking while brewing
+  ctx.fillStyle = brewing ? (Math.floor(now / 250) % 2 ? "#ffd166" : "#3c3c46") : "#57c785";
+  ctx.fillRect(x + 1, 10, 1, 1);
+  if (brewing) {
+    // cup filling in the alcove, aroma rising off the top
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 4, 14, 2, 1);
+    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(x + 4, 15, 2, 1);
+    ctx.fillStyle = "#c9d2da";
+    for (let i = 0; i < 2; i++) {
+      const sy = 7 - Math.floor((now / 260 + i * 3) % 6);
+      ctx.fillRect(x + 4 + i * 2 + Math.round(Math.sin(now / 300 + i) * 1.5), sy, 1, 1);
+    }
+  }
 }
 
 // level-gated dressing — Lv3-10 dressing tree, gated by level (and by zone width for the home floor
 // pieces so they never pile up). Spec: vault projects/pi-web.md, 2026-12-28)
-function drawFurniture(ctx, now) {
+function drawFurniture(ctx, now, coffee) {
   const lvl = levelForXp(getGameState().xp);
   const streak = getGameState().streak?.count || 0;
   const s = zoneSplit();
@@ -826,6 +852,7 @@ function drawFurniture(ctx, now) {
     return;
   }
   drawDoor(ctx, s);
+  drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
   const officeWinX = Math.floor(s + (stationX() - s - 14) / 2);
   if (lvl >= 10 && s >= 60) drawStringLights(ctx, s);
   drawWallWindow(ctx, Math.max(1, Math.floor((s - 14) / 2)), 1, now);
@@ -1055,6 +1082,10 @@ class BreadEngine {
     this.snack = null;            // { x } crumb waiting to be snacked (T21)
     this.hurry = false;           // sprinting to the desk (T22)
     this.hurryUntil = 0;
+    this.runStartedAt = 0;        // when the current run began (T23)
+    this.coffee = null;           // { phase, until } coffee run on long runs (T23)
+    this.coffeeTaken = false;
+    this.nextLookUpAt = 0; this.lookUpUntil = 0;   // glancing up between steps (T23)
     this.nextActAt = Date.now() + 15000;
     this.nextFidgetAt = Date.now() + 9000;
     this.timer = null;
@@ -1160,9 +1191,11 @@ class BreadEngine {
       this.walkTo(homeRange());
     }
 
-    // sitting at the desk chair while a run is up (T19); the sleep shuffle
-    // over to the bed and tucking in (T19)
-    this.sitting = this.agentRunning && !this.walking && !this.drag;
+    // sitting at the desk chair while a run is up (T19 — now only actually at
+    // the chair, T23, so a coffee break never reads as "sitting" at the machine);
+    // the sleep shuffle over to the bed and tucking in (T19)
+    this.sitting = this.agentRunning && !this.walking && !this.drag
+      && Math.abs(this.xF - sitX()) <= 4;
     if (sc === "sleep" && bedVisible()) {
       const t = bedX() + 2;
       if (!this.inBed) {
@@ -1193,6 +1226,43 @@ class BreadEngine {
           this.snack = null; this.act = null;   // stuck safeguard
         }
         if (!this.act) this.nextActAt = now + rand([20000, 60000]);
+      }
+    }
+
+    // coffee run (T23): a long, quiet stretch of a run earns a break — stand
+    // up, trek to the machine by the door, brew, carry the cup back, sip, and
+    // get on with it. Once per run; cancelled by settling or a grab.
+    if (this.agentRunning && !this.coffee && !this.coffeeTaken && !this.drag
+        && zonesOn() && this.runStartedAt && now - this.runStartedAt > 75_000
+        && this.activeTools.size === 0 && now - this.lastStreamAt > 2500
+        && !mqReduce.matches && !this.inBed) {
+      this.coffee = { phase: "toMachine", until: now + 15000 };
+      this.beginWalk(coffeeStandX());
+    }
+    if (this.coffee) {
+      const c = this.coffee;
+      if (c.phase === "toMachine") {
+        if (now >= c.until) this.coffee = null;   // couldn't make it
+        else if (!this.walking && Math.abs(this.xF - coffeeStandX()) <= 3) {
+          c.phase = "brewing"; c.until = now + 2400 + Math.random() * 1400;
+        }
+      } else if (c.phase === "brewing") {
+        if (now >= c.until) { c.phase = "back"; this.beginWalk(sitX()); }
+      } else if (c.phase === "back") {
+        if (now >= c.until + 20000
+            || (!this.walking && Math.abs(this.xF - sitX()) <= 3)) {
+          this.coffee = null; this.coffeeTaken = true;
+          this.react("happy", 1600);   // ahh — content face; bubbles stay suppressed mid-run
+        }
+      }
+    }
+
+    // between steps: an occasional glance up from the screen (T23)
+    if (this.agentRunning && !this.coffee && this.activeTools.size === 0
+        && now - this.lastStreamAt > 1500 && !this.walking) {
+      if (now >= this.nextLookUpAt) {
+        this.lookUpUntil = now + 900;
+        this.nextLookUpAt = now + rand([7000, 16000]);
       }
     }
 
@@ -1309,6 +1379,9 @@ class BreadEngine {
     this.wake(); this.override = null; this.agentRunning = true;
     this.homeReturnAt = 0;
     this.act = null; this.snack = null;   // work first (T21)
+    this.runStartedAt = Date.now(); this.coffeeTaken = false;
+    this.coffee = null;                   // a new run restarts the coffee clock (T23)
+    this.nextLookUpAt = Date.now() + 6000;
     // sprint to the chair from anywhere (T22 — was "only if not in the office",
     // which left him sitting on thin air if he'd wandered the office first)
     this.zone = "office";
@@ -1335,6 +1408,7 @@ class BreadEngine {
   }
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
+    this.coffee = null;             // a finished run earns no coffee break (T23)
     // settled means the whole run is over, so no tool can still be in flight —
     // clear any that never got a tool_execution_end (e.g. aborted mid-call),
     // or the monitor sticks on for the rest of the session
@@ -1479,7 +1553,7 @@ function initDragToys() {
     engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
     engine.walking = false;
     engine.inBed = false;
-    engine.act = null; engine.snack = null;
+    engine.act = null; engine.snack = null; engine.coffee = null;
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -1540,7 +1614,7 @@ function render() {
   const now = Date.now();
   const scene = engine.computeScene(now);
   ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
-  drawFurniture(ctx, now); // the room first: floor, windows, dressing — he walks in front
+  drawFurniture(ctx, now, engine.coffee); // the room first: floor, windows, dressing — he walks in front
   if (engine.snack) {      // a crumb waiting to be snacked (T21)
     ctx.fillStyle = PAL.p;
     ctx.fillRect(engine.snack.x, 20, 2, 1);
@@ -1552,14 +1626,21 @@ function render() {
   const hopP = now < engine.hopUntil ? (now - engine.hopT0) / Math.max(1, engine.hopUntil - engine.hopT0) : -1;
   const hopY = hopP >= 0 ? Math.round(Math.sin(hopP * Math.PI) * 2) : 0;
 
-  // stage position (T16b): x from the wander AI, y from hop + jump + land-sink
-  const ox = Math.round(engine.xF) + (engine.hurry && engine.walking ? engine.dir : 0);
+  // stage position (T16b): x from the wander AI, y from hop + jump + land-sink.
+  // Between steps he leans back a pixel in the chair (T23) — the lean flips
+  // with facing so it always reads as away from the screen.
+  const deskIdle = engine.agentRunning && !engine.coffee && engine.activeTools.size === 0
+    && now - engine.lastStreamAt > 1200 && !engine.walking;
+  const ox = Math.round(engine.xF) + (engine.hurry && engine.walking ? engine.dir : 0)
+    - (deskIdle ? engine.dir : 0);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
   const stretching = engine.act?.type === "stretch" && now < engine.act.until;
   const dozeBob = scene === "sleep" && !mqReduce.matches && Math.sin(now / 900) > 0.3 ? 1 : 0;
+  // typing jiggle (T23): a 1px bob while tools are actively running — working hard
+  const typeJig = engine.activeTools.size > 0 && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
   const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
-    - (stretching ? 2 : 0) + dozeBob;
+    - (stretching ? 2 : 0) + dozeBob + typeJig;
 
   // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
@@ -1588,8 +1669,13 @@ function render() {
   // odd idle dart when nothing is going on, straight at you otherwise
   let gazeDx = 0;
   if (scene === "working") {
-    gazeDx = engine.toolKindNow() === "read" && !mqReduce.matches
-      ? Math.round(Math.sin(now / 420)) : 1;
+    if (engine.walking) gazeDx = engine.dir;
+    else if (engine.coffee?.phase === "brewing") gazeDx = -1;   // facing the machine
+    else if (engine.activeTools.size > 0) {
+      gazeDx = engine.toolKindNow() === "read" && !mqReduce.matches
+        ? Math.round(Math.sin(now / 420)) : 1;
+    } else if (engine.lookUpUntil > now) gazeDx = 0;            // glance up between steps
+    else gazeDx = 1;
   } else if (scene === "thinking" || scene === "error") {
     gazeDx = -1;
   } else if (engine.walking) {
@@ -1606,9 +1692,16 @@ function render() {
     ctx.fillRect(faceDrawX + 10, oy + FACE_Y + 3, 1, 1);
   }
 
-  // foreground furniture (T19): the chair seat wraps the sitting pet, the
-  // blanket tucks the sleeping one in — drawn after the body so they overlap
-  if (engine.sitting) drawChairSeat(ctx);
+  // the coffee cup rides at his side on the way back to the desk (T23)
+  if (engine.coffee?.phase === "back") {
+    const cx = ox + (engine.dir > 0 ? 18 : -2);
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(cx, oy + 9, 2, 1);   // coffee
+    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
+  }
+
+  // foreground furniture (T19): the blanket tucks the sleeping one in — drawn
+  // after the body so it overlaps. The chair seat moved behind him (T23): the
+  // seat in front read as "the chair covering the pet", not "sitting in it".
   if (engine.inBed) drawBedBlanket(ctx);
 
   // compaction: he sweeps — broom in front of him, back and forth along the
