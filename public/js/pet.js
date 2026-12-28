@@ -1053,6 +1053,8 @@ class BreadEngine {
     this.drag = null;             // { grabX, grabY } while the pointer holds him
     this.act = null;              // idle act (T21): { type, until }
     this.snack = null;            // { x } crumb waiting to be snacked (T21)
+    this.hurry = false;           // sprinting to the desk (T22)
+    this.hurryUntil = 0;
     this.nextActAt = Date.now() + 15000;
     this.nextFidgetAt = Date.now() + 9000;
     this.timer = null;
@@ -1083,6 +1085,7 @@ class BreadEngine {
 
     // expire timed reactions
     if (this.override && now >= this.override.until) this.override = null;
+    if (this.hurry && now >= this.hurryUntil) this.hurry = false;
 
     const sc = this.computeScene(now);
 
@@ -1091,14 +1094,26 @@ class BreadEngine {
     // thrown companion still lands.
     if (!this.drag && !mqReduce.matches) {
       if (this.walking) {
-        this.xF += this.dir * 1.2;
+        // hurrying to the desk (T22): ~2.6× speed, frantic little hops, dust
+        this.xF += this.dir * (this.hurry ? 3.1 : 1.2);
         if (this.dir > 0 ? this.xF >= this.walkTarget : this.xF <= this.walkTarget) {
           this.walking = false;
+          this.hurry = false;
           this.nextWanderAt = now + rand([1600, 5200]);
         }
         // hop-walk cadence: the settle-hop reused at walking pace
         if (now >= this.nextHopAt) {
-          this.hopT0 = now; this.hopUntil = now + 190; this.nextHopAt = now + 380;
+          this.hopT0 = now; this.hopUntil = now + 190;
+          this.nextHopAt = now + (this.hurry ? 170 : 380);
+        }
+        // dust kicks up behind him while hurrying
+        if (this.hurry && this.frame % 3 === 0) {
+          this.crumbs.push({
+            x: this.xF + (this.dir > 0 ? 0 : BREAD_W), y: 19,
+            vx: -this.dir * (0.3 + Math.random() * 0.4),
+            vy: -0.2 - Math.random() * 0.35,
+            life: 13, col: PAL.p,
+          });
         }
       } else if (!this.agentRunning && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
         // idle strolls stay inside the current zone (T18): home or office
@@ -1294,18 +1309,18 @@ class BreadEngine {
     this.wake(); this.override = null; this.agentRunning = true;
     this.homeReturnAt = 0;
     this.act = null; this.snack = null;   // work first (T21)
-    // hop over to the office (T18): park at the chair, facing the monitor
-    if (this.zone !== "office") {
-      this.zone = "office";
-      const spot = sitX();
-      if (mqReduce.matches) this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, spot));
-      else if (Math.abs(spot - this.xF) > 2) {
-        this.walking = true;
-        this.dir = spot > this.xF ? 1 : -1;
-        this.walkTarget = spot;
-        this.nextHopAt = Date.now() + 120;
-      }
-    }
+    // sprint to the chair from anywhere (T22 — was "only if not in the office",
+    // which left him sitting on thin air if he'd wandered the office first)
+    this.zone = "office";
+    const spot = sitX();
+    if (mqReduce.matches) this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, spot));
+    else if (Math.abs(spot - this.xF) > 2) {
+      this.walking = true;
+      this.dir = spot > this.xF ? 1 : -1;
+      this.walkTarget = spot;
+      this.nextHopAt = Date.now() + 120;
+      this.hurry = true; this.hurryUntil = Date.now() + 8000;  // run! (T22)
+    } else this.hopSmall();   // already parked at the desk — startled little hop
   }
 
   // walk (or, under reduced motion, snap) to a random spot inside a range
@@ -1538,7 +1553,7 @@ function render() {
   const hopY = hopP >= 0 ? Math.round(Math.sin(hopP * Math.PI) * 2) : 0;
 
   // stage position (T16b): x from the wander AI, y from hop + jump + land-sink
-  const ox = Math.round(engine.xF);
+  const ox = Math.round(engine.xF) + (engine.hurry && engine.walking ? engine.dir : 0);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
   const stretching = engine.act?.type === "stretch" && now < engine.act.until;
