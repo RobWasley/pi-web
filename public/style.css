@@ -29,6 +29,9 @@ a:hover { color: #6fdfc0; text-decoration: underline; }
 }
 /* Keyboard focus is visible everywhere (mouse focus stays clean) */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* T14-lite: line icons go chunky inside pixel mode — crisp edges, square
+   caps, miter joins. A full pixel-icon redraw is a future batch. */
+body.pixel-mode .ic { shape-rendering: crispEdges; stroke-width: 2.5; stroke-linecap: square; stroke-linejoin: miter; }
 /* Theme-coloured text selection + thin dark scrollbars */
 ::selection { background: rgba(16, 163, 127, .45); }
 * { scrollbar-width: thin; scrollbar-color: #4a4a4a transparent; }
