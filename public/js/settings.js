@@ -42,8 +42,8 @@ async function openSettings() {
     const links = el("div", "set-row");
     links.appendChild(el("span", "set-label", "Customise"));
     const lw = el("span", "set-note");
-    const ed = el("a", null, "draw your own body"); ed.href = "bread-editor.html"; ed.target = "_blank"; ed.rel = "noopener";
-    const vw = el("a", null, "watch it react"); vw.href = "bread.html"; vw.target = "_blank"; vw.rel = "noopener";
+    const ed = el("a", null, "draw your own body"); ed.href = "pet-editor.html"; ed.target = "_blank"; ed.rel = "noopener";
+    const vw = el("a", null, "watch it react"); vw.href = "pet-demo.html"; vw.target = "_blank"; vw.rel = "noopener";
     lw.append(ed, document.createTextNode(" · "), vw);
     links.appendChild(lw);
     appear.appendChild(links);

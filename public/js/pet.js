@@ -263,7 +263,7 @@ export const PRESETS = [
   },
 ];
 
-// Live-wear a preset in this tab (the bread.html demo uses this to preview
+// Live-wear a preset in this tab (the pet-demo page uses this to preview
 // bodies without saving). id=null restores the shipped default. Saved custom
 // bodies from the editor still win on next load — this is preview-only.
 export function wearPreset(id) {
@@ -274,8 +274,8 @@ export function wearPreset(id) {
   return true;
 }
 
-// ---------- custom bodies (the bread editor) ----------
-// bread-editor.html draws a body on an 18x16 grid and saves it here; the pet
+// ---------- custom bodies (the pet editor) ----------
+// pet-editor.html draws a body on an 18x16 grid and saves it here; the pet
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
@@ -466,6 +466,18 @@ const MONITOR = [
   "..gggggggggggg..",
 ];
 const MONITOR_W = 16, MONITOR_H = 13;
+
+// The broom — out for compaction. Handle, binding, straw bristles; drawn in
+// front of the bread and swept back and forth along the ground while tidy.
+const BROOM = [
+  "...o...",
+  "...o...",
+  "...o...",
+  "...o...",
+  "..ooo..",
+  ".BpBpB.",
+  "BpBpBpB",
+];
 
 // ---------- idle desk garnish ----------
 // While the bread idles (and nothing is running), the desk space beside him
@@ -944,6 +956,7 @@ class BreadEngine {
       case "thinking": this.face = "focused"; break;
       case "error": this.face = "smug"; break;
       case "annoyed": this.face = "annoyed"; break;
+      case "tidy": this.face = "focused"; break;   // determined, broom out
       default: {
         const p = this.personality;
         if (blinking) this.face = "blink";
@@ -1081,6 +1094,21 @@ function render() {
     ctx.fillStyle = PAL.r;
     ctx.fillRect(faceDrawX + 1, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
     ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
+  }
+
+  // compaction: he sweeps — broom in front of him, back and forth along the
+  // ground, with a little dust kicked up ahead of the bristles. Static pose
+  // under reduced motion (the sweep is the motion; the broom still shows).
+  if (scene === "tidy") {
+    const ph = mqReduce.matches ? Math.PI / 2 : now / 130;
+    const bx = BREAD_X + 5 + Math.round(3 * Math.sin(ph));
+    const dir = Math.cos(ph) >= 0 ? 1 : -1;
+    drawGrid(ctx, BROOM, PAL, bx, 11);
+    if (!mqReduce.matches) {
+      ctx.fillStyle = PAL.p;
+      ctx.fillRect(bx + (dir > 0 ? 7 : -1), 16, 1, 1);
+      if ((engine.frame || 0) % 2 === 0) ctx.fillRect(bx + (dir > 0 ? 8 : -2), 15, 1, 1);
+    }
   }
 
   // the monitor stands BESIDE the bread (never in front of it), sliding in

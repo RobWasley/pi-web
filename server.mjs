@@ -494,6 +494,11 @@ const app = express();
 app.use(express.json({ limit: "80mb" }));
 app.use(express.static(join(__dirname, "public")));
 
+// renamed 2026-12-27: bread editor / bread showcase → pet editor / pet demo.
+// Keep the old URLs alive so bookmarks and old links keep working.
+app.get(["/bread.html", "/bread-editor.html"], (req, res) =>
+  res.redirect(301, req.path === "/bread.html" ? "/pet-demo.html" : "/pet-editor.html"));
+
 app.get("/api/state", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));

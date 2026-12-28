@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bread — pet demo</title>
+<title>pet demo — pi-web</title>
 <link rel="stylesheet" href="style.css">
 <script>try { localStorage.setItem("piweb-bread", "1"); } catch (e) {}</script>
 <style>
@@ -38,7 +38,7 @@
 </style>
 </head>
 <body>
-  <div class="demo-title">🍞 the bread — pet demo &nbsp;<a href="/">← back to pi-web</a> &nbsp;<a href="bread-editor.html">✏️ draw your own →</a></div>
+  <div class="demo-title">🐾 pet demo &nbsp;<a href="/">← back to pi-web</a> &nbsp;<a href="pet-editor.html">✏️ pet editor →</a></div>
 
   <div id="composer-row"><div id="composer"></div></div>
 
@@ -80,13 +80,30 @@
     <button class="demo-btn" id="btn-wake">wake</button>
   </div>
 
+  <div class="grp" id="idle-grp">
+    <div class="grp-label">idle animations — fire one now</div>
+    <button class="demo-btn" id="btn-dart">👀 dart eyes</button>
+    <button class="demo-btn" id="btn-grumble">💬 grumble</button>
+    <button class="demo-btn" id="btn-wink">😉 wink</button>
+    <button class="demo-btn" id="btn-yawn">🥱 yawn</button>
+  </div>
+
+  <div class="grp" id="desk-grp">
+    <div class="grp-label">desk object — which one shows beside him</div>
+    <button class="demo-btn" data-desk="auto">auto</button>
+    <button class="demo-btn" data-desk="0">🐟 fishbowl</button>
+    <button class="demo-btn" data-desk="1">🪟 window</button>
+    <button class="demo-btn" data-desk="2">🕯️ candle</button>
+    <button class="demo-btn" data-desk="3">📺 screensaver</button>
+  </div>
+
   <div class="grp">
     <div class="grp-label">everything, in order</div>
     <button class="demo-btn" id="btn-cycle">🎬 cycle all (~30s)</button>
   </div>
 
   <div class="demo-note">
-    Click the bread itself to poke it. All animation honours
+    Click the pet itself to poke it. All animation honours
     prefers-reduced-motion. This page drives the real engine from
     <code>window.__bread</code> — nothing else on the page.
   </div>
@@ -152,6 +169,35 @@
     document.querySelector("#btn-tidy").onclick = () => b.onCompact();
     document.querySelector("#btn-sleep").onclick = () => { b.lastActivityAt = Date.now() - 46_000; };
     document.querySelector("#btn-wake").onclick = () => { b.lastActivityAt = Date.now(); };
+
+    // idle animations — fire the engine's idle tics on demand. Wink/yawn
+    // faces are gated on the personality that owns them (cheery/sleepy), so
+    // the demo enables the flag in-tab first; nothing is persisted.
+    document.querySelector("#btn-dart").onclick = () => { b.nextLookAt = 0; };
+    document.querySelector("#btn-grumble").onclick = () => {
+      const g = b.personality.grumbles.idle;
+      b.emitBubble(g[Math.floor(Math.random() * g.length)]);
+    };
+    const forceTic = (kind, ms, nextMs) => {
+      const now = Date.now();
+      b.personality = { ...b.personality, [kind]: true };
+      if (kind === "wink") { b.winkUntil = now + ms; b.nextWinkAt = now + nextMs; }
+      else { b.yawnUntil = now + ms; b.nextYawnAt = now + nextMs; }
+    };
+    document.querySelector("#btn-wink").onclick = () => forceTic("wink", 1400, 9000);
+    document.querySelector("#btn-yawn").onclick = () => forceTic("yawn", 1600, 10000);
+
+    // desk object picker — pin one item, or hand it back to the rotator
+    for (const btn of document.querySelectorAll("#desk-grp [data-desk]")) {
+      btn.onclick = () => {
+        const v = btn.dataset.desk;
+        if (v === "auto") { b.deskPend = null; b.nextDeskSwapAt = Date.now() + 1500; return; }
+        const i = Number(v);
+        b.deskItem = i;
+        if (b.deskPhase === "shown") { b.deskCur = i; b.deskPend = null; }
+        b.nextDeskSwapAt = Date.now() + 18_000;
+      };
+    }
 
     // full auto tour: run → every tool screen → talking → error → settle
     // sparks → poke → sleep zZ → wake
