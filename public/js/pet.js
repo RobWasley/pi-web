@@ -586,7 +586,7 @@ const DESK_CANDLE = [
 ];
 
 function drawDesk(ctx, engine, now, yOff) {
-  const X = MONITOR_X, Y = MONITOR_Y + yOff;
+  const X = stationX(), Y = MONITOR_Y + yOff;
   const frame = engine.frame || 0;
   const cur = engine.deskCur;
   if (cur === "snooze") {        // machine asleep with him: dark screen, amber LED
@@ -676,9 +676,13 @@ const GLINT_SPOTS = [[9,3],[12,4],[8,4],[11,5],[14,5]];
 
 // ---------- canvas geometry (art pixels; CSS scales up) ----------
 const SCALE = 4;               // css px per art px
-const CANVAS_W = 40, CANVAS_H = 18;  // wide enough for the bread AND its monitor
-const BREAD_X = 2, BREAD_Y = 2;
-const MONITOR_X = 22, MONITOR_Y = 5; // beside the bread (which ends at x19), feet on the baseline
+const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
+const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
+const MONITOR_Y = 9;                 // station: feet on the same baseline
+// The band is as wide as the composer; ART_W tracks it and the desk+monitor
+// park at the right end as the home station (T16b).
+let ART_W = CANVAS_W;
+const stationX = () => ART_W - MONITOR_W - 2;
 
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
@@ -815,6 +819,12 @@ class BreadEngine {
     this.winkUntil = 0; this.nextWinkAt = Date.now() + 5000;
     this.yawnUntil = 0; this.nextYawnAt = Date.now() + 9000;
     this.hopT0 = 0; this.hopUntil = 0;
+    // stage movement (T16b): x in art px, stroll AI, jump physics, drag state
+    this.xF = 8; this.dir = 1; this.walking = false; this.walkTarget = 8;
+    this.nextWanderAt = Date.now() + 2500;
+    this.jumpY = 0; this.jumpV = 0; this.airborne = false; this.landUntil = 0;
+    this.nextHopAt = 0;
+    this.drag = null;             // { grabX, grabY } while the pointer holds him
     this.timer = null;
     this.onRender = null;
     this.onBubble = null;
@@ -842,6 +852,39 @@ class BreadEngine {
 
     // expire timed reactions
     if (this.override && now >= this.override.until) this.override = null;
+
+    // stage movement: stroll the band, head home now and then. Frozen under
+    // reduced motion and while dragged; jump physics always runs so a
+    // thrown companion still lands.
+    if (!this.drag && !mqReduce.matches) {
+      if (this.walking) {
+        this.xF += this.dir * 1.2;
+        if (this.dir > 0 ? this.xF >= this.walkTarget : this.xF <= this.walkTarget) {
+          this.walking = false;
+          this.nextWanderAt = now + rand([1600, 5200]);
+        }
+        // hop-walk cadence: the settle-hop reused at walking pace
+        if (now >= this.nextHopAt) {
+          this.hopT0 = now; this.hopUntil = now + 190; this.nextHopAt = now + 380;
+        }
+      } else if (now >= this.nextWanderAt) {
+        const goHome = this.xF > 20 && Math.random() < 0.3;
+        const t = goHome ? ART_W - 26 : 4 + Math.random() * Math.max(1, ART_W - 30);
+        if (Math.abs(t - this.xF) < 5) this.nextWanderAt = now + 2200;
+        else {
+          this.walking = true;
+          this.dir = t > this.xF ? 1 : -1;
+          this.walkTarget = t;
+          this.nextHopAt = now + 120;
+        }
+      }
+      this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, this.xF));
+    }
+    if (this.airborne) {
+      this.jumpY += this.jumpV;
+      this.jumpV -= 0.9;
+      if (this.jumpY <= 0) { this.jumpY = 0; this.airborne = false; this.landUntil = now + 240; }
+    }
 
     // blink scheduling (only when eyes are open-ish)
     if (now >= this.nextBlinkAt) {
@@ -925,9 +968,9 @@ class BreadEngine {
 
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
-      this.zZ.push({ x: BREAD_X + 14, y: BREAD_Y + 2, life: 40 });
+      this.zZ.push({ x: this.xF + 14, y: BREAD_Y + 2, life: 40 });
       if (this.deskPhase === "shown" && this.deskCur === "snooze")
-        this.zZ.push({ x: MONITOR_X + 13, y: MONITOR_Y + 1, life: 40 });
+        this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 });
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
     this.zZ = this.zZ.filter((z) => z.life > 0);
@@ -1041,7 +1084,7 @@ class BreadEngine {
     if (!mqReduce.matches) {
       for (let i = 0; i < 5; i++) {
         this.sparkles.push({
-          x: BREAD_X + 2 + Math.random() * 14,
+          x: this.xF + 2 + Math.random() * 14,
           y: BREAD_Y + 1 + Math.random() * 8,
           vx: (Math.random() - 0.5) * 0.5,
           vy: -0.35 - Math.random() * 0.45,
@@ -1066,6 +1109,19 @@ class BreadEngine {
     if (this.activeTools.size === 0) this.workStart = null;
     if (isError) { this.errorUntil = Date.now() + 2200; this.react("error", 2200, pick(this.personality.grumbles.smug)); }
   }
+  jump(power = 2.6) {
+    if (this.airborne || this.drag) return;
+    this.wake();
+    this.airborne = true;
+    this.jumpV = power;
+  }
+
+  hopSmall() {
+    if (this.airborne || this.drag || mqReduce.matches) return;
+    this.hopT0 = Date.now();
+    this.hopUntil = this.hopT0 + 180;
+  }
+
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
   onCompact() { this.react("tidy", 2500, "sweep sweep"); }
@@ -1079,7 +1135,7 @@ class BreadEngine {
     if (!mqReduce.matches) {
       for (let i = 0; i < 10; i++) {
         this.crumbs.push({
-          x: BREAD_X + 6 + Math.random() * 6,
+          x: this.xF + 6 + Math.random() * 6,
           y: BREAD_Y + 8 + Math.random() * 3,
           vx: (Math.random() - 0.5) * 2.2,
           vy: -1.2 - Math.random() * 1.6,
@@ -1103,29 +1159,44 @@ export function petCelebrate() {
   if (!engine) return;
   const lines = engine.personality?.grumbles?.happy || ["w00t!"];
   engine.react("happy", 2600, pick(lines));
+  engine.jump(2.8); // T16: celebrations come with a hop
 }
 window.addEventListener("piweb-celebrate", petCelebrate);
 let canvas, ctx, bubbleEl, stageEl;
+
+function syncStageWidth() {
+  if (!stageEl || !canvas) return;
+  const w = Math.max(CANVAS_W, Math.floor(stageEl.clientWidth / SCALE));
+  if (w !== ART_W) { ART_W = w; canvas.width = ART_W; }
+  render();
+}
 
 function render() {
   if (!ctx || !engine) return;
   const now = Date.now();
   const scene = engine.computeScene(now);
-  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
 
   // settle hop (cheery): the body pops up ~2px and back; the monitor and the
-  // shadow stay grounded — he hops, the desk doesn't
-  const hopP = now < engine.hopUntil ? (now - engine.hopT0) / 420 : -1;
+  // shadow stay grounded — he hops, the desk doesn't. The window is the hop's
+  // own duration now so hop-walks (190ms) read shorter than settle hops.
+  const hopP = now < engine.hopUntil ? (now - engine.hopT0) / Math.max(1, engine.hopUntil - engine.hopT0) : -1;
   const hopY = hopP >= 0 ? Math.round(Math.sin(hopP * Math.PI) * 2) : 0;
 
-  // ground shadow (subtle, grounds the bread)
+  // stage position (T16b): x from the wander AI, y from hop + jump + land-sink
+  const ox = Math.round(engine.xF);
+  const air = Math.round(engine.jumpY);
+  const sink = now < engine.landUntil ? 1 : 0;
+  const oy = BREAD_Y - hopY - air + sink;
+
+  // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.fillRect(BREAD_X + 2, BREAD_Y + BREAD_H - 1, 14, 1);
-  ctx.fillRect(BREAD_X + 4, BREAD_Y + BREAD_H, 10, 1);
+  ctx.fillRect(ox + 2, BREAD_Y + BREAD_H - 1, 14, 1);
+  ctx.fillRect(ox + 4, BREAD_Y + BREAD_H, 10, 1);
 
   // body — a saved custom sprite from the editor wins over the shipped default
-  if (customBread) drawGrid(ctx, customBread.rows, customPal, BREAD_X, BREAD_Y - hopY);
-  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, BREAD_X, BREAD_Y - hopY);
+  if (customBread) drawGrid(ctx, customBread.rows, customPal, ox, oy);
+  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, ox, oy);
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
@@ -1135,7 +1206,7 @@ function render() {
   for (const row of faceGrid)
     for (let c = 0; c < row.length; c++)
       if (row[c] !== ".") { if (c < fMin) fMin = c; if (c > fMax) fMax = c; }
-  const faceDrawX = Math.round(BREAD_X + (BREAD_W - 1) / 2 - (fMin + fMax) / 2);
+  const faceDrawX = Math.round(ox + (BREAD_W - 1) / 2 - (fMin + fMax) / 2);
   // where is he looking? at the monitor while working (side to side while
   // reading), off into the distance while thinking or after an error, the
   // odd idle dart when nothing is going on, straight at you otherwise
@@ -1145,20 +1216,22 @@ function render() {
       ? Math.round(Math.sin(now / 420)) : 1;
   } else if (scene === "thinking" || scene === "error") {
     gazeDx = -1;
+  } else if (engine.walking) {
+    gazeDx = engine.dir;
   } else if (scene === "idle") {
     gazeDx = engine.lookDx;
   }
-  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y - hopY, gazeDx);
+  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
 
   // rank finery on top of everything body-related (glasses over the face)
   drawRankAccessory(ctx, customBread ? customBread.rows : DEFAULT_SPRITE.rows,
-    BREAD_X, BREAD_Y - hopY, levelForXp(getGameState().xp));
+    ox, oy, levelForXp(getGameState().xp));
 
   // blush when annoyed/poked (tracks the centred face)
   if (engine.face === "annoyed" || engine.personality.blush) {
     ctx.fillStyle = PAL.r;
-    ctx.fillRect(faceDrawX + 1, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
-    ctx.fillRect(faceDrawX + 10, BREAD_Y + FACE_Y + 3 - hopY, 1, 1);
+    ctx.fillRect(faceDrawX + 1, oy + FACE_Y + 3, 1, 1);
+    ctx.fillRect(faceDrawX + 10, oy + FACE_Y + 3, 1, 1);
   }
 
   // compaction: he sweeps — broom in front of him, back and forth along the
@@ -1166,13 +1239,13 @@ function render() {
   // under reduced motion (the sweep is the motion; the broom still shows).
   if (scene === "tidy") {
     const ph = mqReduce.matches ? Math.PI / 2 : now / 130;
-    const bx = BREAD_X + 5 + Math.round(3 * Math.sin(ph));
+    const bx = ox + 5 + Math.round(3 * Math.sin(ph));
     const dir = Math.cos(ph) >= 0 ? 1 : -1;
-    drawGrid(ctx, BROOM, PAL, bx, 11);
+    drawGrid(ctx, BROOM, PAL, bx, 15);
     if (!mqReduce.matches) {
       ctx.fillStyle = PAL.p;
-      ctx.fillRect(bx + (dir > 0 ? 7 : -1), 16, 1, 1);
-      if ((engine.frame || 0) % 2 === 0) ctx.fillRect(bx + (dir > 0 ? 8 : -2), 15, 1, 1);
+      ctx.fillRect(bx + (dir > 0 ? 7 : -1), 20, 1, 1);
+      if ((engine.frame || 0) % 2 === 0) ctx.fillRect(bx + (dir > 0 ? 8 : -2), 19, 1, 1);
     }
   }
 
@@ -1183,9 +1256,9 @@ function render() {
     if (engine.monitorPhase === "in") p = Math.min(1, (now - engine.monitorT0) / 200);
     else if (engine.monitorPhase === "out") p = 1 - Math.min(1, (now - engine.monitorT0) / 200);
     const yOff = Math.round((1 - p) * (MONITOR_H + 1));
-    drawGrid(ctx, MONITOR, PAL, MONITOR_X, MONITOR_Y + yOff);
+    drawGrid(ctx, MONITOR, PAL, stationX(), MONITOR_Y + yOff);
     ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
-    ctx.fillRect(MONITOR_X + 13, MONITOR_Y + 8 + yOff, 1, 1);
+    ctx.fillRect(stationX() + 13, MONITOR_Y + 8 + yOff, 1, 1);
     drawMonitorScreen(ctx, engine, now, yOff);
   }
 
@@ -1201,7 +1274,7 @@ function render() {
   // crust glints are aimed at the bread's dome — skipped for custom bodies
   if (engine.glintPos && now < engine.glintUntil && !customBread) {
     ctx.fillStyle = PAL.w;
-    ctx.fillRect(engine.glintPos[0], engine.glintPos[1] - hopY, 1, 1);
+    ctx.fillRect(engine.glintPos[0] + ox - BREAD_X, engine.glintPos[1] + oy - BREAD_Y, 1, 1);
   }
 
   // crumbs
@@ -1228,7 +1301,7 @@ function render() {
 // search, a spinning globe for web fetches, the reply streaming by while
 // talking, plain code between tools, and a red X when something fails
 function drawMonitorScreen(ctx, engine, now, yOff) {
-  const sx = MONITOR_X + 3, sy = MONITOR_Y + 1 + yOff, sw = 10, sh = 7;
+  const sx = stationX() + 3, sy = MONITOR_Y + 1 + yOff, sw = 10, sh = 7;
   ctx.fillStyle = PAL.K;
   ctx.fillRect(sx, sy, sw, sh);
   const reduce = mqReduce.matches;
@@ -1325,6 +1398,8 @@ let bubbleTimer = null;
 function showBubble(text) {
   if (!bubbleEl) return;
   bubbleEl.textContent = text;
+  // the bubble rides above wherever he is standing (CSS centres it on this x)
+  bubbleEl.style.left = `${(Math.round(engine.xF) + 9) * SCALE}px`;
   bubbleEl.classList.add("show");
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => bubbleEl.classList.remove("show"), 1800);
@@ -1366,8 +1441,8 @@ export function initPet() {
   stageEl = el("div", "pet-stage");
   canvas = document.createElement("canvas");
   canvas.id = "pet-canvas";
-  canvas.width = CANVAS_W;
   canvas.height = CANVAS_H;
+  syncStageWidth();
   ctx = canvas.getContext("2d");
   canvas.title = "unimpressed."; // body-agnostic: the editor may give him a non-bread body
   canvas.addEventListener("click", () => engine.poke());
@@ -1380,6 +1455,12 @@ export function initPet() {
   // is the floor he walks on (T16). Inside #composer-wrap so the transient
   // todos/busy/queue strips keep their place between band and input.
   $("#composer-wrap").insertBefore(row, $("#composer-row"));
+
+  // the band is as wide as the composer; a ResizeObserver catches layout,
+  // resizes and the pixel-mode tie-in making (or hiding) the band
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(syncStageWidth).observe(stageEl);
+  window.addEventListener("resize", syncStageWidth);
+  window.addEventListener("piweb-pixel-mode", syncStageWidth);
 
   engine.start();
   render();
