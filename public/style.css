@@ -681,12 +681,14 @@ body.viewer-mode #busy-status { display: none; }
   display: flex; align-items: flex-end; gap: 6px;
   max-width: var(--col-w); margin: 0 auto;
 }
-/* T16 stage band: full-width strip above the composer; the composer's top
+/* T16 stage band: strip above the composer, capped to the composer column
+   width like #composer-row so the two never disagree. The composer's top
    edge is the floor. Only ever visible when the companion is (pixel mode). */
 #pet-row {
   flex-shrink: 0; padding: 0;
   height: 88px; /* 22 art px @ SCALE 4 — band + jump headroom */
   display: flex; align-items: flex-end;
+  max-width: var(--col-w); margin: 0 auto; /* same cap as #composer-row — on wide screens the band must not outgrow the input */
 }
 .pet-stage { position: relative; display: inline-block; line-height: 0; width: 100%; }
 #pet-canvas {
