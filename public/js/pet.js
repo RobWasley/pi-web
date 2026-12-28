@@ -1149,6 +1149,50 @@ class BreadEngine {
 
 function rand([lo, hi]) { return lo + Math.random() * (hi - lo); }
 
+// ---------- drag toy (T16c): pick him up, throw him, watch him land ----------
+// Pointer-down inside his bounding box grabs him; movement carries him (x and
+// height follow the pointer); a quick tap with no travel is a poke instead.
+// Release drops him: airborne with zero velocity, so gravity lands him with
+// the usual landing sink. Contained to the canvas — the transcript never
+// sees these events.
+function initDragToys() {
+  const artXY = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / SCALE, (e.clientY - r.top) / SCALE];
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!engine || !companionActive()) return;
+    const [ax, ay] = artXY(e);
+    const ox = Math.round(engine.xF);
+    const top = BREAD_Y - Math.round(engine.jumpY);
+    if (ax < ox - 1 || ax > ox + BREAD_W + 1 || ay < top - 2 || ay > BREAD_Y + BREAD_H + 2) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
+    engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
+    engine.walking = false;
+    e.preventDefault();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const d = engine && engine.drag;
+    if (!d) return;
+    const [ax, ay] = artXY(e);
+    d.moved += Math.abs(e.clientX - d.px) + Math.abs(e.clientY - d.py);
+    d.px = e.clientX; d.py = e.clientY;
+    engine.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, ax - d.grabX));
+    engine.jumpY = Math.min(BREAD_Y - 2, Math.max(0, BREAD_Y - (ay - d.grabY)));
+    engine.airborne = false;
+  });
+  const release = () => {
+    const d = engine && engine.drag;
+    if (!d) return;
+    engine.drag = null;
+    if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); return; } // tap = poke
+    engine.airborne = true;
+    engine.jumpV = 0;
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+}
+
 // ---------- rendering ----------
 let engine = null;
 
@@ -1162,6 +1206,10 @@ export function petCelebrate() {
   engine.jump(2.8); // T16: celebrations come with a hop
 }
 window.addEventListener("piweb-celebrate", petCelebrate);
+// every XP gain gets a small acknowledgement hop (T16c)
+window.addEventListener("piweb-xp", (e) => {
+  if (e.detail && e.detail.amount > 0 && engine) engine.hopSmall();
+});
 let canvas, ctx, bubbleEl, stageEl;
 
 function syncStageWidth() {
@@ -1445,7 +1493,8 @@ export function initPet() {
   syncStageWidth();
   ctx = canvas.getContext("2d");
   canvas.title = "unimpressed."; // body-agnostic: the editor may give him a non-bread body
-  canvas.addEventListener("click", () => engine.poke());
+  canvas.style.touchAction = "none"; // drag-to-throw must not scroll the page
+  initDragToys(); // tap = poke, drag = throw (the old click listener is replaced)
   bubbleEl = el("div", "pet-bubble");
   stageEl.appendChild(canvas);
   stageEl.appendChild(bubbleEl);
