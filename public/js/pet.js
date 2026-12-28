@@ -61,6 +61,8 @@ const PAL = {
   M: "#7e3a34",       // rug shade / armchair legs
   G: "#5d8a3c",       // plant leaves, green
   D: "#3f6027",       // plant leaf shade
+  HW: "#322a22",      // home wall, warm dark
+  OW: "#242a35",      // office wall, cool dark
 };
 
 // ---------- sprites ----------
@@ -519,10 +521,40 @@ const DESK_FISH = [
 ];
 
 function drawFloor(ctx) {
+  if (!zonesOn()) { ctx.fillStyle = PAL.V; ctx.fillRect(0, 21, ART_W, 1); return; } // office only: all slate
   const s = zoneSplit();
   ctx.fillStyle = PAL.W; ctx.fillRect(0, 21, s, 1);          // home: floorboards
   ctx.fillStyle = PAL.V; ctx.fillRect(s, 21, ART_W - s, 1);  // office: slate
-  if (zonesOn()) { ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1); } // threshold
+  ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1);          // threshold
+}
+
+// the walls behind it all (T19): warm on the home side, cool on the office
+// side, each with a baseboard along the floor line
+function drawWalls(ctx) {
+  if (!zonesOn()) {
+    ctx.fillStyle = PAL.OW; ctx.fillRect(0, 0, ART_W, 21);
+    ctx.fillStyle = "#333b49"; ctx.fillRect(0, 20, ART_W, 1);
+    return;
+  }
+  const s = zoneSplit();
+  ctx.fillStyle = PAL.HW; ctx.fillRect(0, 0, s, 21);
+  ctx.fillStyle = PAL.OW; ctx.fillRect(s, 0, ART_W - s, 21);
+  ctx.fillStyle = "#4a3b2c"; ctx.fillRect(0, 20, s, 1);
+  ctx.fillStyle = "#333b49"; ctx.fillRect(s, 20, ART_W - s, 1);
+}
+
+// the doorway between the two rooms, at the zone split: an open door with
+// the leaf swung against the office side. The pet walks in front of it.
+function drawDoor(ctx, s) {
+  const x = s - 5;
+  ctx.fillStyle = "#5a4632";
+  ctx.fillRect(x, 7, 10, 14);          // frame, y7..20
+  ctx.fillStyle = "#14161f";
+  ctx.fillRect(x + 1, 8, 8, 13);       // the dark passage, y8..20
+  ctx.fillStyle = PAL.k;
+  ctx.fillRect(x + 7, 8, 2, 13);       // the open door leaf, edge-on
+  ctx.fillStyle = PAL.y;
+  ctx.fillRect(x + 7, 14, 1, 1);       // knob
 }
 
 // a small wall window, 10×7: the sky follows the box's clock — clouds drift
@@ -601,7 +633,7 @@ function drawRug(ctx, split) {
   ctx.fillStyle = PAL.M; ctx.fillRect(x, 21, 14, 1);
 }
 function drawLamp(ctx, lvl) {
-  const x = stationX() - 5;
+  const x = Math.max(2, stationX() - 24);
   ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade (gold when ascended)
   ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
   ctx.fillRect(x, 20, 3, 1);                              // base
@@ -753,18 +785,55 @@ function drawStringLights(ctx, split) {
   }
 }
 
+// ---- default furniture (T19): the bed and the office chair ----
+
+// the bed: headboard left, pillow, blanket. When he sleeps, the blanket
+// draws over him (drawBedBlanket, after the body) and the zZ rise from it.
+const BED = [
+  "ccc.................",
+  "ccc.wwww.............",
+  "cccNNNNNNNNNNNNNNNNN",
+  "cccMMMMMMMMMMMMMMMMM",
+  "ccc...............cc",
+  "ccc...............cc",
+];
+function drawBed(ctx, x) { drawGrid(ctx, BED, PAL, x, 16); }
+function drawBedBlanket(ctx) {
+  const bx = bedX();
+  ctx.fillStyle = PAL.N; ctx.fillRect(bx + 2, 18, 18, 1);
+  ctx.fillStyle = PAL.M; ctx.fillRect(bx + 2, 19, 18, 1);
+}
+
+// the office chair: backrest and base draw before the pet, the seat front
+// after — he sits *in* it (sunk 2px) while a run is up
+function drawChairBack(ctx) {
+  const x = chairX();
+  ctx.fillStyle = PAL.k; ctx.fillRect(x, 12, 3, 7);       // backrest, y12..18
+  ctx.fillStyle = PAL.g; ctx.fillRect(x + 5, 19, 1, 2);   // gas lift
+  ctx.fillRect(x + 3, 21, 5, 1);                          // star base
+}
+function drawChairSeat(ctx) {
+  const x = chairX();
+  ctx.fillStyle = PAL.k; ctx.fillRect(x + 3, 18, 7, 2);   // seat front over him
+  ctx.fillStyle = PAL.g;
+  ctx.fillRect(x + 3, 21, 1, 1); ctx.fillRect(x + 7, 21, 1, 1); // castors
+}
+
 // level-gated dressing — Lv3-10 dressing tree, gated by level (and by zone width for the home floor
 // pieces so they never pile up). Spec: vault projects/pi-web.md, 2026-12-28)
 function drawFurniture(ctx, now) {
   const lvl = levelForXp(getGameState().xp);
   const streak = getGameState().streak?.count || 0;
+  const s = zoneSplit();
+  drawWalls(ctx);
   drawFloor(ctx);
-  if (!zonesOn()) {  // phones: office only
+  if (!zonesOn()) {  // phones: one cool office room
+    drawChairBack(ctx);
     if (lvl >= 2) drawLamp(ctx, lvl);
     if (lvl >= 3) drawSecondMonitor(ctx);
     return;
   }
-  const s = zoneSplit();
+  drawDoor(ctx, s);
   const officeWinX = Math.floor(s + (stationX() - s - 10) / 2);
   if (lvl >= 10 && s >= 60) drawStringLights(ctx, s);
   drawWallWindow(ctx, Math.max(1, Math.floor((s - 10) / 2)), 1, now);
@@ -772,11 +841,14 @@ function drawFurniture(ctx, now) {
   else drawWallWindow(ctx, officeWinX, 1, now);
   if (lvl >= 4) drawPoster(ctx, s + 4, 2);
   // floor pieces, back to front
-  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor(s * 0.78));
-  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.floor(s * 0.66), now);
+  const plantX = Math.floor(s * 0.30);
+  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor((plantX + bedX() - 1) / 2));
+  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.min(Math.floor(s * 0.66), bedX() - 11), now);
   if (lvl >= 2 && s >= 40) drawRug(ctx, s);
-  if (lvl >= 3 && s >= 50) drawPlant(ctx, Math.floor(s * 0.30));
-  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) + 11); }
+  drawChairBack(ctx);
+  if (bedVisible()) drawBed(ctx, bedX());
+  if (lvl >= 3 && s >= 50) drawPlant(ctx, plantX);
+  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) - 8); }
   drawFishbowl(ctx, 3, now);
   if (lvl >= 6) drawTrophyShelf(ctx, s + 6, streak, now);
   if (lvl >= 2) drawLamp(ctx, lvl);
@@ -826,6 +898,13 @@ const officeRange = () => {
   return [lo, Math.max(lo, stationX() - BREAD_W - 2)];
 };
 const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
+
+// default furniture anchors (T19): the bed lives on the home side near the
+// door, the office chair parks in front of the monitor
+const bedX = () => zoneSplit() - 26;
+const bedVisible = () => zonesOn() && zoneSplit() >= 48;
+const chairX = () => stationX() - 13;
+const sitX = () => chairX() + 3;
 
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
@@ -946,6 +1025,8 @@ class BreadEngine {
     // while a run is up and drifts home a beat after it settles.
     this.zone = "home";
     this.homeReturnAt = 0;        // timestamp to head home after a settle beat
+    this.sitting = false;         // at the office chair while working (T19)
+    this.inBed = false;           // tucked into the home bed while asleep (T19)
     this.errorUntil = 0;    // red X on the monitor until this timestamp
     this.sparkles = [];     // sparks that rise when a run settles
     this.nextGlintAt = Date.now() + 4000;
@@ -992,6 +1073,8 @@ class BreadEngine {
     // expire timed reactions
     if (this.override && now >= this.override.until) this.override = null;
 
+    const sc = this.computeScene(now);
+
     // stage movement: stroll the band, head home now and then. Frozen under
     // reduced motion and while dragged; jump physics always runs so a
     // thrown companion still lands.
@@ -1006,7 +1089,7 @@ class BreadEngine {
         if (now >= this.nextHopAt) {
           this.hopT0 = now; this.hopUntil = now + 190; this.nextHopAt = now + 380;
         }
-      } else if (!this.agentRunning && now >= this.nextWanderAt) {
+      } else if (!this.agentRunning && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
         // idle strolls stay inside the current zone (T18): home or office
         const [lo, hi] = zoneRange();
         const t = lo + Math.random() * Math.max(1, hi - lo);
@@ -1045,18 +1128,32 @@ class BreadEngine {
     for (const s of this.sparkles) { s.x += s.vx; s.y += s.vy; s.life--; }
     this.sparkles = this.sparkles.filter((s) => s.life > 0);
 
-    // zZ while asleep
-    const sc = this.computeScene(now);
-
     // zone relocation (T18): after the settle beat at the desk, drift home
     if (this.zone === "office" && !this.agentRunning && this.homeReturnAt && now >= this.homeReturnAt) {
       this.zone = "home"; this.homeReturnAt = 0;
       this.walkTo(homeRange());
     }
 
+    // sitting at the desk chair while a run is up (T19); the sleep shuffle
+    // over to the bed and tucking in (T19)
+    this.sitting = this.agentRunning && !this.walking && !this.drag;
+    if (sc === "sleep" && bedVisible()) {
+      const t = bedX() + 2;
+      if (!this.inBed) {
+        if (Math.abs(t - this.xF) <= 2) this.inBed = true;
+        else if (mqReduce.matches) { this.xF = t; this.inBed = true; }
+        else if (!this.walking && !this.drag) {
+          this.walking = true; this.dir = t > this.xF ? 1 : -1;
+          this.walkTarget = t; this.nextHopAt = now + 120;
+        }
+      }
+    } else if (this.inBed) {
+      this.inBed = false;
+    }
+
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
-      this.zZ.push({ x: this.xF + 14, y: BREAD_Y + 2, life: 40 });
+      this.zZ.push({ x: this.inBed ? bedX() + 3 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
       this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 }); // the monitor snoozes with him
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
@@ -1161,10 +1258,10 @@ class BreadEngine {
   onAgentStart() {
     this.wake(); this.override = null; this.agentRunning = true;
     this.homeReturnAt = 0;
-    // hop over to the office (T18): park at the desk, facing the monitor
+    // hop over to the office (T18): park at the chair, facing the monitor
     if (this.zone !== "office") {
       this.zone = "office";
-      const spot = officeRange()[1];
+      const spot = sitX();
       if (mqReduce.matches) this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, spot));
       else if (Math.abs(spot - this.xF) > 2) {
         this.walking = true;
@@ -1282,6 +1379,7 @@ function initDragToys() {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
     engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
     engine.walking = false;
+    engine.inBed = false;
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -1354,7 +1452,7 @@ function render() {
   const ox = Math.round(engine.xF);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
-  const oy = BREAD_Y - hopY - air + sink;
+  const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0);
 
   // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
@@ -1396,6 +1494,11 @@ function render() {
     ctx.fillRect(faceDrawX + 1, oy + FACE_Y + 3, 1, 1);
     ctx.fillRect(faceDrawX + 10, oy + FACE_Y + 3, 1, 1);
   }
+
+  // foreground furniture (T19): the chair seat wraps the sitting pet, the
+  // blanket tucks the sleeping one in — drawn after the body so they overlap
+  if (engine.sitting) drawChairSeat(ctx);
+  if (engine.inBed) drawBedBlanket(ctx);
 
   // compaction: he sweeps — broom in front of him, back and forth along the
   // ground, with a little dust kicked up ahead of the bristles. Static pose
