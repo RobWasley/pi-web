@@ -1376,9 +1376,10 @@ export function initPet() {
   stageEl.appendChild(bubbleEl);
   row.appendChild(stageEl);
 
-  // baked in beside the composer: #pet-row is the first child of #composer-row,
-  // so the bread shares the input's row and costs no extra vertical space.
-  $("#composer-row").insertBefore(row, $("#composer"));
+  // The stage band sits directly above #composer-row: the composer's top edge
+  // is the floor he walks on (T16). Inside #composer-wrap so the transient
+  // todos/busy/queue strips keep their place between band and input.
+  $("#composer-wrap").insertBefore(row, $("#composer-row"));
 
   engine.start();
   render();

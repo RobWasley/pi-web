@@ -666,8 +666,11 @@ body.viewer-mode #busy-status { display: none; }
   display: flex; align-items: flex-end; gap: 6px;
   max-width: var(--col-w); margin: 0 auto;
 }
+/* T16 stage band: full-width strip above the composer; the composer's top
+   edge is the floor. Only ever visible when the companion is (pixel mode). */
 #pet-row {
-  flex-shrink: 0; padding: 2px 0 0;
+  flex-shrink: 0; padding: 0;
+  height: 72px; /* canvas CSS height; T16b grows it for jump headroom */
   display: flex; align-items: flex-end;
 }
 .pet-stage { position: relative; display: inline-block; line-height: 0; }
