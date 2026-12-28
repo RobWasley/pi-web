@@ -1077,3 +1077,23 @@ body.pixel-mode .game-xptext { font-family: "Silkscreen", monospace; font-size: 
 body.pixel-mode .game-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); font-family: var(--font-ui); font-size: 15px; }
 body.pixel-mode .game-k { color: var(--text-dim); }
 body.pixel-mode .game-v { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---- T8c: toasts + pixel confetti ---- */
+#toast-wrap {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  z-index: 210; display: flex; flex-direction: column; gap: 8px;
+  align-items: center; pointer-events: none;
+}
+body.pixel-mode .toast {
+  background: var(--sidebar-bg); border: 2px solid var(--border);
+  box-shadow: 3px 3px 0 0 #000; padding: 10px 20px; text-align: center;
+  opacity: 0; transform: translateY(-8px);
+  transition: opacity .18s, transform .18s;
+}
+body.pixel-mode .toast.show { opacity: 1; transform: translateY(0); }
+body.pixel-mode .toast-title { font-family: var(--font-head); font-size: 12px; letter-spacing: .06em; }
+body.pixel-mode .toast-level .toast-title { color: var(--gold); }
+body.pixel-mode .toast-ach .toast-title { color: var(--accent); }
+body.pixel-mode .toast-body { font-family: var(--font-ui); font-size: 15px; color: var(--text-dim); margin-top: 2px; }
+#confetti-wrap { position: fixed; inset: 0; z-index: 200; pointer-events: none; overflow: hidden; }
+body.pixel-mode .cf { position: absolute; top: -24px; }

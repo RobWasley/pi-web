@@ -12,8 +12,76 @@ export function initGameUI() {
   buildModal();
   syncVisibility();
   window.addEventListener("piweb-pixel-mode", syncVisibility);
-  window.addEventListener("piweb-xp", renderHUD);
+  window.addEventListener("piweb-xp", onXp);
   renderHUD();
+}
+
+function onXp(e) {
+  renderHUD();
+  const d = e.detail;
+  // Presentation is pixel-mode only; the engine keeps accruing underneath.
+  if (d.leveledUp && isPixelMode()) {
+    showToast("LEVEL UP", `Lv ${d.level} — ${rankName(d.level)}`, "level");
+    confetti();
+    window.dispatchEvent(new CustomEvent("piweb-celebrate"));
+  }
+}
+
+// ---- toasts (level-up now; achievements/streaks reuse this) ----
+let toastWrap;
+function showToast(title, body, kind) {
+  if (!toastWrap) {
+    toastWrap = el("div");
+    toastWrap.id = "toast-wrap";
+    document.body.appendChild(toastWrap);
+  }
+  const t = el("div", `toast toast-${kind || "info"}`);
+  t.appendChild(el("div", "toast-title", title));
+  if (body) t.appendChild(el("div", "toast-body", body));
+  toastWrap.appendChild(t);
+  requestAnimationFrame(() => t.classList.add("show"));
+  setTimeout(() => {
+    t.classList.remove("show");
+    setTimeout(() => t.remove(), 300);
+  }, 4200);
+}
+
+// ---- pixel confetti: axis-aligned squares raining from the top ----
+function confetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const wrap = el("div");
+  wrap.id = "confetti-wrap";
+  const colors = ["#00e436", "#ffec27", "#29adff", "#ff77a8", "#ff8a3d"];
+  const parts = [];
+  for (let i = 0; i < 44; i++) {
+    const s = el("span", "cf");
+    const size = 4 + Math.floor(Math.random() * 4);
+    s.style.width = s.style.height = `${size}px`;
+    s.style.left = `${Math.random() * 100}%`;
+    s.style.background = colors[i % colors.length];
+    wrap.appendChild(s);
+    parts.push({ el: s, x: 0, y: -24 - Math.random() * 120, vy: 2 + Math.random() * 3, vx: (Math.random() - 0.5) * 1.6 });
+  }
+  document.body.appendChild(wrap);
+  let last = performance.now();
+  const t0 = last;
+  function frame(now) {
+    const dt = Math.min(32, now - last) / 16;
+    last = now;
+    let alive = false;
+    for (const p of parts) {
+      p.vy += 0.12 * dt;
+      p.y += p.vy * dt;
+      p.x += p.vx * dt;
+      if (p.y < innerHeight + 20) alive = true;
+      p.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+      const fadeStart = innerHeight * 0.7;
+      p.el.style.opacity = p.y > fadeStart ? String(Math.max(0, 1 - (p.y - fadeStart) / (innerHeight * 0.3))) : "1";
+    }
+    if (alive && now - t0 < 4000) requestAnimationFrame(frame);
+    else wrap.remove();
+  }
+  requestAnimationFrame(frame);
 }
 
 function syncVisibility() {

@@ -1044,6 +1044,16 @@ function rand([lo, hi]) { return lo + Math.random() * (hi - lo); }
 
 // ---------- rendering ----------
 let engine = null;
+
+// Celebration hook for the game layer (T8c): a happy face + a personality
+// line for a couple of seconds. gameui dispatches piweb-celebrate on
+// level-up (and will for achievements/streaks later).
+export function petCelebrate() {
+  if (!engine) return;
+  const lines = engine.personality?.grumbles?.happy || ["w00t!"];
+  engine.react("happy", 2600, pick(lines));
+}
+window.addEventListener("piweb-celebrate", petCelebrate);
 let canvas, ctx, bubbleEl, stageEl;
 
 function render() {
