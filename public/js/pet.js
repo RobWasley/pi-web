@@ -279,6 +279,8 @@ export function wearPreset(id) {
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
+import { gamePersonalitySwitch, gameSpriteSaved } from "./game.js";
+
 export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
 
 export function getCustomBread() {
@@ -297,6 +299,7 @@ export function getCustomBread() {
 
 export function setCustomBread(sprite) {
   try { localStorage.setItem(BREAD_SPRITE_KEY, JSON.stringify(sprite)); } catch { /* full/blocked */ }
+  gameSpriteSaved();
 }
 
 export function clearCustomBread() {
@@ -725,6 +728,7 @@ export function getPersonality() {
 export function setPersonality(id) {
   if (!PERSONALITIES[id]) return;
   try { localStorage.setItem(PERSONALITY_KEY, id); } catch { /* full/blocked */ }
+  gamePersonalitySwitch();
   if (engine) { engine.personality = PERSONALITIES[id]; engine.applyPersonality(); }
 }
 

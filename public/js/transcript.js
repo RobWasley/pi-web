@@ -6,7 +6,7 @@ import { api } from "./api.js";
 import { renderMarkdown, linkifyImagePaths } from "./markdown.js";
 import { scrollDown } from "./scroll.js";
 import { doPrompt, autoresize } from "./composer.js";
-import { gameFork, gameMessageSent } from "./game.js";
+import { gameEdit, gameFork, gameMessageSent } from "./game.js";
 
 // Per-block expand/collapse. The .body is capped at 150px with its own scroll;
 // this lifts the cap so a long thinking/tool output can be read in full. The
@@ -213,6 +213,7 @@ function startEdit(wrap, bubble, blocks, entryId) {
         body: JSON.stringify({ entryId, text }),
       });
       gameMessageSent(text);
+      gameEdit();
     } catch (e) {
       alert(`Edit failed: ${e.message}`);
       renderTranscript();

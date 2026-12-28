@@ -3,7 +3,7 @@
 // regardless of pixel mode; this layer renders exclusively inside it.
 import { $, el } from "./dom.js";
 import { isPixelMode } from "./pixel.js";
-import { getGameState, xpProgress, rankName } from "./game.js";
+import { getGameState, xpProgress, rankName, getAchievements } from "./game.js";
 
 let hud, hudFill, hudLabel, overlay, panel;
 
@@ -13,6 +13,7 @@ export function initGameUI() {
   syncVisibility();
   window.addEventListener("piweb-pixel-mode", syncVisibility);
   window.addEventListener("piweb-xp", onXp);
+  window.addEventListener("piweb-achievement", onAchievement);
   renderHUD();
 }
 
@@ -27,17 +28,40 @@ function onXp(e) {
   }
 }
 
-// ---- toasts (level-up now; achievements/streaks reuse this) ----
+// ---- badges: 8×8 char-art grids rendered to canvas (T9) ----
+const BADGE_PAL = { o: "#10121f", b: "#00e436", w: "#ffec27", p: "#ff77a8", c: "#29adff" };
+function drawBadge(grid, px) {
+  const cv = document.createElement("canvas");
+  cv.width = 8; cv.height = 8;
+  cv.className = "game-badge";
+  cv.style.width = cv.style.height = `${px}px`;
+  const x = cv.getContext("2d");
+  grid.forEach((row, y) => [...row].forEach((ch, xx) => {
+    if (ch === "." || ch === " ") return;
+    x.fillStyle = BADGE_PAL[ch] || BADGE_PAL.b;
+    x.fillRect(xx, y, 1, 1);
+  }));
+  return cv;
+}
+
+// ---- toasts (level-up, achievements; streaks reuse this later) ----
 let toastWrap;
-function showToast(title, body, kind) {
+function showToast(title, body, kind, badge) {
   if (!toastWrap) {
     toastWrap = el("div");
     toastWrap.id = "toast-wrap";
     document.body.appendChild(toastWrap);
   }
-  const t = el("div", `toast toast-${kind || "info"}`);
-  t.appendChild(el("div", "toast-title", title));
-  if (body) t.appendChild(el("div", "toast-body", body));
+  const t = el("div", `toast toast-${kind || "info"}${badge ? " toast-with-badge" : ""}`);
+  if (badge) {
+    const bw = el("div", "toast-badge");
+    bw.appendChild(drawBadge(badge, 40));
+    t.appendChild(bw);
+  }
+  const tx = el("div", "toast-text");
+  tx.appendChild(el("div", "toast-title", title));
+  if (body) tx.appendChild(el("div", "toast-body", body));
+  t.appendChild(tx);
   toastWrap.appendChild(t);
   requestAnimationFrame(() => t.classList.add("show"));
   setTimeout(() => {
@@ -82,6 +106,13 @@ function confetti() {
     else wrap.remove();
   }
   requestAnimationFrame(frame);
+}
+
+function onAchievement(e) {
+  const a = getAchievements().find((x) => x.id === e.detail.id);
+  if (!a) return;
+  showToast("ACHIEVEMENT UNLOCKED", `${a.name} — ${a.desc}`, "ach", a.grid);
+  window.dispatchEvent(new CustomEvent("piweb-celebrate")); // pet happy wiggle
 }
 
 function syncVisibility() {
@@ -164,8 +195,31 @@ export function openGameModal() {
   row("Exports", st.exports);
   row("Compactions", st.compacts);
   row("@hints used", st.hints);
-  row("Achievements", `${Object.keys(st.achievements).length} unlocked`);
   body.appendChild(rows);
+
+  // T9 trophy case: unlocked badges in colour, locked as dimmed silhouettes
+  const ACH = getAchievements();
+  const unlockedN = Object.keys(st.achievements).length;
+  const achWrap = el("div", "game-ach");
+  achWrap.appendChild(el("div", "game-ach-head", `TROPHIES ${unlockedN}/${ACH.length}`));
+  const achGrid = el("div", "game-ach-grid");
+  const achDetail = el("div", "game-ach-detail", "Click a badge for details.");
+  for (const a of ACH) {
+    const at = st.achievements[a.id];
+    const cell = el("button", `game-ach-cell${at ? "" : " locked"}`);
+    cell.type = "button";
+    cell.title = at ? a.name : "???";
+    cell.appendChild(drawBadge(a.grid, 40));
+    cell.appendChild(el("span", "game-ach-name", at ? a.name : "???"));
+    cell.onclick = () => {
+      achDetail.textContent = at
+        ? `${a.name} — ${a.desc} · unlocked ${new Date(at).toLocaleDateString("en-GB")}`
+        : "??? — keep playing; this one is still hidden.";
+    };
+    achGrid.appendChild(cell);
+  }
+  achWrap.append(achGrid, achDetail);
+  body.appendChild(achWrap);
 
   panel.appendChild(body);
   overlay.classList.remove("hidden");

@@ -1,4 +1,4 @@
-// Pixel-mode gamification engine — XP, levels, ranks, streaks.
+// Pixel-mode gamification engine — XP, levels, ranks, streaks, achievements.
 // Pure state + hooks: presentation (HUD, toasts, confetti, status modal)
 // lives in gameui.js and only renders inside pixel mode. State is
 // per-browser localStorage (piweb-game), versioned, never sent anywhere.
@@ -15,9 +15,11 @@ function defaults() {
     v: GAME_VERSION,
     xp: 0,
     msgs: 0, tools: 0, forks: 0, exports: 0, compacts: 0, hints: 0,
+    edits: 0, todosDone: 0, sprites: 0, personalities: 0, pixelMode: 0,
+    hintSources: [],
     streak: { count: 0, lastDay: null },
     firstOfDayDay: null,
-    achievements: {}, // id -> ISO timestamp (filled by T9)
+    achievements: {}, // id -> ISO timestamp
   };
 }
 
@@ -99,18 +101,90 @@ function updateStreak() {
   s.lastDay = today;
 }
 
-// ---- hooks (called from composer/transcript/events/export/stats) ----
+// ---- hooks (called from composer/transcript/events/export/stats/pet/pixel/todos) ----
 export function gameMessageSent(text = "") {
   state.msgs++;
   addXp(5);
-  if (/(^|\s)@([A-Za-z0-9_-]+)/.test(text)) { state.hints++; addXp(2); }
+  for (const m of text.matchAll(/(^|\s)@([A-Za-z0-9_-]+)/g)) {
+    state.hints++;
+    if (!state.hintSources.includes(m[2])) state.hintSources.push(m[2]);
+    addXp(2);
+  }
   firstOfDayBonus();
   updateStreak();
   save();
+  checkAchievements({ hour: new Date().getHours() });
 }
 
-export function gameToolDone() { state.tools++; addXp(2); save(); }
-export function gameTurnSettled() { addXp(10); save(); }
-export function gameFork() { state.forks++; addXp(5); save(); }
-export function gameExport() { state.exports++; addXp(5); save(); }
-export function gameCompact() { state.compacts++; addXp(5); save(); }
+export function gameToolDone() { state.tools++; addXp(2); save(); checkAchievements(); }
+export function gameTurnSettled() { addXp(10); save(); checkAchievements(); }
+export function gameFork() { state.forks++; addXp(5); save(); checkAchievements(); }
+export function gameExport() { state.exports++; addXp(5); save(); checkAchievements(); }
+export function gameCompact() { state.compacts++; addXp(5); save(); checkAchievements(); }
+export function gameEdit() { state.edits++; save(); checkAchievements(); }
+export function gameTodoDone() { state.todosDone++; save(); checkAchievements(); }
+export function gameSpriteSaved() { state.sprites++; save(); checkAchievements(); }
+export function gamePersonalitySwitch() { state.personalities++; save(); checkAchievements(); }
+export function gamePixelModeOn() { state.pixelMode++; save(); checkAchievements(); }
+
+// ---- achievements (T9) ----
+// 8×8 two-colour pixel badges, char-art: '.' transparent, 'o' outline,
+// 'b' accent, 'w' gold, 'p' pink, 'c' cyan. Streak tiers reuse the flame
+// motif with different accents. `when(state, ctx)` gates each unlock;
+// ctx carries transient context (message hour) that isn't persisted.
+const FLAME = (accent) => [
+  `...${accent}....`, `..${accent}${accent}....`, `..${accent}${accent}${accent}...`, `.${accent}${accent}${accent}${accent}${accent}...`,
+  `.${accent}${accent}o${accent}${accent}${accent}..`, `.${accent}${accent}o${accent}${accent}${accent}..`,
+  `..${accent}${accent}${accent}${accent}...`, `...${accent}....`,
+];
+export const ACH = [
+  { id: "first_steps", name: "First Steps", desc: "Send your first message", when: (s) => s.msgs >= 1,
+    grid: ["........", "..ooo...", "..obo...", "..obo...", "..obbo..", "..obbbbo", "..oooooo", "........"] },
+  { id: "chatty", name: "Chatty", desc: "Send 50 messages", when: (s) => s.msgs >= 50,
+    grid: [".oooooo.", ".obbbbo.", ".obbbbo.", ".oooooo.", "...obo..", "..obo...", "........", "........"] },
+  { id: "centurion", name: "Centurion", desc: "Send 100 messages", when: (s) => s.msgs >= 100,
+    grid: [".oooooo.", ".obbbbo.", ".obwbbo.", ".obbbbo.", "..obbo..", "..obbo..", "...oo...", "........"] },
+  { id: "toolsmith", name: "Toolsmith", desc: "Complete 100 tool calls", when: (s) => s.tools >= 100,
+    grid: [".oo.....", "obbo....", "obbo....", ".obbo...", "..obbo..", "...obbo.", "....obbo", ".....oo."] },
+  { id: "brancher", name: "Brancher", desc: "Fork a session", when: (s) => s.forks >= 1,
+    grid: [".o...o..", ".o...o..", ".oo.oo..", "...o....", "...o....", "...o....", "........", "........"] },
+  { id: "editor", name: "Editor", desc: "Edit and resend a message", when: (s) => s.edits >= 1,
+    grid: ["......oo", ".....obo", "....obo.", "...obo..", "..obo...", ".obo....", ".ooo....", "........"] },
+  { id: "publisher", name: "Publisher", desc: "Export a transcript", when: (s) => s.exports >= 1,
+    grid: ["..oooo..", "..obbo..", "..obbo..", "..obbo..", "..obbo..", "..oooo..", "........", "........"] },
+  { id: "tidy_mind", name: "Tidy Mind", desc: "Compact a session", when: (s) => s.compacts >= 1,
+    grid: ["...o....", "...o....", "...o....", "..ooo...", ".obbbbo.", "obbbbbbo", "obbbbbbo", ".oooooo."] },
+  { id: "taskmaster", name: "Taskmaster", desc: "Complete a todo list", when: (s) => s.todosDone >= 1,
+    grid: ["..oooo..", "..owwo..", ".oooooo.", ".obbbbo.", ".obbwbo.", ".obwwbo.", ".obbwbo.", ".oooooo."] },
+  { id: "night_owl", name: "Night Owl", desc: "Chat between midnight and 5am", when: (s, c) => c.hour >= 0 && c.hour < 5,
+    grid: [".o....o.", ".oboobo.", ".obbbbo.", ".obwbwo.", ".obbbbo.", ".obbbbo.", ".o.bb.o.", "........"] },
+  { id: "early_bird", name: "Early Bird", desc: "Chat between 5 and 7am", when: (s, c) => c.hour >= 5 && c.hour < 7,
+    grid: ["o......o", "oo....oo", ".ob..bo.", ".obbbbo.", "..obbo..", "...oo...", "........", "........"] },
+  { id: "explorer", name: "Explorer", desc: "Use three different @hint sources", when: (s) => s.hintSources.length >= 3,
+    grid: ["..ooo...", ".occcco.", ".occcco.", "..ooo.o.", "......oo", "........", "........", "........"] },
+  { id: "custom_fit", name: "Custom Fit", desc: "Save a custom sprite", when: (s) => s.sprites >= 1,
+    grid: ["......oo", ".....opo", "....opo.", "...opo..", "..opo...", ".oppo...", ".obbo...", "..oo...."] },
+  { id: "expressionist", name: "Expressionist", desc: "Switch your pet's personality", when: (s) => s.personalities >= 1,
+    grid: ["..oooo..", ".obbbbo.", ".obobbo.", ".obbbbo.", ".obwwbo.", ".obbbbo.", "..oooo..", "........"] },
+  { id: "pixel_devotee", name: "Pixel Devotee", desc: "Turn on pixel mode", when: (s) => s.pixelMode >= 1,
+    grid: [".oooooo.", ".obbbbo.", ".obbbbo.", ".oooooo.", "...oo...", "..oooo..", "........", "........"] },
+  { id: "streak_3", name: "Streak 3", desc: "Three days in a row", when: (s) => s.streak.count >= 3, grid: FLAME("b") },
+  { id: "streak_7", name: "Streak 7", desc: "A week of days", when: (s) => s.streak.count >= 7, grid: FLAME("w") },
+  { id: "streak_30", name: "Streak 30", desc: "A month of days", when: (s) => s.streak.count >= 30, grid: FLAME("p") },
+  { id: "level_10", name: "Kernel Lord", desc: "Reach level 10", when: (s) => levelForXp(s.xp) >= 10,
+    grid: ["........", ".w.w.w..", ".w.w.w..", ".wwwww..", ".wwwww..", ".wpwwwp.", ".wwwww..", "........"] },
+];
+
+function checkAchievements(ctx = {}) {
+  for (const a of ACH) {
+    if (state.achievements[a.id]) continue;
+    let ok = false;
+    try { ok = a.when(state, ctx); } catch { ok = false; }
+    if (ok) {
+      state.achievements[a.id] = new Date().toISOString();
+      window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
+    }
+  }
+}
+
+export function getAchievements() { return ACH; }

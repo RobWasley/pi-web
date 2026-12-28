@@ -5,6 +5,7 @@
 // rebuilds from message history (apply.js → syncTodosFromState).
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
+import { gameTodoDone } from "./game.js";
 
 let current = null; // { todos: [{id, text, done}], nextId }
 let collapsed = localStorage.getItem("piweb-todos-collapsed") === "1";
@@ -38,6 +39,7 @@ export function syncTodosFromState() {
     }
   }
   const allDone = current?.todos?.length && current.todos.every((t) => t.done);
+  if (allDone) gameTodoDone();
   renderTodos();
   // A completed list loaded from history shouldn't reappear stale (e.g. page
   // reload after the run settled); incomplete lists stay visible.
