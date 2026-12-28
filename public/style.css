@@ -995,3 +995,29 @@ body.pixel-mode #viewer-banner { border-bottom-width: 2px; }
 body.pixel-mode #viewer-banner .viewer-title { font-family: var(--font-head); font-size: 10px; }
 body.pixel-mode #viewer-banner .viewer-note { font-family: var(--font-ui); font-size: 14px; font-style: normal; }
 body.pixel-mode #viewer-banner button { border: 2px solid var(--border); padding: 3px 8px; }
+
+/* ---- T7: ambience — CRT scanlines + background dither ---- */
+
+/* Faint checkerboard dither on the page background — retro-gradient feel.
+   Alpha is low enough to be felt rather than seen. */
+body.pixel-mode {
+  background-image: repeating-conic-gradient(rgba(255, 255, 255, 0.025) 0% 25%, transparent 0% 50%);
+  background-size: 4px 4px;
+}
+
+/* CRT scanlines over everything, modals and lightbox included. Static —
+   no flicker or animation, so prefers-reduced-motion is satisfied by
+   construction. pointer-events: none keeps the whole UI clickable. */
+body.pixel-mode::after {
+  content: "";
+  position: fixed; inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.14) 0px,
+    rgba(0, 0, 0, 0.14) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
