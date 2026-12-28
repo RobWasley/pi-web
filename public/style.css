@@ -45,6 +45,34 @@ a:hover { color: #6fdfc0; text-decoration: underline; }
   max-width: var(--col-w); margin: 0 auto 6px;
   display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
 }
+/* Sticky todos widget above the composer (todo extension state) */
+#todos-widget {
+  max-width: var(--col-w); margin: 0 auto 6px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; padding: 6px 10px;
+}
+#todos-widget.hidden { display: none; }
+.todos-head { display: flex; align-items: center; gap: 8px; }
+.todos-toggle {
+  background: none; border: none; color: var(--text-dim);
+  cursor: pointer; padding: 0 2px; font-size: 12px;
+}
+.todos-title { font-size: 12px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.todos-bar {
+  flex: 1; height: 4px; border-radius: 2px;
+  background: var(--border); overflow: hidden;
+}
+.todos-fill { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width .2s; }
+.todos-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.todos-item {
+  display: flex; gap: 6px; align-items: baseline;
+  font-size: 13px; line-height: 1.5;
+}
+.todos-check { color: var(--text-dim); flex-shrink: 0; }
+.todos-item.done .todos-check { color: var(--accent); }
+.todos-id { color: var(--text-dim); font-size: 11px; flex-shrink: 0; }
+.todos-item.done .todos-text { color: var(--text-dim); text-decoration: line-through; }
+.todos-text { min-width: 0; overflow-wrap: anywhere; }
 .chip.queued {
   background: var(--panel); border: 1px dashed var(--border);
   color: var(--text-dim); font-style: italic; max-width: 85%;

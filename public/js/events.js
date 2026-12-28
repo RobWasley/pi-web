@@ -11,6 +11,7 @@ import { renderQueue } from "./composer.js";
 import { runFinishedNotify } from "./notify.js";
 import { scrollDown } from "./scroll.js";
 import { applyState } from "./apply.js";
+import { todoEvent, hideTodosOnSettle } from "./todos.js";
 import { petEvent } from "./pet.js";
 
 function startLiveAssistant() {
@@ -61,6 +62,7 @@ function handleEvent(ev) {
       app.queuedPrompts = [];
       renderQueue();
       fetchStats(); // context usage + compaction count change after a run
+      hideTodosOnSettle(); // dismiss the stale todos widget once the run ends
       syncUserEntryIds(); // give the just-sent user bubble its edit button
       if (app.notifyEnabled && dur > 3000) runFinishedNotify();
       break;
@@ -142,6 +144,7 @@ function handleEvent(ev) {
       break;
     }
     case "tool_execution_end": {
+      todoEvent(ev); // todo tool also feeds the sticky widget above the composer
       const body = app.live?.toolEls?.[ev.toolCallId];
       if (!body) break;
       body.querySelectorAll(".running").forEach((n) => n.classList.remove("running"));

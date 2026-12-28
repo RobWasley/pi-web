@@ -8,6 +8,7 @@ import { setModelChip, setThinkingChip, currentTitle } from "./chips.js";
 import { setBusy } from "./busy.js";
 import { forceBottom } from "./scroll.js";
 import { fetchStats } from "./stats.js";
+import { syncTodosFromState } from "./todos.js";
 
 export function applyState(next) {
   if (app.viewerMode) return; // a read-only view is on screen; don't clobber it
@@ -21,4 +22,5 @@ export function applyState(next) {
   setBusy(app.state.busy);
   forceBottom(); // land at the newest message, not the top
   fetchStats();
+  syncTodosFromState(); // rebuild the todos widget from message history
 }

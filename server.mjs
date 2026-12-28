@@ -423,6 +423,11 @@ function serMessage(m) {
     out.toolCallId = m.toolCallId;
     out.toolName = m.toolName;
     out.isError = !!m.isError;
+    // todo tool: pass the list state through so the client can render the
+    // sticky todos widget (extensions/todo.ts stores it in tool result details)
+    if (m.toolName === "todo" && m.details && Array.isArray(m.details.todos)) {
+      out.details = { todos: m.details.todos, nextId: m.details.nextId };
+    }
     out.content = (m.content || []).map((c) =>
       c.type === "text" ? { type: "text", text: truncate(c.text) } : { type: c.type, note: "[non-text]" },
     );
