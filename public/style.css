@@ -716,10 +716,9 @@ body.bread-on #busy-status { display: none; }
 body:not(.bread-on) #pet-row { display: none; }
 /* Companion/sound/personality settings only exist in pixel mode (tied 2026-12-28) */
 body:not(.pixel-mode) .set-pixel-only { display: none; }
-/* small screens: keep the strip but trim side padding */
-@media (max-width: 720px) {
-  #pet-canvas { width: 96px; height: 43px; }
-}
+/* (the old 96x43 mobile pet-canvas rule is gone: it pinned the band to a
+   smushed corner on phones. The canvas now fills the band at every width —
+   see #pet-canvas above.) */
 
 /* ============================================================
    Pixel mode — full pixel-art theme (Settings ▸ Appearance ▸
