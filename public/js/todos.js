@@ -66,6 +66,23 @@ export function renderTodos() {
 
   const todos = current.todos;
   const done = todos.filter((t) => t.done).length;
+  const pct = todos.length ? Math.round((done / todos.length) * 100) : 0;
+
+  // Minimised: just the progress bar — a thin strip, click to expand.
+  if (collapsed) {
+    const bar = el("span", "todos-bar todos-min-bar");
+    bar.title = `Todos ${done}/${todos.length} — click to expand`;
+    const fill = el("span", "todos-fill");
+    fill.style.width = `${pct}%`;
+    bar.appendChild(fill);
+    bar.onclick = () => {
+      collapsed = false;
+      localStorage.setItem("piweb-todos-collapsed", "0");
+      renderTodos();
+    };
+    w.appendChild(bar);
+    return;
+  }
 
   const head = el("div", "todos-head");
   const toggle = el("button", "todos-toggle", collapsed ? "▸" : "▾");
@@ -82,7 +99,7 @@ export function renderTodos() {
 
   const bar = el("span", "todos-bar");
   const fill = el("span", "todos-fill");
-  fill.style.width = todos.length ? `${Math.round((done / todos.length) * 100)}%` : "0%";
+  fill.style.width = `${pct}%`;
   bar.appendChild(fill);
   head.appendChild(bar);
   w.appendChild(head);

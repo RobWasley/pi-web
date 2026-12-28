@@ -67,7 +67,9 @@ a:hover { color: #6fdfc0; text-decoration: underline; }
   background: var(--border); overflow: hidden;
 }
 .todos-fill { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width .2s; }
-.todos-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.todos-list { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; max-height: min(30vh, 240px); overflow-y: auto; }
+/* Minimised state: the bar alone, thicker for a comfortable click target */
+.todos-min-bar { display: block; width: 100%; height: 10px; cursor: pointer; }
 .todos-item {
   display: flex; gap: 6px; align-items: baseline;
   font-size: 13px; line-height: 1.5;
