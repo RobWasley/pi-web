@@ -44,6 +44,13 @@ function toolResultFor(id) {
   return null;
 }
 
+// Live thinking has no per-block usage (the SDK only reports it at
+// message_end), so we estimate: ~4 chars per token. Deliberately rough —
+// the point is a sense of "how much is it thinking", not billing accuracy.
+export function estThinkingTokens(text) {
+  return Math.ceil((text?.length ?? 0) / 4);
+}
+
 function renderBlock(container, block) {
   if (block.type === "text") {
     const div = el("div", "markdown");
@@ -54,6 +61,9 @@ function renderBlock(container, block) {
     if (viewSettings.expandThink) d.open = true;
     const ts = el("summary");
     withIcon(ts, "bulb", block.redacted ? "Thinking (redacted)" : "Thinking");
+    const tok = el("span", "think-tok", `~${fmtTokens(estThinkingTokens(block.thinking))} tok`);
+    tok.title = "Estimated tokens in this thinking block (~4 chars/token)";
+    ts.appendChild(tok);
     d.appendChild(ts);
     addBlockExpand(d);
     d.appendChild(el("div", "body", block.thinking || ""));

@@ -6,6 +6,7 @@ import { api, clientId } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 import { setBusy } from "./busy.js";
 import { addMessage, addErrorWithRetry, addBlockExpand, renderCompactionNote, groupToolWall, applyTailScroll, syncUserEntryIds } from "./transcript.js";
+import { fmtTokens } from "./dom.js";
 import { fetchStats } from "./stats.js";
 import { renderQueue } from "./composer.js";
 import { runFinishedNotify } from "./notify.js";
@@ -86,11 +87,17 @@ function handleEvent(ev) {
           if (viewSettings.expandThink) app.live.thinkingEl.open = true;
           const ts = el("summary");
           withIcon(ts, "bulb", "Thinking");
+          const tok = el("span", "think-tok");
+          tok.title = "Estimated tokens in this thinking block (~4 chars/token)";
+          ts.appendChild(tok);
           app.live.thinkingEl.appendChild(ts);
           addBlockExpand(app.live.thinkingEl);
           app.live.thinkingEl.appendChild(el("div", "body"));
           app.live.msgEl.prepend(app.live.thinkingEl);
+          app.live.thinkingChars = 0;
         }
+        app.live.thinkingChars += ae.delta.length;
+        app.live.thinkingEl.querySelector(".think-tok").textContent = `~${fmtTokens(Math.ceil(app.live.thinkingChars / 4))} tok`;
         app.live.thinkingEl.querySelector(".body").textContent += ae.delta;
         if (viewSettings.tail && app.live.thinkingEl.open) {
           const b = app.live.thinkingEl.querySelector(".body");

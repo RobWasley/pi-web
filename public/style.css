@@ -380,6 +380,8 @@ details.block .body {
   max-height: 150px; overflow-y: auto;
 }
 details.block.tool summary { font-family: ui-monospace, monospace; }
+/* Live token estimate in the Thinking heading (see transcript.js estThinkingTokens) */
+.think-tok { margin-left: 8px; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 /* Grouped wall of consecutive tool-only messages (see groupToolWall) */
 details.tool-group > .msg-meta { padding: 2px 12px 6px; }
 
