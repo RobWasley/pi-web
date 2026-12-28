@@ -909,3 +909,40 @@ body.pixel-mode .compact-label {
 
 /* Lightbox: framed like a cartridge label */
 body.pixel-mode #lightbox img { border: 2px solid var(--border); box-shadow: 4px 4px 0 0 #000; }
+
+/* ---- T5: composer — input panel, buttons, chips, menus, busy line ---- */
+
+/* Composer: framed input panel with a hard shadow, accent when focused */
+body.pixel-mode #composer {
+  border: 2px solid var(--border);
+  box-shadow: 3px 3px 0 0 #07080f;
+}
+body.pixel-mode #composer:focus-within { border-color: var(--accent); }
+body.pixel-mode #input::placeholder { color: var(--text-dim); opacity: .85; }
+
+/* Composer icon buttons (paperclip, steer, queue, stop) as pixel boxes */
+body.pixel-mode #composer button { border: 2px solid var(--border); padding: 6px 8px; }
+body.pixel-mode #composer button:hover { color: var(--accent); border-color: var(--accent); background: var(--panel-hover); }
+body.pixel-mode #composer button:active { transform: translate(1px, 1px); }
+body.pixel-mode #stop-btn { color: var(--error); border-color: var(--error); }
+
+/* @hint / slash menus: hard shadow, game-menu rows with accent block */
+body.pixel-mode #hint-menu { border: 2px solid var(--border); box-shadow: 3px 3px 0 0 #07080f; }
+body.pixel-mode .hint-item { font-family: var(--font-ui); font-size: 15px; border-left: 3px solid transparent; }
+body.pixel-mode .hint-item.active { background: var(--panel-hover); border-left-color: var(--accent); }
+body.pixel-mode .hint-token { font-family: var(--font-head); font-size: 9px; color: var(--accent); }
+body.pixel-mode .hint-token.raw { color: var(--text-dim); }
+body.pixel-mode .hint-desc { font-size: 13px; }
+
+/* Attachment + queue chips: bordered HUD chips */
+body.pixel-mode .chip { border: 1px solid var(--border); font-size: 11px; }
+body.pixel-mode .chip.queued { border-style: dashed; }
+
+/* Busy line: loading-screen uppercase */
+body.pixel-mode #busy-verb { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+
+/* Context bar reads as an HP/MP gauge */
+body.pixel-mode #ctx-bar { border: 1px solid var(--border); height: 8px; }
+
+/* Transient notices get the frame too */
+body.pixel-mode .notice { border-width: 2px; box-shadow: 2px 2px 0 0 #07080f; }
