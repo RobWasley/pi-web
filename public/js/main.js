@@ -22,6 +22,7 @@ import { initMetrics, closeMetrics } from "./metrics.js";
 import { initSettings, closeSettings } from "./settings.js";
 import { initPet } from "./pet.js";
 import { initPixel } from "./pixel.js";
+import { initGameUI, closeGameModal } from "./gameui.js";
 
 function initGlobalUI() {
   // ---------- image lightbox ----------
@@ -39,6 +40,7 @@ function initGlobalUI() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (app.viewerMode) { viewerExit(); return; }
+      if (!$("#game-overlay").classList.contains("hidden")) { closeGameModal(); return; }
       if (!$("#metrics-overlay").classList.contains("hidden")) { closeMetrics(); return; }
       if (!$("#settings-overlay").classList.contains("hidden")) { closeSettings(); return; }
       if (!$("#model-menu").classList.contains("hidden")) { $("#model-menu").classList.add("hidden"); return; }
@@ -74,6 +76,7 @@ function main() {
   initMetrics();
   initSettings();
   initPet();
+  initGameUI();
   initGlobalUI();
 
   connectSSE();

@@ -1046,3 +1046,34 @@ body.pixel-mode #empty-hint h1 {
   letter-spacing: .06em; line-height: 2;
   text-shadow: 0 3px 0 #7e2553, 0 6px 0 #4a1533, 3px 3px 0 #7e2553, 3px 6px 0 #4a1533;
 }
+
+/* ---- T8b: game HUD + status modal ---- */
+body:not(.pixel-mode) #game-hud { display: none; }
+body.pixel-mode #game-hud {
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 8px; cursor: pointer;
+}
+body.pixel-mode .hud-bar { flex: 1; height: 8px; border: 1px solid var(--border); background: var(--panel); overflow: hidden; }
+body.pixel-mode .hud-fill { display: block; height: 100%; width: 0%; background: var(--gold); transition: width .3s; }
+body.pixel-mode .hud-label { font-family: "Silkscreen", monospace; font-size: 9px; color: var(--text-dim); white-space: nowrap; }
+body.pixel-mode #game-hud:hover .hud-label { color: var(--gold); }
+
+#game-overlay { position: fixed; inset: 0; z-index: 65; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+body.pixel-mode #game-modal {
+  background: var(--sidebar-bg); border: 2px solid var(--border);
+  box-shadow: 4px 4px 0 0 #000; width: min(420px, 100%);
+  max-height: 85vh; overflow-y: auto;
+}
+body.pixel-mode .game-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 2px solid var(--border); }
+body.pixel-mode .game-title { font-family: var(--font-head); font-size: 13px; color: var(--gold); letter-spacing: .08em; }
+body.pixel-mode .game-close { border: 2px solid var(--border); background: none; color: var(--text-dim); cursor: pointer; padding: 3px 7px; font-family: var(--font-head); font-size: 10px; }
+body.pixel-mode .game-close:hover { color: var(--error); border-color: var(--error); }
+body.pixel-mode .game-body { padding: 16px; }
+body.pixel-mode .game-lv { font-family: var(--font-head); font-size: 20px; color: var(--text); text-shadow: 0 3px 0 #4a1533; }
+body.pixel-mode .game-rank { font-family: var(--font-ui); font-size: 17px; color: var(--gold); margin: 4px 0 12px; }
+body.pixel-mode .game-xpbar { height: 10px; border: 1px solid var(--border); background: var(--panel); overflow: hidden; }
+body.pixel-mode .game-xpfill { display: block; height: 100%; background: var(--gold); }
+body.pixel-mode .game-xptext { font-family: "Silkscreen", monospace; font-size: 10px; color: var(--text-dim); margin: 6px 0 14px; }
+body.pixel-mode .game-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); font-family: var(--font-ui); font-size: 15px; }
+body.pixel-mode .game-k { color: var(--text-dim); }
+body.pixel-mode .game-v { color: var(--text); font-variant-numeric: tabular-nums; }
