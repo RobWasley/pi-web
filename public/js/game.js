@@ -132,7 +132,7 @@ export function gamePixelModeOn() { state.pixelMode++; save(); checkAchievements
 // 'b' accent, 'w' gold, 'p' pink, 'c' cyan. Streak tiers reuse the flame
 // motif with different accents. `when(state, ctx)` gates each unlock;
 // ctx carries transient context (message hour) that isn't persisted.
-const FLAME = (accent) => [
+export const flameGrid = (accent) => [
   `...${accent}....`, `..${accent}${accent}....`, `..${accent}${accent}${accent}...`, `.${accent}${accent}${accent}${accent}${accent}...`,
   `.${accent}${accent}o${accent}${accent}${accent}..`, `.${accent}${accent}o${accent}${accent}${accent}..`,
   `..${accent}${accent}${accent}${accent}...`, `...${accent}....`,
@@ -168,9 +168,10 @@ export const ACH = [
     grid: ["..oooo..", ".obbbbo.", ".obobbo.", ".obbbbo.", ".obwwbo.", ".obbbbo.", "..oooo..", "........"] },
   { id: "pixel_devotee", name: "Pixel Devotee", desc: "Turn on pixel mode", when: (s) => s.pixelMode >= 1,
     grid: [".oooooo.", ".obbbbo.", ".obbbbo.", ".oooooo.", "...oo...", "..oooo..", "........", "........"] },
-  { id: "streak_3", name: "Streak 3", desc: "Three days in a row", when: (s) => s.streak.count >= 3, grid: FLAME("b") },
-  { id: "streak_7", name: "Streak 7", desc: "A week of days", when: (s) => s.streak.count >= 7, grid: FLAME("w") },
-  { id: "streak_30", name: "Streak 30", desc: "A month of days", when: (s) => s.streak.count >= 30, grid: FLAME("p") },
+  { id: "streak_3", name: "Streak 3", desc: "Three days in a row", when: (s) => s.streak.count >= 3, grid: flameGrid("b") },
+  { id: "streak_7", name: "Streak 7", desc: "A week of days", when: (s) => s.streak.count >= 7, grid: flameGrid("w") },
+  { id: "streak_30", name: "Streak 30", desc: "A month of days", when: (s) => s.streak.count >= 30, grid: flameGrid("p") },
+  { id: "streak_100", name: "Eternal Flame", desc: "A hundred days in a row", when: (s) => s.streak.count >= 100, grid: flameGrid("c") },
   { id: "level_10", name: "Kernel Lord", desc: "Reach level 10", when: (s) => levelForXp(s.xp) >= 10,
     grid: ["........", ".w.w.w..", ".w.w.w..", ".wwwww..", ".wwwww..", ".wpwwwp.", ".wwwww..", "........"] },
 ];

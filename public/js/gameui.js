@@ -3,9 +3,10 @@
 // regardless of pixel mode; this layer renders exclusively inside it.
 import { $, el } from "./dom.js";
 import { isPixelMode } from "./pixel.js";
-import { getGameState, xpProgress, rankName, getAchievements } from "./game.js";
+import { getGameState, xpProgress, rankName, getAchievements, flameGrid } from "./game.js";
 
 let hud, hudFill, hudLabel, overlay, panel;
+let hudFlame, hudFlameCanvas, hudFlameCount, hudFlameTier = null;
 
 export function initGameUI() {
   buildHud();
@@ -112,6 +113,7 @@ function onAchievement(e) {
   const a = getAchievements().find((x) => x.id === e.detail.id);
   if (!a) return;
   showToast("ACHIEVEMENT UNLOCKED", `${a.name} — ${a.desc}`, "ach", a.grid);
+  if (a.id.startsWith("streak_")) confetti(); // streak milestones deserve confetti
   window.dispatchEvent(new CustomEvent("piweb-celebrate")); // pet happy wiggle
 }
 
@@ -126,11 +128,16 @@ function buildHud() {
   hud = el("div");
   hud.id = "game-hud";
   hud.className = "hidden";
+  hudFlame = el("span", "hud-flame hidden");
+  hudFlameCanvas = document.createElement("canvas");
+  hudFlameCanvas.width = 8; hudFlameCanvas.height = 8;
+  hudFlameCount = el("span", "hud-flame-count", "");
+  hudFlame.append(hudFlameCanvas, hudFlameCount);
   const bar = el("span", "hud-bar");
   hudFill = el("span", "hud-fill");
   bar.appendChild(hudFill);
   hudLabel = el("span", "hud-label");
-  hud.append(bar, hudLabel);
+  hud.append(hudFlame, bar, hudLabel);
   hud.onclick = openGameModal;
   const footer = $("#sidebar-footer");
   footer.insertBefore(hud, footer.firstChild);
@@ -142,6 +149,23 @@ function renderHUD() {
   const p = xpProgress(st.xp);
   hudFill.style.width = `${pct(p.into, p.req)}%`;
   hudLabel.textContent = `LV ${p.level} · ${rankName(p.level)}`;
+  // streak flame: hidden at 0, colour heats up with the tier
+  const sc = st.streak.count;
+  hudFlame.classList.toggle("hidden", sc < 1);
+  if (sc >= 1) {
+    const tier = sc >= 100 ? "c" : sc >= 30 ? "p" : sc >= 7 ? "w" : "b";
+    if (tier !== hudFlameTier) {
+      hudFlameTier = tier;
+      const x = hudFlameCanvas.getContext("2d");
+      x.clearRect(0, 0, 8, 8);
+      flameGrid(tier).forEach((row, y) => [...row].forEach((ch, xx) => {
+        if (ch === ".") return;
+        x.fillStyle = BADGE_PAL[ch] || BADGE_PAL.b;
+        x.fillRect(xx, y, 1, 1);
+      }));
+    }
+    hudFlameCount.textContent = `×${sc}`;
+  }
   hud.title = `${st.xp} XP — ${p.into}/${p.req} to Lv ${p.level + 1} (${rankName(p.level + 1)}) · streak ${st.streak.count} day${st.streak.count === 1 ? "" : "s"}`;
 }
 
