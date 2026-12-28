@@ -702,15 +702,19 @@ const TROPHY_SHELF = [
   "k......k",
 ];
 
-// Lv4: whiteboard (office wall) — marker lines on a white board
+// Lv4: whiteboard (office wall) — a big board with marker scribbles,
+// centred on the office wall (T24: was a 7px poster crammed at the door)
 const POSTER = [
-  "kkkkkkk",
-  "kwwwwwk",
-  "k.sss.k",
-  "kwwwwwk",
-  "k.qq..k",
-  "kwwwwwk",
-  "kkkkkkk",
+  "kkkkkkkkkkkk",
+  "kwwwwwwwwwwk",
+  "kwwsswwwwwwk",
+  "kwwwwwwwwwwk",
+  "kwwwwqqqwwwk",
+  "kwwwwwwwwwwk",
+  "kwsswwwwwwwk",
+  "kwwwwwqqwwwk",
+  "kwwwwwwwwwwk",
+  "kkkkkkkkkkkk",
 ];
 
 // Lv3: a second monitor stacked over the first (office)
@@ -858,7 +862,7 @@ function drawFurniture(ctx, now, coffee) {
   drawWallWindow(ctx, Math.max(1, Math.floor((s - 14) / 2)), 1, now);
   if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
   else drawWallWindow(ctx, officeWinX, 1, now);
-  if (lvl >= 4) drawPoster(ctx, s + 4, 2);
+  if (lvl >= 4) drawPoster(ctx, officeWinX - 19, 1);
   // floor pieces, back to front: bed far left, fishbowl beside it, then the
   // unlockables working towards the door
   const plantX = Math.max(Math.floor(s * 0.30), 37);
@@ -870,7 +874,7 @@ function drawFurniture(ctx, now, coffee) {
   if (lvl >= 3 && s >= 50) drawPlant(ctx, plantX);
   if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) + 11); }
   drawFishbowl(ctx, 22, now);
-  if (lvl >= 6) drawTrophyShelf(ctx, s + 6, streak, now);
+  if (lvl >= 6) drawTrophyShelf(ctx, officeWinX + 19, streak, now);
   if (lvl >= 2) drawLamp(ctx, lvl);
   if (lvl >= 3) drawSecondMonitor(ctx);
   if (lvl >= 10) drawSideScreen(ctx);
