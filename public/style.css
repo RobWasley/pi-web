@@ -11,6 +11,10 @@
   --error: #ef5350;
   --radius: 12px;
   --col-w: 100rem; /* transcript + composer column width */
+  /* Font stacks — overridden wholesale by body.pixel-mode (see end of file) */
+  --font-ui: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-head: inherit; /* base theme has no separate display face */
+  --font-mono: ui-monospace, "Cascadia Mono", monospace;
 }
 * { box-sizing: border-box; }
 /* Links: the browser default deep blue is unreadable on the dark theme */
@@ -82,7 +86,7 @@ html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.6 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  font: 15px/1.6 var(--font-ui);
 }
 #app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
 
@@ -199,7 +203,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 #session-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-meta {
   font-size: 12px; color: var(--text-dim); margin-top: 3px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   display: flex; align-items: center; gap: 6px;
 }
 .msg-meta .copy-btn {
@@ -214,7 +218,7 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
   max-width: var(--col-w); margin: 7px auto 0;
   display: flex; align-items: center; justify-content: center; gap: 10px;
   font-size: 12px; color: var(--text-dim);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
 }
 #ctx-wrap { display: inline-flex; align-items: center; gap: 7px; }
 #ctx-bar {
@@ -376,10 +380,10 @@ details.block[open] summary::before { content: "▾ "; }
 details.block .body {
   padding: 8px 12px; border-top: 1px solid var(--border);
   color: var(--text-dim); white-space: pre-wrap; word-wrap: break-word;
-  font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 12.5px;
+  font-family: var(--font-mono); font-size: 12.5px;
   max-height: 150px; overflow-y: auto;
 }
-details.block.tool summary { font-family: ui-monospace, monospace; }
+details.block.tool summary { font-family: var(--font-mono); }
 /* Live token estimate in the Thinking heading (see transcript.js estThinkingTokens) */
 .think-tok { margin-left: 8px; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 /* Grouped wall of consecutive tool-only messages (see groupToolWall) */
@@ -689,3 +693,84 @@ body:not(.bread-on) #pet-row { display: none; }
 @media (max-width: 720px) {
   #pet-canvas { width: 96px; height: 43px; }
 }
+
+/* ============================================================
+   Pixel mode — full pixel-art theme (Settings ▸ Appearance ▸
+   Pixel mode). Per-browser (localStorage `piweb-pixel-mode`,
+   default off); body.pixel-mode is toggled by js/pixel.js.
+   Fonts vendored under public/fonts (all OFL, licenses alongside).
+   ============================================================ */
+@font-face { font-family: "Press Start 2P"; src: url("fonts/PressStart2P-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Jersey 15"; src: url("fonts/Jersey15-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "VT323"; src: url("fonts/VT323-Regular.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Silkscreen"; src: url("fonts/Silkscreen-Regular.ttf") format("truetype"); font-display: swap; }
+
+body.pixel-mode {
+  /* PICO-8-flavoured palette on an indigo-night base */
+  --bg: #1a1c2c;
+  --sidebar-bg: #131420;
+  --panel: #252940;
+  --panel-hover: #313654;
+  --text: #f4f4ed;
+  --text-dim: #9399b2;
+  --accent: #00e436;
+  --border: #454a6b;
+  --error: #ff004d;
+  --gold: #ffec27;  /* reserved: XP / level HUD */
+  --cyan: #29adff;  /* reserved: links */
+  --radius: 0px;
+  --font-ui: "Jersey 15", "Segoe UI", sans-serif;
+  --font-head: "Press Start 2P", monospace;
+  --font-mono: "VT323", ui-monospace, monospace;
+}
+/* Jersey 15 is narrow with a small x-height — bump the base size */
+body.pixel-mode { font-family: var(--font-ui); font-size: 17px; line-height: 1.45; }
+/* Blocky everywhere — no rounded corner survives pixel mode */
+body.pixel-mode :where(*) { border-radius: 0 !important; }
+/* Links + selection go retro */
+body.pixel-mode a { color: var(--cyan); }
+body.pixel-mode a:hover { color: #7cc4ff; }
+body.pixel-mode ::selection { background: rgba(0, 228, 54, .35); }
+/* Chunky square scrollbars */
+body.pixel-mode ::-webkit-scrollbar-thumb { background: #454a6b; }
+body.pixel-mode ::-webkit-scrollbar-thumb:hover { background: #5a6088; }
+
+/* Display face (Press Start 2P) for chrome titles and labels */
+body.pixel-mode #session-title { font-family: var(--font-head); font-size: 12px; }
+body.pixel-mode .set-section-title { font-family: var(--font-head); font-size: 12px; line-height: 1.9; }
+body.pixel-mode .set-label { font-family: var(--font-head); font-size: 10px; line-height: 1.7; }
+
+/* HUD face (Silkscreen — compact) for dense meta lines */
+body.pixel-mode .msg-meta,
+body.pixel-mode #stats-row,
+body.pixel-mode .todos-title,
+body.pixel-mode #busy-verb,
+body.pixel-mode .chip { font-family: "Silkscreen", monospace; }
+body.pixel-mode .msg-meta { font-size: 11px; }
+body.pixel-mode #stats-row { font-size: 11px; }
+
+/* Code gets the terminal face */
+body.pixel-mode pre, body.pixel-mode code,
+body.pixel-mode details.block.tool summary { font-family: var(--font-mono); }
+body.pixel-mode pre, body.pixel-mode code { font-size: 15px; }
+
+/* Buttons: display face, chunky border + hard shadow, pressed-in on :active */
+body.pixel-mode button { font-family: var(--font-head); font-size: 10px; }
+body.pixel-mode #send-btn,
+body.pixel-mode .set-action,
+body.pixel-mode .set-add,
+body.pixel-mode #compact-btn {
+  border: 2px solid var(--border);
+  box-shadow: 2px 2px 0 0 #0d0e17;
+}
+body.pixel-mode #send-btn:active,
+body.pixel-mode .set-action:active,
+body.pixel-mode .set-add:active,
+body.pixel-mode #compact-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+/* 2px seams between the major panels */
+body.pixel-mode #sidebar { border-right-width: 2px; }
+body.pixel-mode #topbar { border-bottom-width: 2px; }

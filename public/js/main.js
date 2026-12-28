@@ -21,6 +21,7 @@ import { viewerExit } from "./viewer.js";
 import { initMetrics, closeMetrics } from "./metrics.js";
 import { initSettings, closeSettings } from "./settings.js";
 import { initPet } from "./pet.js";
+import { initPixel } from "./pixel.js";
 
 function initGlobalUI() {
   // ---------- image lightbox ----------
@@ -61,6 +62,7 @@ function initGlobalUI() {
 }
 
 function main() {
+  initPixel(); // first: body.pixel-mode before anything renders, so fonts/theme land with the first paint
   initMarkdown();
   initSidebar();
   initStats();

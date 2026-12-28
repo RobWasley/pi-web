@@ -6,6 +6,7 @@ import { $, el } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
 import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
+import { isPixelMode, setPixelMode } from "./pixel.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -31,6 +32,12 @@ async function openSettings() {
 
     // --- appearance (per-browser preference, not part of piweb.yaml) ---
     const appear = settingsSection("Appearance (this browser)");
+    const pixelCb = el("input");
+    pixelCb.type = "checkbox";
+    pixelCb.checked = isPixelMode();
+    pixelCb.onchange = () => setPixelMode(pixelCb.checked);
+    appear.appendChild(settingsRow("Pixel mode", pixelCb));
+    appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome — and soon XP, achievements and streaks. Saved per browser, applies immediately. Work in progress."));
     const breadCb = el("input");
     breadCb.type = "checkbox";
     breadCb.checked = isBreadEnabled();
