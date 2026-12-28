@@ -23,6 +23,8 @@
 //   sleep     — idle 45s; slumps, zZ
 //   surprised — model / thinking-level switch; eyes pop
 //   tidy      — compaction; sweeps up
+//   idle acts — occasional bits of business between runs: a flop, a stretch,
+//               watching the fish, snacking a crumb (T21)
 //
 // Garnish: click it and it grumbles + drops crumbs; the crust glints every
 // so often; the eyes dart around when idle, watch the monitor while working,
@@ -917,6 +919,18 @@ function drawGrid(ctx, grid, pal, ox, oy) {
   }
 }
 
+// flop pose (T21): the top two rows simply don't draw — a flat-topped slice
+// sitting on the floor, face and all below
+function drawGridSquash(ctx, grid, pal, ox, oy) {
+  for (let y = 2; y < grid.length; y++) {
+    const row = grid[y];
+    for (let x = 0; x < row.length; x++) {
+      const col = pal[row[x]];
+      if (col) { ctx.fillStyle = col; ctx.fillRect(ox + x, oy + y, 1, 1); }
+    }
+  }
+}
+
 // face stamping with a gaze shift: the top three rows (brows + eyes) move by
 // gx pixels so he can glance at the monitor or scan a document; the mouth
 // (lower rows) stays put
@@ -1037,6 +1051,10 @@ class BreadEngine {
     this.jumpY = 0; this.jumpV = 0; this.airborne = false; this.landUntil = 0;
     this.nextHopAt = 0;
     this.drag = null;             // { grabX, grabY } while the pointer holds him
+    this.act = null;              // idle act (T21): { type, until }
+    this.snack = null;            // { x } crumb waiting to be snacked (T21)
+    this.nextActAt = Date.now() + 15000;
+    this.nextFidgetAt = Date.now() + 9000;
     this.timer = null;
     this.onRender = null;
     this.onBubble = null;
@@ -1055,6 +1073,7 @@ class BreadEngine {
     this.nextLookAt = now + rand(p.dart);
     this.nextWinkAt = now + 4000 + Math.random() * 3500;
     this.nextYawnAt = now + 9000 + Math.random() * 6000;
+    this.nextFidgetAt = now + 4000 + Math.random() * 6000;
   }
 
   tick() {
@@ -1081,7 +1100,7 @@ class BreadEngine {
         if (now >= this.nextHopAt) {
           this.hopT0 = now; this.hopUntil = now + 190; this.nextHopAt = now + 380;
         }
-      } else if (!this.agentRunning && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
+      } else if (!this.agentRunning && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
         // idle strolls stay inside the current zone (T18): home or office
         const [lo, hi] = zoneRange();
         const t = lo + Math.random() * Math.max(1, hi - lo);
@@ -1143,6 +1162,25 @@ class BreadEngine {
       this.inBed = false;
     }
 
+    // idle acts (T21): occasional bits of business — flop, stretch, watching
+    // the fish, snacking a crumb. Never mid-run, never asleep, never dragged.
+    if (sc === "idle" && !this.agentRunning && !this.inBed && !this.drag) {
+      if (!this.act && now >= this.nextActAt) this.startAct(now);
+      if (this.act) {
+        const a = this.act;
+        const arrived = a.type === "fishWatch" || a.type === "snack"
+          ? Math.abs(this.xF - this.walkTarget) <= 2 : true;
+        if (a.type === "snack" && arrived && !this.walking) {
+          this.eatSnack(now); this.act = null;
+        } else if (a.type === "fishWatch" ? (arrived && now >= a.until) : now >= a.until) {
+          this.act = null;
+        } else if (now > a.until + 5000) {
+          this.snack = null; this.act = null;   // stuck safeguard
+        }
+        if (!this.act) this.nextActAt = now + rand([20000, 60000]);
+      }
+    }
+
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
       this.zZ.push({ x: this.inBed ? bedX() + 5 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
@@ -1182,6 +1220,11 @@ class BreadEngine {
       if (this.personality.yawn && now >= this.nextYawnAt) {
         this.yawnUntil = now + 1600;
         this.nextYawnAt = now + 9000 + Math.random() * 6000;
+      }
+      // hyper fidgets: a small bounce now and then (T21)
+      if (this.personality === PERSONALITIES.hyper && now >= this.nextFidgetAt) {
+        this.hopSmall();
+        this.nextFidgetAt = now + rand([8000, 20000]);
       }
     }
 
@@ -1250,6 +1293,7 @@ class BreadEngine {
   onAgentStart() {
     this.wake(); this.override = null; this.agentRunning = true;
     this.homeReturnAt = 0;
+    this.act = null; this.snack = null;   // work first (T21)
     // hop over to the office (T18): park at the chair, facing the monitor
     if (this.zone !== "office") {
       this.zone = "office";
@@ -1324,6 +1368,54 @@ class BreadEngine {
     this.hopUntil = this.hopT0 + 180;
   }
 
+  // ---- idle acts (T21) ----
+  // One act every 20-60s while genuinely idle: a flop or stretch (pose only),
+  // a walk to the fishbowl, or a crumb appearing for him to snack. Movement
+  // acts own the wander AI until they finish; a run or a grab cancels them.
+  startAct(now) {
+    const roll = Math.random();
+    if (roll < 0.30) {
+      this.act = { type: "flop", until: now + 2200 + Math.random() * 1500 };
+    } else if (roll < 0.45) {
+      this.act = { type: "stretch", until: now + 1600 + Math.random() * 800 };
+    } else if (roll < 0.65 && zonesOn() && this.zone === "home" && !mqReduce.matches) {
+      // watch the fish: stand at the bowl's right and stare
+      this.act = { type: "fishWatch", until: now + 5000 + Math.random() * 3000 };
+      this.beginWalk(36);
+    } else if (roll < 0.80) {
+      // a crumb appears nearby; he walks over and eats it
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const sx = Math.min(ART_W - 4, Math.max(2,
+        Math.round(this.xF) + 9 + side * (6 + Math.random() * 8)));
+      this.snack = { x: sx };
+      this.act = { type: "snack", until: now + 12000 };
+      this.beginWalk(side > 0 ? sx - 17 : sx + 2);
+    }
+    this.nextActAt = now + rand([20000, 60000]);
+  }
+
+  beginWalk(target) {
+    const t = Math.min(ART_W - BREAD_W - 2, Math.max(1, target));
+    this.walking = true;
+    this.dir = t > this.xF ? 1 : -1;
+    this.walkTarget = t;
+    this.nextHopAt = Date.now() + 120;
+  }
+
+  eatSnack(now) {
+    this.snack = null;
+    this.react("happy", 1800); // content face, no bubble
+    if (!mqReduce.matches) {
+      for (let i = 0; i < 3; i++) {
+        this.crumbs.push({
+          x: this.xF + 8 + Math.random() * 4, y: 18,
+          vx: (Math.random() - 0.5) * 0.8, vy: -0.8 - Math.random() * 0.6,
+          life: 20, col: PAL.p,
+        });
+      }
+    }
+  }
+
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
   onCompact() { this.react("tidy", 2500, "sweep sweep"); }
@@ -1372,6 +1464,7 @@ function initDragToys() {
     engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
     engine.walking = false;
     engine.inBed = false;
+    engine.act = null; engine.snack = null;
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -1433,6 +1526,10 @@ function render() {
   const scene = engine.computeScene(now);
   ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
   drawFurniture(ctx, now); // the room first: floor, windows, dressing — he walks in front
+  if (engine.snack) {      // a crumb waiting to be snacked (T21)
+    ctx.fillStyle = PAL.p;
+    ctx.fillRect(engine.snack.x, 20, 2, 1);
+  }
 
   // settle hop (cheery): the body pops up ~2px and back; the monitor and the
   // shadow stay grounded — he hops, the desk doesn't. The window is the hop's
@@ -1444,21 +1541,28 @@ function render() {
   const ox = Math.round(engine.xF);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
-  const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0);
+  const stretching = engine.act?.type === "stretch" && now < engine.act.until;
+  const dozeBob = scene === "sleep" && !mqReduce.matches && Math.sin(now / 900) > 0.3 ? 1 : 0;
+  const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
+    - (stretching ? 2 : 0) + dozeBob;
 
   // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(ox + 2, BREAD_Y + BREAD_H - 1, 14, 1);
   ctx.fillRect(ox + 4, BREAD_Y + BREAD_H, 10, 1);
 
-  // body — a saved custom sprite from the editor wins over the shipped default
-  if (customBread) drawGrid(ctx, customBread.rows, customPal, ox, oy);
-  else drawGrid(ctx, DEFAULT_SPRITE.rows, DEFAULT_PAL, ox, oy);
+  // body — a saved custom sprite from the editor wins over the shipped default;
+  // the flop pose simply doesn't draw the top two rows (flat-topped slice)
+  const bodyRows = customBread ? customBread.rows : DEFAULT_SPRITE.rows;
+  const bodyPal = customBread ? customPal : DEFAULT_PAL;
+  const flopping = engine.act?.type === "flop" && now < engine.act.until;
+  if (flopping) drawGridSquash(ctx, bodyRows, bodyPal, ox, oy);
+  else drawGrid(ctx, bodyRows, bodyPal, ox, oy);
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
   // instead of leaning to one side and reading as "looking away"
-  const faceGrid = FACES[engine.face] || FACES.grumpy;
+  const faceGrid = (flopping ? FACES.content : FACES[engine.face]) || FACES.grumpy;
   let fMin = Infinity, fMax = -Infinity;
   for (const row of faceGrid)
     for (let c = 0; c < row.length; c++)
@@ -1476,7 +1580,7 @@ function render() {
   } else if (engine.walking) {
     gazeDx = engine.dir;
   } else if (scene === "idle") {
-    gazeDx = engine.lookDx;
+    gazeDx = engine.act?.type === "fishWatch" ? -1 : engine.lookDx;
   }
   drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
 
