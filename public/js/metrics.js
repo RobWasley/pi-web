@@ -25,6 +25,12 @@ function metCard(value, key, title) {
   return c;
 }
 
+// #rrggbb -> rgba() with the given alpha (uPlot wants plain color strings)
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
 // Per-day token bars via uPlot. The hover tooltip reuses the breakdown the
 // old hand-rolled SVG chart carried in <title> elements.
 function mountDayChart(days, body) {
@@ -35,6 +41,11 @@ function mountDayChart(days, body) {
   body.appendChild(wrap);
 
   const height = 160;
+  // Resolve theme colours at creation — the chart is rebuilt on every open,
+  // so pixel mode (or any future theme) is picked up automatically
+  const css = getComputedStyle(document.body);
+  const dim = css.getPropertyValue("--text-dim").trim() || "#8a8a8a";
+  const accent = css.getPropertyValue("--accent").trim() || "#10a37f";
   const u = new uPlot({
     width: host.clientWidth || 720,
     height,
@@ -42,14 +53,14 @@ function mountDayChart(days, body) {
     cursor: { drag: { x: false, y: false } },
     axes: [
       {
-        stroke: "#8a8a8a",
+        stroke: dim,
         grid: { stroke: "rgba(255,255,255,.05)", width: 1 },
         ticks: { stroke: "rgba(255,255,255,.15)" },
         values: (_u, splits) => splits.map((ts) =>
           new Date(ts).toLocaleDateString([], { month: "short", day: "numeric" })),
       },
       {
-        stroke: "#8a8a8a",
+        stroke: dim,
         grid: { stroke: "rgba(255,255,255,.05)", width: 1 },
         ticks: { stroke: "rgba(255,255,255,.15)" },
         size: 56,
@@ -60,8 +71,8 @@ function mountDayChart(days, body) {
       {}, // x
       {
         label: "tokens",
-        fill: "rgba(16,163,127,.45)",
-        stroke: "rgba(16,163,127,.9)",
+        fill: hexA(accent, 0.45),
+        stroke: hexA(accent, 0.9),
         width: 1,
         paths: uPlot.paths.bars({ align: 0, size: [0.7, 28, 2], radius: 0.2 }),
       },

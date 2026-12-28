@@ -946,3 +946,52 @@ body.pixel-mode #ctx-bar { border: 1px solid var(--border); height: 8px; }
 
 /* Transient notices get the frame too */
 body.pixel-mode .notice { border-width: 2px; box-shadow: 2px 2px 0 0 #07080f; }
+
+/* ---- T6: modals, metrics, viewer banner ---- */
+
+/* Square scrollbars (pseudo-elements dodge the blanket corner rule) */
+body.pixel-mode ::-webkit-scrollbar-thumb { border-radius: 0; }
+
+/* Modal frames: 2px border, hard drop shadow, 2px head/foot seams */
+body.pixel-mode #settings-modal,
+body.pixel-mode #metrics-modal {
+  border: 2px solid var(--border);
+  box-shadow: 4px 4px 0 0 #000;
+}
+body.pixel-mode #settings-head,
+body.pixel-mode #metrics-head { border-bottom-width: 2px; font-family: var(--font-head); font-size: 11px; }
+body.pixel-mode #settings-foot { border-top-width: 2px; }
+body.pixel-mode :where(#settings-head, #metrics-head) button {
+  border: 2px solid var(--border); padding: 3px 6px;
+}
+body.pixel-mode :where(#settings-head, #metrics-head) button:hover { color: var(--accent); border-color: var(--accent); }
+
+/* Settings: section dividers, HUD notes, chunky save */
+body.pixel-mode .set-section + .set-section { border-top: 2px solid var(--border); padding-top: 12px; }
+body.pixel-mode .set-note { font-family: var(--font-ui); font-size: 14px; font-style: normal; }
+body.pixel-mode .set-mcp-item { font-family: var(--font-ui); font-size: 15px; }
+body.pixel-mode .set-alias-row button { border: 1px solid var(--border); padding: 1px 5px; }
+body.pixel-mode .set-alias-row button:hover { color: var(--error); border-color: var(--error); }
+body.pixel-mode #settings-msg { font-family: "Silkscreen", monospace; font-size: 10px; }
+body.pixel-mode #settings-save {
+  background: var(--accent); color: #10121f;
+  border: 2px solid #0d0e17; box-shadow: 2px 2px 0 0 #07080f;
+  font-family: var(--font-head); font-size: 10px; padding: 9px 18px;
+}
+body.pixel-mode #settings-save:active { transform: translate(2px, 2px); box-shadow: none; }
+
+/* Metrics: stat tiles, HUD table headers, framed chart */
+body.pixel-mode .met-card { border: 2px solid var(--border); box-shadow: 3px 3px 0 0 #07080f; }
+body.pixel-mode .met-card .v { font-family: "Silkscreen", monospace; font-size: 16px; }
+body.pixel-mode .met-card .k { font-family: "Silkscreen", monospace; font-size: 9px; text-transform: uppercase; letter-spacing: .05em; }
+body.pixel-mode .met-section-title { font-family: var(--font-head); font-size: 11px; line-height: 1.9; }
+body.pixel-mode .met-chart { border: 2px solid var(--border); }
+body.pixel-mode .met-table th { font-family: "Silkscreen", monospace; font-size: 10px; text-transform: uppercase; border-bottom-width: 2px; }
+body.pixel-mode .met-table td { font-family: var(--font-ui); font-size: 14px; }
+body.pixel-mode .met-note { font-family: var(--font-ui); font-size: 14px; font-style: normal; }
+
+/* Viewer banner: 2px accent seam, HUD title */
+body.pixel-mode #viewer-banner { border-bottom-width: 2px; }
+body.pixel-mode #viewer-banner .viewer-title { font-family: var(--font-head); font-size: 10px; }
+body.pixel-mode #viewer-banner .viewer-note { font-family: var(--font-ui); font-size: 14px; font-style: normal; }
+body.pixel-mode #viewer-banner button { border: 2px solid var(--border); padding: 3px 8px; }
