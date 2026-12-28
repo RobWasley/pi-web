@@ -774,3 +774,85 @@ body.pixel-mode #compact-btn:active {
 /* 2px seams between the major panels */
 body.pixel-mode #sidebar { border-right-width: 2px; }
 body.pixel-mode #topbar { border-bottom-width: 2px; }
+
+/* ---- T3: chrome — sidebar, topbar, buttons, inputs, chips ---- */
+
+/* Sidebar "new chat" reads as the game's NEW GAME button */
+body.pixel-mode .sidebar-new {
+  border: 2px solid var(--border); box-shadow: 2px 2px 0 0 #0d0e17;
+  font-family: var(--font-head); font-size: 10px; padding: 11px 14px;
+}
+body.pixel-mode .sidebar-new:hover { background: var(--panel); border-color: var(--accent); color: var(--accent); }
+body.pixel-mode .sidebar-new:active { transform: translate(2px, 2px); box-shadow: none; }
+
+/* Search field: chunky square input */
+body.pixel-mode #session-search {
+  border: 2px solid var(--border); font-family: var(--font-ui); font-size: 15px;
+}
+body.pixel-mode #session-search:focus { border-color: var(--accent); }
+body.pixel-mode #session-search::placeholder { color: var(--text-dim); opacity: .85; }
+
+/* Date group headers: display face, small */
+body.pixel-mode .session-group { font-family: var(--font-head); font-size: 9px; letter-spacing: .08em; }
+
+/* Session rows: game-menu items — accent block on the active one */
+body.pixel-mode .session-item {
+  font-family: var(--font-ui); font-size: 15px;
+  border-left: 3px solid transparent;
+}
+body.pixel-mode .session-item:hover { background: var(--panel); border-left-color: var(--border); }
+body.pixel-mode .session-item.active { background: var(--panel); border-left-color: var(--accent); color: var(--text); }
+body.pixel-mode .session-item .actions button { font-family: var(--font-head); font-size: 9px; }
+
+/* Footer chips: compact HUD face so long model names still fit */
+body.pixel-mode #model-chip,
+body.pixel-mode #thinking-chip { font-family: "Silkscreen", monospace; font-size: 10px; }
+body.pixel-mode .view-toggle {
+  border: 2px solid var(--border); font-family: var(--font-head); font-size: 8px; padding: 5px 4px;
+}
+body.pixel-mode .view-toggle.active { border-color: var(--accent); color: var(--accent); box-shadow: 2px 2px 0 0 #0d0e17; }
+body.pixel-mode #sidebar-footer { border-top-width: 2px; }
+
+/* Pop-up menus: hard offset shadow instead of blur */
+body.pixel-mode #model-menu, body.pixel-mode #thinking-menu {
+  border: 2px solid var(--border); box-shadow: 3px 3px 0 0 #0d0e17;
+}
+body.pixel-mode .model-item { font-family: var(--font-ui); font-size: 15px; }
+body.pixel-mode .model-item .m-prov { font-family: "Silkscreen", monospace; font-size: 9px; }
+
+/* Icon buttons (topbar, scroll-to-bottom): small pixel boxes */
+body.pixel-mode :where(#sidebar-toggle, #notify-btn, #export-btn, #metrics-btn, #settings-btn, #scroll-bottom) {
+  border: 2px solid var(--border); padding: 4px 5px;
+}
+body.pixel-mode :where(#sidebar-toggle, #notify-btn, #export-btn, #metrics-btn, #settings-btn, #scroll-bottom):hover {
+  color: var(--accent); border-color: var(--accent); background: var(--panel);
+}
+body.pixel-mode #scroll-bottom { box-shadow: 2px 2px 0 0 #0d0e17; }
+
+/* Empty state: game title screen */
+body.pixel-mode #empty-hint h1 {
+  font-family: var(--font-head); font-size: 15px; color: var(--accent);
+  letter-spacing: .04em; line-height: 1.9;
+}
+body.pixel-mode #empty-hint code { font-family: var(--font-mono); font-size: 14px; }
+
+/* Pixel checkboxes: square box, chunky clip-path check on accent */
+body.pixel-mode input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none;
+  width: 16px; height: 16px; margin: 0; flex-shrink: 0;
+  border: 2px solid var(--border); background: var(--panel);
+  cursor: pointer; position: relative;
+}
+body.pixel-mode input[type="checkbox"]:hover { border-color: var(--accent); }
+body.pixel-mode input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+body.pixel-mode input[type="checkbox"]:checked::after {
+  content: ""; position: absolute; inset: 1px;
+  background: #10121f;
+  clip-path: polygon(14% 44%, 0 58%, 40% 100%, 100% 18%, 85% 5%, 39% 71%);
+}
+
+/* All text-ish inputs get the chunky square treatment */
+body.pixel-mode :where(input[type="text"], input[type="search"], input[type="number"], input[type="password"], select, textarea) {
+  border: 2px solid var(--border); font-family: var(--font-ui);
+}
+body.pixel-mode :where(input, select, textarea):focus { border-color: var(--accent); outline: none; }
