@@ -519,11 +519,14 @@ const DESK_FISH = [
 ];
 
 function drawFloor(ctx) {
-  if (!zonesOn()) { ctx.fillStyle = PAL.V; ctx.fillRect(0, 21, ART_W, 1); return; } // office only: all slate
+  // inset from the band's edges so the floor ends clear the input box's
+  // rounded corners — a flush rectangle read as overhanging the composer
+  const i = 6;
+  if (!zonesOn()) { ctx.fillStyle = PAL.V; ctx.fillRect(i, 21, ART_W - 2 * i, 1); return; } // office only: all slate
   const s = zoneSplit();
-  ctx.fillStyle = PAL.W; ctx.fillRect(0, 21, s, 1);          // home: floorboards
-  ctx.fillStyle = PAL.V; ctx.fillRect(s, 21, ART_W - s, 1);  // office: slate
-  ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1);          // threshold
+  ctx.fillStyle = PAL.W; ctx.fillRect(i, 21, s - i, 1);          // home: floorboards
+  ctx.fillStyle = PAL.V; ctx.fillRect(s, 21, ART_W - i - s, 1);  // office: slate
+  ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1);              // threshold
 }
 
 // the walls are gone (T20, Rob: no wallpaper) — the band is transparent
