@@ -8,9 +8,16 @@
 //   idle      — grumpy default; blinks now and then, mutters the occasional hmph
 //   thinking  — agent running, no output yet; squints, "…"
 //   talking   — assistant streaming; watches, grudgingly attentive
-//   working   — tools executing; a PC monitor stands beside it and the screen
+//   working   — tools executing; the office monitor (always there, right side)
 //               reflects the tool at hand (terminal, diffs, a scanning cursor…);
 //               the longer the call runs, the deeper the frown
+//
+// Zones (T18): the band is a room in two halves — HOME on the left (he
+// wanders, snoozes and relaxes here between runs) and the OFFICE on the
+// right (monitor + lamp; he hops over when a run starts and works at the
+// desk, drifting home a beat after it settles). Windows hang on both walls;
+// the office monitor runs a screensaver when idle. Narrow bands (phones)
+// collapse to office-only. Dressing unlocks with game level (drawFurniture).
 //   error     — a tool errored; smug "told you so"
 //   happy     — run settled; a reluctant half-smile of approval
 //   sleep     — idle 45s; slumps, zZ
@@ -48,6 +55,10 @@ const PAL = {
   u: "#4a90d9",       // sky and water, blue
   q: "#56c8d8",       // bash terminal accent, cyan
   v: "#8e44ad",       // write accent, purple
+  W: "#7a5230",       // home floorboards, wood
+  V: "#4a515b",       // office floor, slate
+  N: "#a8524a",       // rug, warm red (Lv2)
+  M: "#7e3a34",       // rug shade (Lv2)
 };
 
 // ---------- sprites ----------
@@ -529,13 +540,11 @@ const BROOM = [
   "BpBpBpB",
 ];
 
-// ---------- idle desk garnish ----------
-// While the bread idles (and nothing is running), the desk space beside him
-// hosts a slowly rotating ambient object; when he snoozes, the machine snoozes
-// with him (standby monitor, amber LED, zZ rising from it). Everything slides
-// in/out on the monitor's 200 ms move and draws after the bread, never in front.
-const DESK_SWAP_MS = 18_000;
-const DESK_ITEMS = ["fish", "window", "candle", "saver"];
+// ---------- room dressing (T18 zones) ----------
+// HOME on the left: floorboards, a wall window, a rug (Lv2) and the fishbowl.
+// OFFICE on the right: slate floor, a wall window, the always-on monitor and
+// a floor lamp (Lv2). Furniture draws before the bread so he walks in front
+// of it; pieces beyond Lv1 unlock with the game level (drawFurniture).
 
 const DESK_FISH = [
   "................",
@@ -553,107 +562,84 @@ const DESK_FISH = [
   "..gggggggggggg..",
 ];
 
-const DESK_WINDOW = [
-  ".kkkkkkkkkkkkkk.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".kkkkkkkkkkkkkk.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".k............k.",
-  ".kkkkkkkkkkkkkk.",
-];
+function drawFloor(ctx) {
+  const s = zoneSplit();
+  ctx.fillStyle = PAL.W; ctx.fillRect(0, 21, s, 1);          // home: floorboards
+  ctx.fillStyle = PAL.V; ctx.fillRect(s, 21, ART_W - s, 1);  // office: slate
+  if (zonesOn()) { ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1); } // threshold
+}
 
-const DESK_CANDLE = [
-  "................",
-  "................",
-  "................",
-  "................",
-  "................",
-  "................",
-  ".......e........",
-  "......bbbB......",
-  "......bbbB......",
-  "......bbbB......",
-  "......bbbB......",
-  "....kkkkkkkk....",
-  "....kkkkkkkk....",
-];
+// a small wall window, 10×7: the sky follows the box's clock — clouds drift
+// by day, stars twinkle and the moon shows at night. Background, so the pet
+// walks in front of it.
+function drawWallWindow(ctx, x, y, now) {
+  const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
+  ctx.fillStyle = night ? PAL.K : PAL.u;
+  ctx.fillRect(x + 1, y + 1, 8, 5);
+  if (night) {
+    ctx.fillStyle = PAL.w;
+    for (const [sx, sy] of [[2, 1], [5, 3], [7, 2], [3, 4]])
+      if (((engine?.frame || 0) + sx) % 16 < 12) ctx.fillRect(x + sx, y + sy, 1, 1);
+    ctx.fillRect(x + 6, y + 1, 2, 2);                        // moon
+  } else {
+    ctx.fillStyle = PAL.w;
+    const c1 = 1 + (Math.floor(now / 600) % 6);
+    ctx.fillRect(x + c1, y + 2, 3, 1);
+    ctx.fillRect(x + c1 + 1, y + 1, 1, 1);
+  }
+  ctx.fillStyle = PAL.g;                                     // frame + mullions
+  // (stand grey, not the darker monitor k: at night the sky is near-black and
+  // the frame has to carry the window against the dark page background)
+  ctx.fillRect(x, y, 10, 1); ctx.fillRect(x, y + 6, 10, 1);
+  ctx.fillRect(x, y, 1, 7); ctx.fillRect(x + 9, y, 1, 7);
+  ctx.fillRect(x + 4, y + 1, 1, 5); ctx.fillRect(x + 1, y + 3, 8, 1);
+}
 
-function drawDesk(ctx, engine, now, yOff) {
-  const X = stationX(), Y = MONITOR_Y + yOff;
-  const frame = engine.frame || 0;
-  const cur = engine.deskCur;
-  if (cur === "snooze") {        // machine asleep with him: dark screen, amber LED
-    drawGrid(ctx, MONITOR, PAL, X, Y);
-    ctx.fillStyle = PAL.y;
-    ctx.fillRect(X + 13, Y + 8, 1, 1);
-    return;
+// the fishbowl — home dressing: fish patrols, bubbles rise
+function drawFishbowl(ctx, x, now) {
+  const Y = MONITOR_Y;
+  drawGrid(ctx, DESK_FISH, PAL, x, Y);
+  for (let y = 6; y <= 10; y++) {
+    const l = y === 6 ? 3 : 2, r = y === 6 ? 12 : 13;
+    ctx.fillStyle = PAL.u;
+    ctx.fillRect(x + l, Y + y, r - l + 1, 1);
   }
-  if (cur === 0) {               // fishbowl: fish patrols, bubbles rise
-    drawGrid(ctx, DESK_FISH, PAL, X, Y);
-    for (let y = 6; y <= 10; y++) {
-      const l = y === 6 ? 3 : 2, r = y === 6 ? 12 : 13;
-      ctx.fillStyle = PAL.u;
-      ctx.fillRect(X + l, Y + y, r - l + 1, 1);
-    }
-    ctx.fillStyle = PAL.B;       // sand
-    ctx.fillRect(X + 2, Y + 11, 12, 1);
-    const dir = Math.cos(now / 900) >= 0 ? 1 : -1;
-    const fx = X + 7 + Math.round(4 * Math.sin(now / 900));
-    const fy = Y + 8 + Math.round(Math.sin(now / 600));
-    ctx.fillStyle = PAL.f;       // body, tail opposite the direction of travel
-    ctx.fillRect(fx, fy, 2, 1);
-    ctx.fillRect(fx - dir, fy, 1, 1);
-    ctx.fillStyle = PAL.w;       // bubbles
-    ctx.fillRect(X + 4, Y + 10 - (Math.floor(now / 260) % 5), 1, 1);
-    ctx.fillRect(X + 11, Y + 10 - ((Math.floor(now / 260) + 3) % 5), 1, 1);
-  } else if (cur === 1) {        // window: the sky follows the box's clock
-    const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
-    for (let y = 1; y <= 11; y++) {
-      if (y === 6) continue;     // mullion
-      ctx.fillStyle = night ? PAL.K : PAL.u;
-      ctx.fillRect(X + 2, Y + y, 12, 1);
-    }
-    if (night) {
-      ctx.fillStyle = PAL.w;
-      for (const [sx, sy] of [[3, 2], [9, 1], [12, 3], [5, 8], [10, 9], [4, 10]])
-        if ((frame + sx) % 18 < 14) ctx.fillRect(X + sx, Y + sy, 1, 1);
-      ctx.fillRect(X + 11, Y + 1, 2, 2);            // moon
-    } else {
-      ctx.fillStyle = PAL.w;                        // clouds drift
-      const c1 = 2 + (Math.floor(now / 500) % 9);
-      ctx.fillRect(X + c1, Y + 2, 3, 1);
-      ctx.fillRect(X + c1 + 1, Y + 1, 1, 1);
-      const c2 = 13 - (Math.floor(now / 700) % 9);
-      ctx.fillRect(X + c2 - 2, Y + 8, 3, 1);
-      ctx.fillRect(X + c2 - 1, Y + 9, 1, 1);
-    }
-    drawGrid(ctx, DESK_WINDOW, PAL, X, Y);          // frame over the sky
-  } else if (cur === 2) {        // candle: two-pixel flame, leaning now and then
-    drawGrid(ctx, DESK_CANDLE, PAL, X, Y);
-    ctx.fillStyle = PAL.f;
-    ctx.fillRect(X + 7, Y + 5, 1, 1);
-    ctx.fillStyle = PAL.y;
-    // slow sway — rest, lean, rest — about half a second per step; the old
-    // per-tick lean read as a nervous buzz
-    const lean = [0, 0, -1, 0, 1, 0][Math.floor(now / 480) % 6];
-    ctx.fillRect(X + 7 + lean, Y + 4, 1, 1);
-  } else {                       // screensaver: a bouncing logo on a dark screen
-    drawGrid(ctx, MONITOR, PAL, X, Y);
-    const sx = X + 3, sy = Y + 1, sw = 10, sh = 7;
-    ctx.fillStyle = PAL.K;
-    ctx.fillRect(sx, sy, sw, sh);
-    const lx = sx + 1 + (Math.floor(now / 240) % (sw - 4));
-    const ly = sy + 1 + (Math.floor(now / 320) % (sh - 3));
-    ctx.fillStyle = PAL.y;
-    ctx.fillRect(lx, ly, 3, 2);
-  }
+  ctx.fillStyle = PAL.B;       // sand
+  ctx.fillRect(x + 2, Y + 11, 12, 1);
+  const dir = Math.cos(now / 900) >= 0 ? 1 : -1;
+  const fx = x + 7 + Math.round(4 * Math.sin(now / 900));
+  const fy = Y + 8 + Math.round(Math.sin(now / 600));
+  ctx.fillStyle = PAL.f;       // body, tail opposite the direction of travel
+  ctx.fillRect(fx, fy, 2, 1);
+  ctx.fillRect(fx - dir, fy, 1, 1);
+  ctx.fillStyle = PAL.w;       // bubbles
+  ctx.fillRect(x + 4, Y + 10 - (Math.floor(now / 260) % 5), 1, 1);
+  ctx.fillRect(x + 11, Y + 10 - ((Math.floor(now / 260) + 3) % 5), 1, 1);
+}
+
+// Lv2 dressing: a rug on the home floor, a floor lamp beside the monitor.
+function drawRug(ctx) {
+  const x = Math.max(2, Math.floor(zoneSplit() * 0.55) - 7);
+  ctx.fillStyle = PAL.N; ctx.fillRect(x, 20, 14, 1);
+  ctx.fillStyle = PAL.M; ctx.fillRect(x, 21, 14, 1);
+}
+function drawLamp(ctx) {
+  const x = stationX() - 5;
+  ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade
+  ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
+  ctx.fillRect(x, 20, 3, 1);                              // base
+}
+
+// level-gated dressing — the unlock tree beyond Lv2 lands with the rest of
+// the furniture pass (spec: vault projects/pi-web.md, 2026-12-28)
+function drawFurniture(ctx, now) {
+  const lvl = levelForXp(getGameState().xp);
+  drawFloor(ctx);
+  if (!zonesOn()) { if (lvl >= 2) drawLamp(ctx); return; }
+  drawWallWindow(ctx, Math.max(1, Math.floor((zoneSplit() - 10) / 2)), 1, now);
+  drawWallWindow(ctx, Math.floor(zoneSplit() + (stationX() - zoneSplit() - 10) / 2), 1, now);
+  drawFishbowl(ctx, 3, now);
+  if (lvl >= 2) { drawRug(ctx); drawLamp(ctx); }
 }
 
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
@@ -683,6 +669,21 @@ const MONITOR_Y = 9;                 // station: feet on the same baseline
 // park at the right end as the home station (T16b).
 let ART_W = CANVAS_W;
 const stationX = () => ART_W - MONITOR_W - 2;
+
+// ---------- zones (T18): home on the left, office on the right ----------
+// The band splits down the middle once it's wide enough for both halves;
+// narrow bands (phones) collapse to office-only — the monitor and desk spot
+// still make sense, a home floor doesn't fit.
+const ZONE_MIN_W = 64;
+const zonesOn = () => ART_W >= ZONE_MIN_W;
+const zoneSplit = () => (zonesOn() ? Math.floor(ART_W / 2) : ART_W);
+const homeRange = () => [3, Math.max(3, zoneSplit() - 8)];
+const officeRange = () => {
+  if (!zonesOn()) return [3, Math.max(3, ART_W - BREAD_W - 2)];
+  const lo = zoneSplit() + 2;
+  return [lo, Math.max(lo, stationX() - BREAD_W - 2)];
+};
+const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
 
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
@@ -799,14 +800,10 @@ class BreadEngine {
     this.blinkUntil = 0;
     this.nextBlinkAt = Date.now() + rand(BLINK_EVERY_MS);
     this.lastGrumbleAt = 0;
-    this.monitorPhase = "hidden"; // hidden | in | shown | out — the slide animation
-    this.monitorT0 = 0;
-    this.deskItem = 0;            // rotator index into DESK_ITEMS
-    this.deskCur = 0;             // what's on the desk: "snooze" or a DESK_ITEMS index
-    this.deskPend = null;
-    this.deskPhase = "hidden";    // hidden | in | shown | out
-    this.deskT0 = 0;
-    this.nextDeskSwapAt = 0;
+    // zones (T18): home (left) / office (right). He works at the office desk
+    // while a run is up and drifts home a beat after it settles.
+    this.zone = "home";
+    this.homeReturnAt = 0;        // timestamp to head home after a settle beat
     this.errorUntil = 0;    // red X on the monitor until this timestamp
     this.sparkles = [];     // sparks that rise when a run settles
     this.nextGlintAt = Date.now() + 4000;
@@ -867,9 +864,10 @@ class BreadEngine {
         if (now >= this.nextHopAt) {
           this.hopT0 = now; this.hopUntil = now + 190; this.nextHopAt = now + 380;
         }
-      } else if (now >= this.nextWanderAt) {
-        const goHome = this.xF > 20 && Math.random() < 0.3;
-        const t = goHome ? ART_W - 26 : 4 + Math.random() * Math.max(1, ART_W - 30);
+      } else if (!this.agentRunning && now >= this.nextWanderAt) {
+        // idle strolls stay inside the current zone (T18): home or office
+        const [lo, hi] = zoneRange();
+        const t = lo + Math.random() * Math.max(1, hi - lo);
         if (Math.abs(t - this.xF) < 5) this.nextWanderAt = now + 2200;
         else {
           this.walking = true;
@@ -892,20 +890,8 @@ class BreadEngine {
       this.nextBlinkAt = now + rand(this.personality.blink);
     }
 
-    // monitor presence: slides in when a run starts, away when it settles
-    // (instant under reduced motion). The screen scrolls while it's up.
-    if (mqReduce.matches) {
-      this.monitorPhase = this.agentRunning ? "shown" : "hidden";
-    } else {
-      if (this.agentRunning && (this.monitorPhase === "hidden" || this.monitorPhase === "out")) {
-        this.monitorPhase = "in"; this.monitorT0 = now;
-      } else if (!this.agentRunning && (this.monitorPhase === "shown" || this.monitorPhase === "in")) {
-        this.monitorPhase = "out"; this.monitorT0 = now;
-      }
-      if (this.monitorPhase === "in" && now - this.monitorT0 >= 200) this.monitorPhase = "shown";
-      else if (this.monitorPhase === "out" && now - this.monitorT0 >= 200) this.monitorPhase = "hidden";
-    }
-    if (!mqReduce.matches && this.monitorPhase !== "hidden") this.screenScroll = (this.screenScroll + 1) % 6;
+    // the monitor is always up (T18 zones); the screen scrolls while busy
+    if (!mqReduce.matches) this.screenScroll = (this.screenScroll + 1) % 6;
 
     // crumbs physics
     for (const c of this.crumbs) {
@@ -920,57 +906,16 @@ class BreadEngine {
     // zZ while asleep
     const sc = this.computeScene(now);
 
-    // idle desk garnish: rotator while he idles, snooze when he snoozes,
-    // hidden while anything runs or the monitor is still out — one object
-    // in that space at a time
-    const deskWant = sc === "sleep" ? (this.monitorPhase === "hidden" ? "snooze" : "hide")
-      : sc === "idle" && this.monitorPhase === "hidden" ? "item" : "hide";
-    if (mqReduce.matches) {
-      this.deskPhase = deskWant === "hide" ? "hidden" : "shown";
-      if (deskWant !== "hide") this.deskCur = deskWant === "snooze" ? "snooze" : this.deskItem;
-    } else if (this.deskPhase === "hidden") {
-      if (deskWant !== "hide") {
-        this.deskCur = deskWant === "snooze" ? "snooze" : this.deskItem;
-        this.deskPend = null;
-        this.deskPhase = "in"; this.deskT0 = now;
-        this.nextDeskSwapAt = now + DESK_SWAP_MS;
-      }
-    } else if (this.deskPhase === "shown") {
-      if (deskWant === "hide" || (deskWant === "snooze" && this.deskCur !== "snooze")
-          || (deskWant === "item" && this.deskCur === "snooze")) {
-        this.deskPend = deskWant === "hide" ? null : deskWant === "snooze" ? "snooze" : "item";
-        this.deskPhase = "out"; this.deskT0 = now;
-      } else if (deskWant === "item" && now >= this.nextDeskSwapAt) {
-        this.deskPend = "swap"; this.deskPhase = "out"; this.deskT0 = now;
-      }
-    } else if (this.deskPhase === "out") {
-      if (deskWant === "hide") this.deskPend = null;
-      else if (this.deskPend === null) this.deskPend = deskWant === "snooze" ? "snooze" : "item";
-      else if (deskWant === "snooze" && this.deskPend !== "snooze") this.deskPend = "snooze";
-      if (now - this.deskT0 >= 200) {
-        if (this.deskPend === "swap") {
-          this.deskItem = (this.deskItem + 1) % DESK_ITEMS.length;
-          this.deskCur = this.deskItem;
-          this.deskPend = null;
-          this.deskPhase = "in"; this.deskT0 = now;
-          this.nextDeskSwapAt = now + DESK_SWAP_MS;
-        } else if (this.deskPend) {
-          this.deskCur = this.deskPend === "item" ? this.deskItem : this.deskPend;
-          this.deskPend = null;
-          this.deskPhase = "in"; this.deskT0 = now;
-        } else {
-          this.deskPhase = "hidden";
-        }
-      }
-    } else if (now - this.deskT0 >= 200) {
-      this.deskPhase = "shown";
+    // zone relocation (T18): after the settle beat at the desk, drift home
+    if (this.zone === "office" && !this.agentRunning && this.homeReturnAt && now >= this.homeReturnAt) {
+      this.zone = "home"; this.homeReturnAt = 0;
+      this.walkTo(homeRange());
     }
 
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
       this.zZ.push({ x: this.xF + 14, y: BREAD_Y + 2, life: 40 });
-      if (this.deskPhase === "shown" && this.deskCur === "snooze")
-        this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 });
+      this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 }); // the monitor snoozes with him
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
     this.zZ = this.zZ.filter((z) => z.life > 0);
@@ -1073,6 +1018,30 @@ class BreadEngine {
 
   onAgentStart() {
     this.wake(); this.override = null; this.agentRunning = true;
+    this.homeReturnAt = 0;
+    // hop over to the office (T18): park at the desk, facing the monitor
+    if (this.zone !== "office") {
+      this.zone = "office";
+      const spot = officeRange()[1];
+      if (mqReduce.matches) this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, spot));
+      else if (Math.abs(spot - this.xF) > 2) {
+        this.walking = true;
+        this.dir = spot > this.xF ? 1 : -1;
+        this.walkTarget = spot;
+        this.nextHopAt = Date.now() + 120;
+      }
+    }
+  }
+
+  // walk (or, under reduced motion, snap) to a random spot inside a range
+  walkTo(range) {
+    const [lo, hi] = range;
+    const t = Math.min(ART_W - BREAD_W - 2, Math.max(1, lo + Math.random() * Math.max(1, hi - lo)));
+    if (mqReduce.matches) { this.xF = t; this.walking = false; return; }
+    this.walking = true;
+    this.dir = t > this.xF ? 1 : -1;
+    this.walkTarget = t;
+    this.nextHopAt = Date.now() + 120;
   }
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
@@ -1080,6 +1049,8 @@ class BreadEngine {
     // clear any that never got a tool_execution_end (e.g. aborted mid-call),
     // or the monitor sticks on for the rest of the session
     this.activeTools.clear();
+    // a beat at the desk, then home to relax (T18)
+    if (this.zone === "office") this.homeReturnAt = Date.now() + 2500;
     // a small shower of sparks: the job is (vaguely) done
     if (!mqReduce.matches) {
       for (let i = 0; i < 5; i++) {
@@ -1188,6 +1159,11 @@ function initDragToys() {
     if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); return; } // tap = poke
     engine.airborne = true;
     engine.jumpV = 0;
+    // idle toss: he adopts whichever zone he lands in (T18)
+    if (!engine.agentRunning) {
+      engine.homeReturnAt = 0;
+      engine.zone = zonesOn() && engine.xF < zoneSplit() ? "home" : "office";
+    }
   };
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
@@ -1224,6 +1200,7 @@ function render() {
   const now = Date.now();
   const scene = engine.computeScene(now);
   ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
+  drawFurniture(ctx, now); // the room first: floor, windows, dressing — he walks in front
 
   // settle hop (cheery): the body pops up ~2px and back; the monitor and the
   // shadow stay grounded — he hops, the desk doesn't. The window is the hop's
@@ -1297,26 +1274,12 @@ function render() {
     }
   }
 
-  // the monitor stands BESIDE the bread (never in front of it), sliding in
-  // when a run starts and away when it settles
-  if (engine.monitorPhase !== "hidden") {
-    let p = 1;
-    if (engine.monitorPhase === "in") p = Math.min(1, (now - engine.monitorT0) / 200);
-    else if (engine.monitorPhase === "out") p = 1 - Math.min(1, (now - engine.monitorT0) / 200);
-    const yOff = Math.round((1 - p) * (MONITOR_H + 1));
-    drawGrid(ctx, MONITOR, PAL, stationX(), MONITOR_Y + yOff);
-    ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
-    ctx.fillRect(stationX() + 13, MONITOR_Y + 8 + yOff, 1, 1);
-    drawMonitorScreen(ctx, engine, now, yOff);
-  }
-
-  // idle desk garnish in the monitor's spot (the two never share it)
-  if (engine.deskPhase !== "hidden") {
-    let dp = 1;
-    if (engine.deskPhase === "in") dp = Math.min(1, (now - engine.deskT0) / 200);
-    else if (engine.deskPhase === "out") dp = 1 - Math.min(1, (now - engine.deskT0) / 200);
-    drawDesk(ctx, engine, now, Math.round((1 - dp) * 14));
-  }
+  // the office monitor is always there (T18): tool screens while pi works,
+  // a screensaver when idle, snooze while he snoozes
+  drawGrid(ctx, MONITOR, PAL, stationX(), MONITOR_Y);
+  ctx.fillStyle = PAL.s;   // power LED, bottom-right of the bezel
+  ctx.fillRect(stationX() + 13, MONITOR_Y + 8, 1, 1);
+  drawMonitorScreen(ctx, engine, now, 0);
 
   // crust glint: a brief white sparkle up on the dome
   // crust glints are aimed at the bread's dome — skipped for custom bodies
@@ -1364,9 +1327,16 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
     return;
   }
 
+  const sc = engine.computeScene(now);
+  if (sc === "sleep") {                    // snoozing with him: dark screen, amber LED
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(sx + sw - 2, sy + sh - 2, 1, 1);
+    return;
+  }
   const kind = engine.toolKindNow();
   const scroll = engine.screenScroll;
-  const mode = kind || (engine.computeScene(now) === "talking" ? "text" : "code");
+  // idle → screensaver; working → the tool's screen; thinking → plain code
+  const mode = kind || (sc === "talking" ? "text" : engine.agentRunning ? "code" : "saver");
 
   if (mode === "bash") {                   // terminal: prompt ticks + output
     for (let i = 0; i < 4; i++) {
@@ -1429,6 +1399,11 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
       ctx.fillRect(sx + 1, ly, 3 + ((i * 7 + sp * 2) % (sw - 4)), 1);
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
+  } else if (mode === "saver") {           // idle: a bouncing logo on the dark screen
+    const lx = sx + 1 + (reduce ? 3 : Math.floor(now / 240) % (sw - 4));
+    const ly = sy + 1 + (reduce ? 2 : Math.floor(now / 320) % (sh - 3));
+    ctx.fillStyle = PAL.y;
+    ctx.fillRect(lx, ly, 3, 2);
   } else {                                 // code: the default at-work screen
     for (let i = 0; i < 3; i++) {
       const ly = sy + 1 + ((i + scroll) % (sh - 1));

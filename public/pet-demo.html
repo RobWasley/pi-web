@@ -40,7 +40,7 @@
 <body>
   <div class="demo-title">🐾 pet demo &nbsp;<a href="/">← back to pi-web</a> &nbsp;<a href="pet-editor.html">✏️ pet editor →</a></div>
 
-  <div id="composer-row"><div id="composer"></div></div>
+  <div id="composer-wrap"><div id="composer-row"><div id="composer"></div></div></div>
 
   <div id="scene-readout">scene: —</div>
 
@@ -88,13 +88,13 @@
     <button class="demo-btn" id="btn-yawn">🥱 yawn</button>
   </div>
 
-  <div class="grp" id="desk-grp">
-    <div class="grp-label">desk object — which one shows beside him</div>
-    <button class="demo-btn" data-desk="auto">auto</button>
-    <button class="demo-btn" data-desk="0">🐟 fishbowl</button>
-    <button class="demo-btn" data-desk="1">🪟 window</button>
-    <button class="demo-btn" data-desk="2">🕯️ candle</button>
-    <button class="demo-btn" data-desk="3">📺 screensaver</button>
+  <div class="grp" id="lvl-grp">
+    <div class="grp-label">game level — which dressing shows (furniture unlocks)</div>
+    <button class="demo-btn" data-lvl="1">Lv1</button>
+    <button class="demo-btn" data-lvl="2">Lv2 rug+lamp</button>
+    <button class="demo-btn" data-lvl="4">Lv4</button>
+    <button class="demo-btn" data-lvl="6">Lv6</button>
+    <button class="demo-btn" data-lvl="10">Lv10</button>
   </div>
 
   <div class="grp">
@@ -110,6 +110,7 @@
 
   <script type="module">
     import { initPet, PRESETS, wearPreset } from "./js/pet.js";
+    import { getGameState } from "./js/game.js";
     initPet();
     const b = window.__bread;
 
@@ -187,16 +188,11 @@
     document.querySelector("#btn-wink").onclick = () => forceTic("wink", 1400, 9000);
     document.querySelector("#btn-yawn").onclick = () => forceTic("yawn", 1600, 10000);
 
-    // desk object picker — pin one item, or hand it back to the rotator
-    for (const btn of document.querySelectorAll("#desk-grp [data-desk]")) {
-      btn.onclick = () => {
-        const v = btn.dataset.desk;
-        if (v === "auto") { b.deskPend = null; b.nextDeskSwapAt = Date.now() + 1500; return; }
-        const i = Number(v);
-        b.deskItem = i;
-        if (b.deskPhase === "shown") { b.deskCur = i; b.deskPend = null; }
-        b.nextDeskSwapAt = Date.now() + 18_000;
-      };
+    // level picker — jump the XP to a level's threshold so the furniture
+    // unlocks can be inspected (level is derived from XP, never stored)
+    const LVL_XP = { 1: 0, 2: 100, 4: 420, 6: 900, 10: 2340 };
+    for (const btn of document.querySelectorAll("#lvl-grp [data-lvl]")) {
+      btn.onclick = () => { getGameState().xp = LVL_XP[Number(btn.dataset.lvl)] ?? 0; };
     }
 
     // full auto tour: run → every tool screen → talking → error → settle
@@ -228,7 +224,7 @@
       document.querySelector("#scene-readout").textContent =
         `scene: ${b.computeScene(Date.now())}` +
         (kind ? ` · tool: ${kind}` : "") +
-        ` · monitor: ${b.monitorPhase}`;
+        ` · zone: ${b.zone}`;
     }, 250);
   </script>
 </body>
