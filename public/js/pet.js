@@ -279,7 +279,54 @@ export function wearPreset(id) {
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
-import { gamePersonalitySwitch, gameSpriteSaved } from "./game.js";
+import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, getAchievements } from "./game.js";
+import { isPixelMode } from "./pixel.js";
+
+// ---- rank accessories (T11): pixel-mode-only finery earned by level ----
+// Anchored to the body's own bounding box (centre-x, top/face/bottom edge)
+// so custom sprites wear them too; overlaps the head by 2px rather than
+// floating, since the canvas has no headroom above BREAD_Y.
+const ACC_PAL = { o: "#10121f", b: "#00e436", w: "#ffec27", p: "#ff77a8", c: "#29adff" };
+const ACC_CAP = { place: "top", grid: [
+  "....oooo....",
+  "...obbbbo...",
+  "..obbbbbbo..",
+  ".oooooooooo.",
+] };
+const ACC_GLASSES = { place: "face", grid: [
+  "oooo..oooo",
+  "occcoooccc",
+  "oooo..oooo",
+] };
+const ACC_SCARF = { place: "bottom", grid: [
+  "pppppppppp",
+  ".ppppppp.p",
+  "........pp",
+] };
+function rankAccessory(level) {
+  if (level >= 16) return { place: "top", grid: getAchievements().find((a) => a.id === "level_10").grid };
+  if (level >= 12) return ACC_SCARF;
+  if (level >= 8) return ACC_GLASSES;
+  if (level >= 4) return ACC_CAP;
+  return null;
+}
+function drawRankAccessory(ctx, rows, ox, oy, level) {
+  if (!isPixelMode()) return;
+  const acc = rankAccessory(level);
+  if (!acc) return;
+  const w = rows[0].length, h = rows.length;
+  const aw = acc.grid[0].length;
+  const x = ox + Math.floor((w - aw) / 2);
+  let y;
+  if (acc.place === "top") y = oy - 2;
+  else if (acc.place === "face") y = oy + Math.max(1, Math.floor(h * 0.3));
+  else y = oy + h - 3;
+  acc.grid.forEach((row, gy) => [...row].forEach((ch, gx) => {
+    if (ch === ".") return;
+    ctx.fillStyle = ACC_PAL[ch] || ACC_PAL.b;
+    ctx.fillRect(x + gx, y + gy, 1, 1);
+  }));
+}
 
 export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
 
@@ -1102,6 +1149,10 @@ function render() {
     gazeDx = engine.lookDx;
   }
   drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, BREAD_Y + FACE_Y - hopY, gazeDx);
+
+  // rank finery on top of everything body-related (glasses over the face)
+  drawRankAccessory(ctx, customBread ? customBread.rows : DEFAULT_SPRITE.rows,
+    BREAD_X, BREAD_Y - hopY, levelForXp(getGameState().xp));
 
   // blush when annoyed/poked (tracks the centred face)
   if (engine.face === "annoyed" || engine.personality.blush) {
