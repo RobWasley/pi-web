@@ -875,6 +875,63 @@ function drawCoffeeMachine(ctx, now, brewing) {
   }
 }
 
+// ---------- the garden (T27b) ----------
+// Between the two doors: grass, a stone path, a tree, and its own patch of
+// sky — clouds drift by day, stars twinkle and fireflies blink at night, on
+// the same clock the wall windows follow. Level-gated dressing (flowers,
+// birdhouse, pond) hangs off drawGardenDressing once unlocked.
+function drawGarden(ctx, now, lvl) {
+  const gx = HOME_W, gw = OUT_W;
+  if (gw < 8) return;
+  const night = new Date().getHours() < 6 || new Date().getHours >= 18;
+  // grass blades on the strip (deterministic pseudo-random)
+  for (let x = gx + 2; x < gx + gw - 1; x += 3) {
+    const r = Math.abs(Math.sin(x * 12.9898) * 43758.5453) % 1;
+    if (r > 0.45) { ctx.fillStyle = PAL.D; ctx.fillRect(x, 20, 1, 1); }
+  }
+  // stone path along the walking line — he strolls over it between rooms
+  ctx.fillStyle = "#b8b0a0";
+  for (let x = gx + 3; x < gx + gw - 3; x += 5) ctx.fillRect(x, 21, 2, 1);
+  // the tree — trunk + a round canopy, centred in the garden
+  const tx = gx + Math.floor(gw / 2) - 5;
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(tx + 4, 15, 2, 6);   // trunk
+  ctx.fillStyle = PAL.G;
+  ctx.fillRect(tx + 2, 8, 6, 1);
+  ctx.fillRect(tx + 1, 9, 8, 5);
+  ctx.fillRect(tx, 10, 10, 3);
+  ctx.fillStyle = PAL.D;
+  ctx.fillRect(tx + 2, 12, 2, 1); ctx.fillRect(tx + 6, 10, 2, 1); // leaf shade
+  drawGardenDressing(ctx, gx, gw, now, lvl);
+  if (!night) {
+    // clouds drifting across (two, half a period out of phase)
+    ctx.fillStyle = PAL.w;
+    const span = gw + 10;
+    const cx = gx - 5 + (mqReduce.matches ? span * 0.3 : (now / 500) % span);
+    ctx.fillRect(cx, 4, 5, 1); ctx.fillRect(cx + 1, 3, 3, 1);
+    const cx2 = gx - 5 + (mqReduce.matches ? span * 0.7 : (now / 700 + span / 2) % span);
+    ctx.fillRect(cx2, 7, 4, 1); ctx.fillRect(cx2 + 1, 6, 2, 1);
+  } else {
+    // stars over the garden
+    ctx.fillStyle = PAL.w;
+    for (const [sx, sy] of [[4, 2], [10, 5], [16, 3], [22, 6], [28, 2], [34, 5], [40, 4]]) {
+      if (sx < gw - 2 && ((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(gx + sx, sy, 1, 1);
+    }
+    // fireflies over the grass
+    if (!mqReduce.matches) {
+      ctx.fillStyle = PAL.y;
+      for (let i = 0; i < 2; i++) {
+        const fx = gx + gw / 2 + Math.round(Math.sin(now / 1300 + i * 2.5) * Math.max(2, gw / 2 - 4));
+        const fy = 17 + Math.round(Math.sin(now / 900 + i) * 2);
+        if (((engine?.frame || 0) + i * 3) % 8 !== 0) ctx.fillRect(fx, fy, 1, 1);
+      }
+    }
+  }
+}
+
+// level-gated garden dressing — the stub lands with the base garden (T27b);
+// flowers/birdhouse/pond arrive with the outdoor unlock tiers (T28)
+function drawGardenDressing(ctx, gx, gw, now, lvl) { /* T28 */ }
+
 // level-gated dressing — Lv3-10 dressing tree, gated by level only: the rooms
 // are fixed size now (T27), so every piece has a permanent spot and the old
 // per-width gates (s >= N) are gone. Positions anchor to the room edges; the
@@ -885,6 +942,7 @@ function drawFurniture(ctx, now, coffee) {
   drawFloor(ctx);
   drawDoor(ctx, HOME_W);   // home ↔ garden
   drawDoor(ctx, ox);       // garden ↔ office
+  drawGarden(ctx, now, lvl);
   drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
   // office wall: window (city view at Lv8), whiteboard, side screen
   const officeWinX = ox + 6;
