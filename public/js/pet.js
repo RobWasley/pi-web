@@ -550,33 +550,26 @@ function drawFloor(ctx) {
 // T33: room backdrop — grounds each room with a soft tint. The old wallpaper
 // read as two sharp blocks; this ramps in from fully transparent at the
 // ceiling line and fades out again at the room's vertical edges, so each
-// room dissolves into the night sky instead of cutting against it. Static,
-// so it's pre-rendered once per room width and blitted each frame.
-let backdropCache = { w: -1, canvas: null };
+// room dissolves into the night sky instead of cutting against it. Painted
+// straight each frame (a few hundred fillRects — cheap); the horizontal
+// fade is stepped in bands, which suits pixel art anyway.
 function drawRoomBackdrop(ctx) {
-  if (backdropCache.w !== ROOM_W || !backdropCache.canvas) {
-    const c = document.createElement("canvas");
-    c.width = ROOM_W; c.height = 22;
-    const g = c.getContext("2d");
-    const paint = (x0, w, rgb, maxA) => {
-      for (let y = 0; y <= 20; y++) {
-        const tv = Math.min(1, y / 13);                  // ramps in over the wall zone
-        const av = maxA * tv * tv * (3 - 2 * tv);        // smoothstep — soft start
-        if (av <= 0.015) continue;
-        for (let x = 0; x < w; x++) {
-          const e = Math.min(x, w - 1 - x) / 6;          // fades at the vertical edges
-          const a = av * Math.min(1, e * e * (3 - 2 * e));
-          if (a <= 0.015) continue;
-          g.fillStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
-          g.fillRect(x0 + x, y, 1, 1);
-        }
-      }
-    };
-    paint(0, HOME_W, "43, 33, 64", 0.5);                  // home: warm plum
-    paint(officeX(), ROOM_W - officeX(), "32, 36, 54", 0.45); // office: cool slate
-    backdropCache = { w: ROOM_W, canvas: c };
-  }
-  ctx.drawImage(backdropCache.canvas, 0, 0);
+  const ox = officeX();
+  const paint = (x0, w, rgb, maxA) => {
+    for (let y = 0; y <= 20; y++) {
+      const tv = Math.min(1, y / 13);                  // ramps in over the wall zone
+      const av = maxA * tv * tv * (3 - 2 * tv);        // smoothstep — soft start
+      if (av <= 0.015) continue;
+      ctx.fillStyle = `rgba(${rgb}, ${(av * 0.3).toFixed(3)})`;
+      ctx.fillRect(x0, y, 3, 1); ctx.fillRect(x0 + w - 3, y, 3, 1);
+      ctx.fillStyle = `rgba(${rgb}, ${(av * 0.65).toFixed(3)})`;
+      ctx.fillRect(x0 + 3, y, 3, 1); ctx.fillRect(x0 + w - 6, y, 3, 1);
+      ctx.fillStyle = `rgba(${rgb}, ${av.toFixed(3)})`;
+      ctx.fillRect(x0 + 6, y, w - 12, 1);
+    }
+  };
+  paint(0, HOME_W, "150, 110, 90", 0.28);                // home: warm candle-lit wash
+  paint(ox, ROOM_W - ox, "110, 130, 170", 0.25);         // office: cool steel-blue wash
 }
 
 // the doors between the rooms (T27): one at each room boundary — home ↔
