@@ -639,7 +639,7 @@ function drawRug(ctx, split) {
   ctx.fillStyle = PAL.M; ctx.fillRect(x, 21, 14, 1);
 }
 function drawLamp(ctx, lvl) {
-  const x = Math.max(2, stationX() - 24);
+  const x = Math.max(2, stationX() - 20);
   ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade (gold when ascended)
   ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
   ctx.fillRect(x, 20, 3, 1);                              // base
@@ -975,8 +975,9 @@ function drawFurniture(ctx, now, coffee) {
   drawDoor(ctx, ox);       // garden ↔ office
   drawGarden(ctx, now, lvl);
   drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
-  // office wall: window (city view at Lv8), whiteboard, side screen
-  const officeWinX = ox + 6;
+  // office wall: window (city view at Lv8) between whiteboard and side
+  // screen — was over the coffee machine, whose top edge collided with it
+  const officeWinX = ox + 36;
   if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
   else drawWallWindow(ctx, officeWinX, 1, now);
   if (lvl >= 4) drawPoster(ctx, ox + 24, 1);
