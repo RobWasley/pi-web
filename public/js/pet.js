@@ -928,9 +928,40 @@ function drawGarden(ctx, now, lvl) {
   }
 }
 
-// level-gated garden dressing — the stub lands with the base garden (T27b);
-// flowers/birdhouse/pond arrive with the outdoor unlock tiers (T28)
-function drawGardenDressing(ctx, gx, gw, now, lvl) { /* T28 */ }
+// level-gated garden dressing — the outdoor half of the unlock tree (T28):
+// flower beds (Lv3), a birdhouse on a post (Lv5), a pond (Lv7). Each needs
+// garden width to stay uncrowded — in pan mode (24px garden) only the tree
+// and path show.
+function drawGardenDressing(ctx, gx, gw, now, lvl) {
+  // Lv3: flower beds flanking the tree
+  if (lvl >= 3 && gw >= 36) {
+    const cols = [PAL.R, PAL.y, PAL.v];
+    for (let i = 0; i < 3; i++) {
+      for (const fx of [gx + 6 + i * 2, gx + gw - 11 + i * 2]) {
+        ctx.fillStyle = PAL.G; ctx.fillRect(fx, 20, 1, 1);          // stem
+        ctx.fillStyle = cols[i % 3]; ctx.fillRect(fx, 19, 1, 1);    // bloom
+      }
+    }
+  }
+  // Lv5: birdhouse on a post — right side of the garden
+  if (lvl >= 5 && gw >= 32) {
+    const bx = gx + gw - 10;
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(bx + 1, 13, 1, 8);   // post
+    ctx.fillStyle = PAL.o; ctx.fillRect(bx - 1, 8, 5, 1);        // roof
+    ctx.fillStyle = PAL.c; ctx.fillRect(bx, 9, 3, 4);            // box
+    ctx.fillStyle = PAL.K; ctx.fillRect(bx + 1, 10, 1, 1);       // entrance
+  }
+  // Lv7: pond — left of the tree, needs the widest garden. Shallow: he wades
+  // through it on the way between rooms (two rows, feet-deep).
+  if (lvl >= 7 && gw >= 40) {
+    const px = gx + 7;
+    ctx.fillStyle = PAL.D; ctx.fillRect(px - 1, 18, 1, 3); ctx.fillRect(px + 8, 17, 1, 4); // reeds
+    ctx.fillStyle = PAL.u;
+    ctx.fillRect(px + 1, 20, 6, 1);
+    ctx.fillRect(px, 21, 8, 1);
+    ctx.fillStyle = PAL.w; ctx.fillRect(px + 2, 20, 1, 1);       // glint
+  }
+}
 
 // level-gated dressing — Lv3-10 dressing tree, gated by level only: the rooms
 // are fixed size now (T27), so every piece has a permanent spot and the old
@@ -1221,6 +1252,9 @@ class BreadEngine {
           this.walking = false;
           this.hurry = false;
           this.nextWanderAt = now + rand([1600, 5200]);
+          // T28: the zone follows him — a garden stroll leaves him living
+          // (for the next half-hour) in whichever room he arrived in
+          this.zone = this.xF < HOME_W ? "home" : "office";
         }
         // hop-walk cadence: the settle-hop reused at walking pace
         if (now >= this.nextHopAt) {
@@ -1237,8 +1271,11 @@ class BreadEngine {
           });
         }
       } else if (!this.agentRunning && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
-        // idle strolls stay inside the current zone (T18): home or office
-        const [lo, hi] = zoneRange();
+        // idle strolls stay inside the current zone (T18) — but now and then
+        // he takes the long way through the garden (T28)
+        const [lo, hi] = Math.random() < 0.2
+          ? (this.zone === "home" ? officeRange() : homeRange())
+          : zoneRange();
         const t = lo + Math.random() * Math.max(1, hi - lo);
         if (Math.abs(t - this.xF) < 5) this.nextWanderAt = now + 2200;
         else {

@@ -185,7 +185,9 @@
         <button class="sbtn" data-lvl="2">Lv2 rug+lamp</button>
         <button class="sbtn" data-lvl="3">Lv3 plant+2nd monitor</button>
         <button class="sbtn" data-lvl="4">Lv4 shelf+whiteboard</button>
+        <button class="sbtn" data-lvl="5">Lv5 birdhouse</button>
         <button class="sbtn" data-lvl="6">Lv6 TV+water cooler</button>
+        <button class="sbtn" data-lvl="7">Lv7 pond</button>
         <button class="sbtn" data-lvl="8">Lv8 fireplace+city</button>
         <button class="sbtn" data-lvl="10">Lv10 ascended</button>
       </div>
@@ -341,7 +343,7 @@
 
     // level picker — jump XP in memory only (level is derived, never stored);
     // a reload restores the real progression
-    const LVL_XP = { 1: 0, 2: 100, 3: 240, 4: 420, 6: 900, 8: 1540, 10: 2340 };
+    const LVL_XP = { 1: 0, 2: 100, 3: 240, 4: 420, 5: 640, 6: 900, 7: 1200, 8: 1540, 10: 2340 };
     for (const btn of document.querySelectorAll("#lvl-grp [data-lvl]")) {
       btn.onclick = () => { getGameState().xp = LVL_XP[Number(btn.dataset.lvl)] ?? 0; };
     }
