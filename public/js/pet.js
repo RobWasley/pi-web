@@ -1027,7 +1027,7 @@ const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
 const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
 const HOME_W = 88;                   // home room width (fixed)
-const OFFICE_W = 72;                 // office room width (fixed)
+const OFFICE_W = 88;                 // office room width (fixed) — same as home (Rob: it read cramped)
 const OUT_MIN = 32;                  // the garden never shrinks below this
 let ART_W = CANVAS_W;                // view width in art px (tracks the stage)
 let OUT_W = OUT_MIN;                 // garden width — variable on wide bands
