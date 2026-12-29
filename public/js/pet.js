@@ -880,17 +880,29 @@ function drawCoffeeMachine(ctx, now, brewing) {
 // sky — clouds drift by day, stars twinkle and fireflies blink at night, on
 // the same clock the wall windows follow. Level-gated dressing (flowers,
 // birdhouse, pond) hangs off drawGardenDressing once unlocked.
-// Garden layout (T29): positions are fractions of the garden width, so the
+// Garden layout (T29/T31): positions are fractions of the garden width, so the
 // composition spreads itself at any width — four trees at the default 88px,
-// a fifth and extra flower beds on the widest bands. Nothing hugs the doors:
+// a fifth and the furniture on the wider bands. Nothing hugs the doors:
 // the first tree starts at ~12% and the last ends at ~86%+10.
-function gardenLayout(gw) {
+function gardenLayout(gw, now) {
   const tx = (f) => Math.round(gw * f) - 5;   // tree x (canopy is 10 wide)
   const trees = [tx(0.12), tx(0.30), tx(0.70), tx(0.86)];
   if (gw >= 200) trees.splice(1, 0, tx(0.20));  // a fifth tree on the widest bands
   const pondW = Math.min(24, Math.max(12, Math.round(gw * 0.20)));
   const pondX = Math.round(gw * 0.42);
-  return { trees, pondX, pondW };
+  // T31 furniture slots, each in the gap its neighbours leave:
+  //   patch — tree 2 ↔ pond (needs ≥ 100px) · bench — trees 3 ↔ 4 (≥ 118px)
+  //   lamp  — tree 4 ↔ door (≥ 108px)
+  const h = new Date().getHours();
+  const last = trees.length - 1;   // furniture anchors to the LAST two trees —
+  // with the fifth tree (≥ 200px) the indices shift
+  return {
+    trees, pondX, pondW,
+    night: h < 6 || h >= 18,
+    patchX: Math.round((trees[1] + 10 + pondX) / 2) - 3,
+    benchX: Math.round((trees[last - 1] + 10 + trees[last]) / 2) - 5,
+    lampX: Math.round((trees[last] + 10 + gw - 5) / 2) - 1,
+  };
 }
 
 function drawTree(ctx, x) {
@@ -906,8 +918,7 @@ function drawTree(ctx, x) {
 function drawGarden(ctx, now, lvl) {
   const gx = HOME_W, gw = OUT_W;
   if (gw < 8) return;
-  const night = new Date().getHours() < 6 || new Date().getHours >= 18;
-  const L = gardenLayout(gw);
+  const L = gardenLayout(gw, now);
   // grass blades on the strip (deterministic pseudo-random)
   for (let x = gx + 2; x < gx + gw - 1; x += 3) {
     const r = Math.abs(Math.sin(x * 12.9898) * 43758.5453) % 1;
@@ -919,7 +930,7 @@ function drawGarden(ctx, now, lvl) {
   // the trees — spread across the width (T29)
   for (const t of L.trees) drawTree(ctx, gx + t);
   drawGardenDressing(ctx, gx, gw, L, now, lvl);
-  if (!night) {
+  if (!L.night) {
     // clouds drifting across (two, half a period out of phase)
     ctx.fillStyle = PAL.w;
     const span = gw + 10;
@@ -927,6 +938,7 @@ function drawGarden(ctx, now, lvl) {
     ctx.fillRect(cx, 4, 5, 1); ctx.fillRect(cx + 1, 3, 3, 1);
     const cx2 = gx - 5 + (mqReduce.matches ? span * 0.7 : (now / 700 + span / 2) % span);
     ctx.fillRect(cx2, 7, 4, 1); ctx.fillRect(cx2 + 1, 6, 2, 1);
+    drawButterflies(ctx, gx, gw, L, now);
   } else {
     // stars over the garden
     ctx.fillStyle = PAL.w;
@@ -945,28 +957,55 @@ function drawGarden(ctx, now, lvl) {
   }
 }
 
-// level-gated garden dressing (T29): flower beds in the gaps between the
-// trees, a birdhouse between the first two, and a wide pond mid-garden.
-// The garden's minimum width is now 88, so the width gates are gone — only
-// the level gates remain, plus extra clusters as the garden stretches.
+// Two butterflies flutter over the pond-side flowers by day (T31) —
+// sine paths, wings flapping. Purely decorative, cheap.
+function drawButterflies(ctx, gx, gw, L, now) {
+  const cols = [PAL.v, PAL.f];
+  for (let i = 0; i < 2; i++) {
+    const bx = gx + L.pondX + 2 + Math.sin(now / (700 + i * 260) + i * 3) * 6 + i * 9;
+    const by = 16 + Math.sin(now / (430 + i * 170) + i * 1.7) * 1.5;
+    const flap = Math.floor(now / 140 + i) % 2 === 0;
+    ctx.fillStyle = cols[i];
+    ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+    if (flap) ctx.fillRect(Math.round(bx), Math.round(by) - 1, 1, 1);  // wing up
+    else ctx.fillRect(Math.round(bx) + 1, Math.round(by), 1, 1);       // wing out
+  }
+}
+
+// level-gated garden dressing (T29/T31): a veggie patch, flowers by the
+// pond, a picnic bench and a lamp post as the garden widens, the birdhouse
+// and pond as the level climbs. The furniture needs room between the trees,
+// so it appears on the wider bands; the 88px minimum keeps the T29 layout.
 function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
   const { trees, pondX, pondW } = L;
-  // Lv3: flower beds — right of the second tree, more on wider gardens
+  // Lv2: veggie patch — raised bed with three sprouts, tree 2 ↔ pond
+  if (lvl >= 2 && gw >= 100) {
+    const vx = gx + L.patchX;
+    ctx.fillStyle = PAL.G;
+    ctx.fillRect(vx + 1, 16, 1, 1); ctx.fillRect(vx + 3, 16, 1, 1); ctx.fillRect(vx + 5, 16, 1, 1);
+    ctx.fillStyle = "#5a4632"; ctx.fillRect(vx, 17, 7, 2);              // soil
+    ctx.fillStyle = "#8a6a4f"; ctx.fillRect(vx, 19, 7, 1);              // bed edge
+  }
+  // Lv3: flower bed — right of the pond, always room there
   if (lvl >= 3) {
     const cols = [PAL.R, PAL.y, PAL.v];
-    const clusters = [[trees[1] + 10, trees[1] + 14]];
-    if (gw >= 130) clusters.push([pondX + pondW + 2, pondX + pondW + 6]);
-    if (gw >= 170) {
-      const m = Math.round((trees[2] + 10 + trees[3]) / 2) - 1;
-      clusters.push([m, m + 4]);
+    let i = 0;
+    for (let fx = pondX + pondW + 2; fx <= pondX + pondW + 6; fx += 2, i++) {
+      ctx.fillStyle = PAL.G; ctx.fillRect(gx + fx, 20, 1, 1);       // stem
+      ctx.fillStyle = cols[i % 3]; ctx.fillRect(gx + fx, 19, 1, 1); // bloom
     }
-    for (const [a, b] of clusters) {
-      let i = 0;
-      for (let fx = a; fx <= b; fx += 2, i++) {
-        ctx.fillStyle = PAL.G; ctx.fillRect(gx + fx, 20, 1, 1);       // stem
-        ctx.fillStyle = cols[i % 3]; ctx.fillRect(gx + fx, 19, 1, 1); // bloom
-      }
-    }
+  }
+  // Lv4: picnic bench — table with two benches, trees 3 ↔ 4 (wide bands)
+  if (lvl >= 4 && gw >= 118) {
+    const bx = gx + L.benchX;
+    ctx.fillStyle = PAL.W; ctx.fillRect(bx + 2, 16, 7, 1);   // table top
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(bx + 2, 17, 7, 1);   // top edge
+    ctx.fillStyle = PAL.W;
+    ctx.fillRect(bx, 18, 3, 1); ctx.fillRect(bx + 8, 18, 3, 1);   // bench seats
+    ctx.fillStyle = "#6b4a2f";
+    ctx.fillRect(bx + 3, 18, 1, 1); ctx.fillRect(bx + 7, 18, 1, 1); // table legs
+    ctx.fillRect(bx, 19, 1, 1); ctx.fillRect(bx + 2, 19, 1, 1);     // bench legs
+    ctx.fillRect(bx + 8, 19, 1, 1); ctx.fillRect(bx + 10, 19, 1, 1);
   }
   // Lv5: birdhouse on a post — between the first two trees
   if (lvl >= 5) {
@@ -975,6 +1014,20 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillStyle = PAL.o; ctx.fillRect(bx - 1, 8, 5, 1);        // roof
     ctx.fillStyle = PAL.c; ctx.fillRect(bx, 9, 3, 4);            // box
     ctx.fillStyle = PAL.K; ctx.fillRect(bx + 1, 10, 1, 1);       // entrance
+  }
+  // Lv6: lamp post — tree 4 ↔ door; the glass glows after dark
+  if (lvl >= 6 && gw >= 108) {
+    const lx = gx + L.lampX;
+    ctx.fillStyle = "#472a12";
+    ctx.fillRect(lx, 9, 3, 1);          // cap
+    ctx.fillRect(lx + 1, 10, 1, 11);    // post
+    ctx.fillStyle = L.night ? PAL.w : PAL.y;
+    ctx.fillRect(lx, 10, 3, 2);         // glass
+    if (L.night) {
+      ctx.globalAlpha = .18; ctx.fillStyle = PAL.y;
+      ctx.fillRect(lx - 2, 8, 7, 7);    // soft glow
+      ctx.globalAlpha = 1;
+    }
   }
   // Lv7: pond — 18px wide at the default garden, up to 24 on wide bands.
   // Shallow: he wades through it on the way between rooms.
