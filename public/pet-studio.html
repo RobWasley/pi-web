@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pet studio — pi-web</title>
+<link rel="stylesheet" href="style.css">
+<script>
+  // The studio IS the companion's home turf — always dress it in pixel mode
+  // (page-local class only; the user's saved piweb-pixel-mode preference is untouched).
+  document.documentElement.classList.add("pixel-always");
+</script>
+<style>
+  /* ---- studio layout ---- */
+  body {
+    height: auto; min-height: 100vh; overflow: auto;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 14px; padding: 22px 16px 48px;
+  }
+  /* force pixel dressing on this page regardless of the stored preference */
+  html.pixel-always body {
+    --bg: #1a1c2c; --panel: #24263f; --panel-hover: #2e3152;
+    --text: #f4f4f4; --text-dim: #9ca0b8; --accent: #00e436;
+    --border: #3b3e5c; --error: #ff004d; --radius: 0px;
+    --font-ui: "Jersey 15", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-head: "Press Start 2P", -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "VT323", ui-monospace, "Cascadia Mono", monospace;
+    font-family: var(--font-ui); font-size: 17px;
+  }
+  html.pixel-always body :where(button, input, select, canvas, .pane) { border-radius: 0; }
+  html.pixel-always .studio-title { font-family: var(--font-head); font-size: 13px; letter-spacing: .04em; }
+  html.pixel-always .pane h2 { font-family: var(--font-head); font-size: 10px; }
+  html.pixel-always .grp-label, html.pixel-always .ed-label { font-family: var(--font-head); font-size: 7px; }
+  html.pixel-always #scene-readout { font-family: var(--font-mono); font-size: 16px; }
+
+  .studio-title { font-size: 15px; font-weight: 600; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .studio-title a { font-size: 12px; font-weight: 400; opacity: .55; text-decoration: none; }
+  .studio-title a:hover { opacity: 1; }
+
+  .studio {
+    display: grid; grid-template-columns: minmax(0, auto) minmax(0, auto);
+    gap: 18px; align-items: start; justify-content: center; width: 100%;
+  }
+  @media (max-width: 900px) { .studio { grid-template-columns: minmax(0, 1fr); } }
+
+  .pane {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px 16px;
+    display: flex; flex-direction: column; gap: 10px; align-items: center;
+  }
+  .pane h2 {
+    margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .14em; opacity: .55; width: 100%; text-align: center;
+  }
+
+  /* ---- live pane ---- */
+  #live-stage-wrap { width: 100%; max-width: 640px; }
+  /* the pet band is normally hidden outside pixel mode + the companion
+     tickbox — the studio always shows it */
+  #pet-row { display: flex !important; max-width: none; height: 88px; }
+  #composer { display: none; }
+  #scene-readout {
+    font-family: var(--font-mono); font-size: 13px; opacity: .7;
+    min-height: 1.3em; text-align: center; width: 100%;
+  }
+  .pers-row { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .pers-row select {
+    font: inherit; font-size: 12px; color: var(--text);
+    background: var(--bg); border: 1px solid var(--border); padding: 3px 6px;
+  }
+
+  .grp { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 640px; }
+  .grp-label {
+    width: 100%; text-align: center; font-size: 9px; opacity: .5;
+    text-transform: uppercase; letter-spacing: .12em; margin-top: 4px;
+  }
+  .sbtn {
+    font: inherit; font-size: 13px; color: inherit; cursor: pointer;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16);
+    border-radius: 6px; padding: 5px 10px;
+  }
+  .sbtn:hover { background: rgba(255,255,255,.12); }
+  .sbtn.on { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.5); }
+  .sbtn.danger:hover { background: rgba(224,96,90,.25); border-color: #e0605a; }
+  .note { font-size: 11px; opacity: .55; max-width: 400px; text-align: center; }
+
+  /* ---- draw pane ---- */
+  #grid-canvas {
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    border: 1px solid rgba(255,255,255,.2); border-radius: 4px;
+    cursor: crosshair; touch-action: none; display: block;
+    max-width: 100%; height: auto;
+  }
+  .ed-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  .ed-label { font-size: 9px; opacity: .5; text-transform: uppercase; letter-spacing: .12em; width: 100%; text-align: center; }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 5px; cursor: pointer;
+    border: 2px solid rgba(255,255,255,.25); padding: 0;
+  }
+  .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+  .swatch.transparent {
+    background-image: linear-gradient(45deg, #555 25%, transparent 25%, transparent 75%, #555 75%),
+                      linear-gradient(45deg, #555 25%, transparent 25%, transparent 75%, #555 75%);
+    background-size: 8px 8px; background-position: 0 0, 4px 4px; background-color: #222;
+  }
+  #ed-preview { image-rendering: pixelated; border: 1px solid rgba(255,255,255,.15); border-radius: 3px; }
+  .ed-check { font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #ed-file { display: none; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(8px);
+    background: rgba(20,22,26,.95); border: 1px solid rgba(255,255,255,.2);
+    border-radius: 8px; padding: 8px 14px; font-size: 13px; z-index: 10;
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+  <div class="studio-title">
+    🐾 pet studio
+    <a href="/">← pi-web app</a>
+  </div>
+
+  <div class="studio">
+    <!-- ============ LIVE: watch it react ============ -->
+    <section class="pane" id="pane-live">
+      <h2>the room — watch it react</h2>
+
+      <!-- initPet() hangs the pet band off #composer-wrap; the composer itself stays hidden -->
+      <div id="composer-wrap"><div id="composer-row"><div id="composer"></div></div></div>
+      <div id="live-stage-wrap"></div>
+
+      <div id="scene-readout">scene: —</div>
+
+      <div class="pers-row">
+        <span>personality</span>
+        <select id="sel-personality" title="how he carries it — faces, fidgets, grumbles"></select>
+        <span class="note" style="max-width:200px">applies live, saves for this browser</span>
+      </div>
+
+      <div class="grp">
+        <div class="grp-label">run</div>
+        <button class="sbtn" id="btn-run">▶ run starts</button>
+        <button class="sbtn" id="btn-settle">■ run settles</button>
+        <button class="sbtn" id="btn-talk">💬 talking</button>
+      </div>
+
+      <div class="grp" id="tool-grp">
+        <div class="grp-label">tool screens (each runs for 5s)</div>
+        <button class="sbtn" data-tool="bash">bash</button>
+        <button class="sbtn" data-tool="edit">edit</button>
+        <button class="sbtn" data-tool="read">read</button>
+        <button class="sbtn" data-tool="write">write</button>
+        <button class="sbtn" data-tool="grep">grep</button>
+        <button class="sbtn" data-tool="ls">ls</button>
+        <button class="sbtn" data-tool="mcp__crw__web_fetch">web fetch</button>
+        <button class="sbtn" data-tool="frobnicate_3000">mystery tool</button>
+        <button class="sbtn" id="btn-stop-tool">stop tool</button>
+        <button class="sbtn" id="btn-error">✗ tool error</button>
+      </div>
+
+      <div class="grp">
+        <div class="grp-label">garnish</div>
+        <button class="sbtn" id="btn-poke">poke</button>
+        <button class="sbtn" id="btn-blink">blink</button>
+        <button class="sbtn" id="btn-glint">crust glint</button>
+        <button class="sbtn" id="btn-surprised">surprised</button>
+        <button class="sbtn" id="btn-tidy">tidy (compaction)</button>
+        <button class="sbtn" id="btn-sleep">sleep (zZ)</button>
+        <button class="sbtn" id="btn-wake">wake</button>
+      </div>
+
+      <div class="grp">
+        <div class="grp-label">idle animations — fire one now</div>
+        <button class="sbtn" id="btn-dart">👀 dart eyes</button>
+        <button class="sbtn" id="btn-grumble">💬 grumble</button>
+        <button class="sbtn" id="btn-wink">😉 wink</button>
+        <button class="sbtn" id="btn-yawn">🥱 yawn</button>
+      </div>
+
+      <div class="grp" id="lvl-grp">
+        <div class="grp-label">game level — which dressing shows (furniture unlocks; in-memory only, reload resets)</div>
+        <button class="sbtn" data-lvl="1">Lv1</button>
+        <button class="sbtn" data-lvl="2">Lv2 rug+lamp</button>
+        <button class="sbtn" data-lvl="3">Lv3 plant+2nd monitor</button>
+        <button class="sbtn" data-lvl="4">Lv4 shelf+whiteboard</button>
+        <button class="sbtn" data-lvl="6">Lv6 chair+trophies</button>
+        <button class="sbtn" data-lvl="8">Lv8 fireplace+city</button>
+        <button class="sbtn" data-lvl="10">Lv10 ascended</button>
+      </div>
+
+      <div class="grp">
+        <div class="grp-label">everything, in order</div>
+        <button class="sbtn" id="btn-cycle">🎬 cycle all (~30s)</button>
+      </div>
+
+      <div class="note">
+        Click the pet to poke it, drag to throw. Everything honours
+        prefers-reduced-motion. Driven by the real engine
+        (<code>window.__bread</code>) — nothing is faked here.
+      </div>
+    </section>
+
+    <!-- ============ DRAW: customise the body ============ -->
+    <section class="pane" id="pane-draw">
+      <h2>the draw — customise the body</h2>
+
+      <canvas id="grid-canvas"></canvas>
+      <label class="ed-check"><input type="checkbox" id="ed-ghost"> ghost of the default body behind</label>
+      <div class="ed-row">
+        <canvas id="ed-preview" width="72" height="64"></canvas>
+        <span class="note" style="max-width:220px">actual size, as the app draws it (4×)</span>
+      </div>
+
+      <div class="ed-row">
+        <div class="ed-label">tools</div>
+        <button class="sbtn on" id="t-pen" title="paint (P)">✏️ pen</button>
+        <button class="sbtn" id="t-eraser" title="erase (E)">⌫ eraser</button>
+        <button class="sbtn" id="t-fill" title="flood fill (F)">🪣 fill</button>
+        <button class="sbtn" id="t-eyedropper" title="pick colour (I)">💧 pick</button>
+      </div>
+      <div class="ed-row">
+        <button class="sbtn" id="ed-undo" title="Ctrl+Z">↩ undo</button>
+        <button class="sbtn danger" id="ed-clear">🗑 clear</button>
+        <button class="sbtn" id="ed-default">🍞 start from default</button>
+      </div>
+      <div class="ed-row" id="ed-presets">
+        <div class="ed-label">presets — click to load, then edit &amp; save</div>
+      </div>
+      <div class="ed-row" id="ed-palette">
+        <div class="ed-label">colours</div>
+      </div>
+      <div class="ed-row">
+        <input type="color" id="ed-color" value="#7fb069" title="custom colour — adds a swatch">
+        <span class="note" style="max-width:220px">pick any colour, it becomes a swatch</span>
+      </div>
+      <div class="ed-row">
+        <div class="ed-label">save</div>
+        <button class="sbtn" id="ed-save">💾 save as pet</button>
+        <button class="sbtn danger" id="ed-remove">↺ remove custom</button>
+      </div>
+      <div class="ed-row">
+        <button class="sbtn" id="ed-export">⬇ export json</button>
+        <button class="sbtn" id="ed-import">⬆ import json</button>
+        <input type="file" id="ed-file" accept=".json,application/json">
+      </div>
+      <div class="note">
+        Saves in this browser only — the room on the left (and any open app
+        tab) wears it immediately. The reactive face, monitor, room and
+        garnish work on whatever you draw.
+      </div>
+    </section>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      BREAD_W, BREAD_H, getDefaultBread, PRESETS, PERSONALITIES,
+      getCustomBread, setCustomBread, clearCustomBread,
+      getPersonality, setPersonality, reloadCustomSprite,
+      initPet,
+    } from "./js/pet.js";
+    import { getGameState } from "./js/game.js";
+
+    // The pet canvas normally lives in the composer band; move it into the
+    // dedicated stage box once initPet() has built it.
+    initPet();
+    const b = window.__bread;
+    document.getElementById("live-stage-wrap").appendChild(document.getElementById("pet-row"));
+
+    // ---------- personality picker ----------
+    const persSel = document.getElementById("sel-personality");
+    for (const [id, p] of Object.entries(PERSONALITIES)) {
+      const o = document.createElement("option");
+      o.value = id; o.textContent = p.label;
+      persSel.appendChild(o);
+    }
+    persSel.value = getPersonality();
+    persSel.onchange = () => setPersonality(persSel.value);
+
+    // ---------- live controls (the old pet-demo) ----------
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const ensureRun = () => { if (!b.agentRunning) b.onAgentStart(); };
+    let toolTimer = null;
+
+    function startTool(name, ms = 5000) {
+      ensureRun();
+      clearTimeout(toolTimer);
+      b.activeTools.clear();
+      b.onToolStart("demo", name, {});
+      toolTimer = setTimeout(() => b.onToolEnd("demo", false), ms);
+    }
+    function stopTool() { clearTimeout(toolTimer); b.onToolEnd("demo", false); }
+
+    function talkBurst(ms = 4000) {
+      ensureRun();
+      clearTimeout(toolTimer);
+      b.activeTools.clear();
+      b.onMessageUpdate();
+      const iv = setInterval(() => b.onMessageUpdate(), 400);
+      setTimeout(() => clearInterval(iv), ms);
+    }
+
+    document.getElementById("btn-run").onclick = () => b.onAgentStart();
+    document.getElementById("btn-settle").onclick = () => { clearTimeout(toolTimer); b.onAgentSettled(); };
+    document.getElementById("btn-talk").onclick = () => talkBurst();
+    for (const btn of document.querySelectorAll("#tool-grp [data-tool]")) {
+      btn.onclick = () => startTool(btn.dataset.tool);
+    }
+    document.getElementById("btn-stop-tool").onclick = stopTool;
+    document.getElementById("btn-error").onclick = () => {
+      ensureRun(); clearTimeout(toolTimer); b.activeTools.clear();
+      b.onToolStart("demo", "bash", {});
+      b.onToolEnd("demo", true);
+    };
+    document.getElementById("btn-poke").onclick = () => b.poke();
+    document.getElementById("btn-blink").onclick = () => { b.nextBlinkAt = Date.now(); };
+    document.getElementById("btn-glint").onclick = () => { b.nextGlintAt = Date.now(); };
+    document.getElementById("btn-surprised").onclick = () => b.onModelSelect();
+    document.getElementById("btn-tidy").onclick = () => b.onCompact();
+    document.getElementById("btn-sleep").onclick = () => { b.lastActivityAt = Date.now() - 46_000; };
+    document.getElementById("btn-wake").onclick = () => { b.lastActivityAt = Date.now(); };
+
+    // idle tics — wink/yawn faces are gated on the personality that owns
+    // them, so the studio enables the flag in-tab; nothing is persisted.
+    document.getElementById("btn-dart").onclick = () => { b.nextLookAt = 0; };
+    document.getElementById("btn-grumble").onclick = () => {
+      const g = b.personality.grumbles.idle;
+      b.emitBubble(g[Math.floor(Math.random() * g.length)]);
+    };
+    const forceTic = (kind, ms, nextMs) => {
+      const now = Date.now();
+      b.personality = { ...b.personality, [kind]: true };
+      if (kind === "wink") { b.winkUntil = now + ms; b.nextWinkAt = now + nextMs; }
+      else { b.yawnUntil = now + ms; b.nextYawnAt = now + nextMs; }
+    };
+    document.getElementById("btn-wink").onclick = () => forceTic("wink", 1400, 9000);
+    document.getElementById("btn-yawn").onclick = () => forceTic("yawn", 1600, 10000);
+
+    // level picker — jump XP in memory only (level is derived, never stored);
+    // a reload restores the real progression
+    const LVL_XP = { 1: 0, 2: 100, 3: 240, 4: 420, 6: 900, 8: 1540, 10: 2340 };
+    for (const btn of document.querySelectorAll("#lvl-grp [data-lvl]")) {
+      btn.onclick = () => { getGameState().xp = LVL_XP[Number(btn.dataset.lvl)] ?? 0; };
+    }
+
+    // full auto tour: run → every tool screen → talking → error → settle
+    // sparks → poke → sleep zZ → wake
+    let cycleToken = 0;
+    document.getElementById("btn-cycle").onclick = async () => {
+      const my = ++cycleToken;
+      const alive = () => cycleToken === my;
+      const step = async (fn, ms) => { if (!alive()) return; fn(); await wait(ms); };
+      clearTimeout(toolTimer);
+      b.activeTools.clear(); b.override = null;
+      b.agentRunning = false; b.lastActivityAt = Date.now();
+      await wait(700);
+      await step(() => b.onAgentStart(), 1500);
+      for (const t of ["bash", "edit", "read", "write", "grep", "mcp__crw__web_fetch", "frobnicate_3000"]) {
+        await step(() => startTool(t, 2000), 2300);
+      }
+      await step(() => talkBurst(2000), 2300);
+      await step(() => { b.onToolStart("demo", "bash", {}); b.onToolEnd("demo", true); }, 2300);
+      await step(() => b.onAgentSettled(), 1900);
+      await step(() => b.poke(), 1900);
+      await step(() => { b.lastActivityAt = Date.now() - 46_000; }, 3600);
+      if (alive()) b.lastActivityAt = Date.now();
+    };
+
+    // live readout — what the engine thinks it's doing
+    setInterval(() => {
+      const kind = b.toolKindNow();
+      document.getElementById("scene-readout").textContent =
+        `scene: ${b.computeScene(Date.now())}` +
+        (kind ? ` · tool: ${kind}` : "") +
+        ` · zone: ${b.zone}`;
+    }, 250);
+
+    // ---------- editor (the old pet-editor) ----------
+    const BASE_COLORS = [
+      "#472a12", "#a45d25", "#f6d8a4", "#c99f6a",   // outline, crust, crumb, speckle
+      "#3b2a1a", "#ffffff", "#e89b7e",              // face ink, white, blush
+      "#e0605a", "#f4a261", "#ffd166", "#5d8a3c",   // red, orange, yellow, green
+      "#10a37f", "#4a90d9", "#8e44ad",              // teal, blue, purple
+      "#23262c", "#8b929c",                         // near-black, grey
+    ];
+
+    const Z = 20;
+    const canvas = document.getElementById("grid-canvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = BREAD_W * Z;
+    canvas.height = BREAD_H * Z;
+    const preview = document.getElementById("ed-preview");
+    const pctx = preview.getContext("2d");
+
+    let colors = BASE_COLORS.slice();
+    let grid = emptyGrid();
+    let sel = 3;                       // 1-based colour index (crumb cream)
+    let tool = "pen";
+    let undoStack = [];
+    let painting = false;
+
+    function emptyGrid() {
+      return Array.from({ length: BREAD_H }, () => new Array(BREAD_W).fill(0));
+    }
+    function cloneGrid(g) { return g.map((r) => r.slice()); }
+    function colorIndex(hex) {
+      const i = colors.indexOf(hex);
+      if (i >= 0) return i + 1;
+      colors.push(hex);
+      renderSwatches();
+      return colors.length;
+    }
+
+    // ---- load / save ----
+    function loadFromSprite(s) {
+      colors = s.colors.slice();
+      grid = cloneGrid(s.rows);
+      renderSwatches();
+      sel = Math.min(sel, colors.length);
+      draw(); drawPreview();
+    }
+    function toSprite() {
+      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid) };
+    }
+    function validateSprite(s) {
+      if (!s || s.w !== BREAD_W || s.h !== BREAD_H) return null;
+      if (!Array.isArray(s.colors) || !s.colors.length) return null;
+      if (!Array.isArray(s.rows) || s.rows.length !== BREAD_H) return null;
+      for (const row of s.rows) {
+        if (!Array.isArray(row) || row.length !== BREAD_W) return null;
+        for (const v of row) if (!Number.isInteger(v) || v < 0 || v > s.colors.length) return null;
+      }
+      return s;
+    }
+
+    // ---- drawing ----
+    function draw() {
+      ctx.fillStyle = "#1a1d23";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (document.getElementById("ed-ghost").checked) {
+        const def = getDefaultBread();
+        ctx.globalAlpha = 0.18;
+        for (let y = 0; y < BREAD_H; y++)
+          for (let x = 0; x < BREAD_W; x++) {
+            const v = def.rows[y][x];
+            if (v) {
+              ctx.fillStyle = def.colors[v - 1];
+              ctx.fillRect(x * Z, y * Z, Z, Z);
+            }
+          }
+        ctx.globalAlpha = 1;
+      }
+      for (let y = 0; y < BREAD_H; y++)
+        for (let x = 0; x < BREAD_W; x++) {
+          const v = grid[y][x];
+          if (v) { ctx.fillStyle = colors[v - 1]; ctx.fillRect(x * Z, y * Z, Z, Z); }
+        }
+      ctx.strokeStyle = "rgba(255,255,255,.07)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 1; x < BREAD_W; x++) { ctx.moveTo(x * Z + .5, 0); ctx.lineTo(x * Z + .5, canvas.height); }
+      for (let y = 1; y < BREAD_H; y++) { ctx.moveTo(0, y * Z + .5); ctx.lineTo(canvas.width, y * Z + .5); }
+      ctx.stroke();
+    }
+    function drawPreview() {
+      pctx.fillStyle = "#1a1d23";
+      pctx.fillRect(0, 0, preview.width, preview.height);
+      for (let y = 0; y < BREAD_H; y++)
+        for (let x = 0; x < BREAD_W; x++) {
+          const v = grid[y][x];
+          if (v) { pctx.fillStyle = colors[v - 1]; pctx.fillRect(x * 4, y * 4, 4, 4); }
+        }
+    }
+
+    // ---- editing ----
+    function pushUndo() {
+      undoStack.push(cloneGrid(grid));
+      if (undoStack.length > 60) undoStack.shift();
+    }
+    function cellAt(e) {
+      const r = canvas.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) / (r.width / BREAD_W));
+      const y = Math.floor((e.clientY - r.top) / (r.height / BREAD_H));
+      if (x < 0 || y < 0 || x >= BREAD_W || y >= BREAD_H) return null;
+      return [x, y];
+    }
+    function floodFill(x, y, v) {
+      const from = grid[y][x];
+      if (from === v) return;
+      const stack = [[x, y]];
+      while (stack.length) {
+        const [cx, cy] = stack.pop();
+        if (cx < 0 || cy < 0 || cx >= BREAD_W || cy >= BREAD_H) continue;
+        if (grid[cy][cx] !== from) continue;
+        grid[cy][cx] = v;
+        stack.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+      }
+    }
+    function applyTool(x, y) {
+      if (tool === "pen") grid[y][x] = sel;
+      else if (tool === "eraser") grid[y][x] = 0;
+      else if (tool === "fill") { pushUndo(); floodFill(x, y, sel); }
+      else if (tool === "eyedropper") {
+        const v = grid[y][x];
+        if (v) { sel = v; renderSwatches(); }
+        return;
+      }
+      draw(); drawPreview();
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const c = cellAt(e); if (!c) return;
+      canvas.setPointerCapture(e.pointerId);
+      if (tool === "fill" || tool === "eyedropper") { applyTool(c[0], c[1]); return; }
+      painting = true;
+      pushUndo();
+      applyTool(c[0], c[1]);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!painting) return;
+      const c = cellAt(e); if (!c) return;
+      applyTool(c[0], c[1]);
+    });
+    canvas.addEventListener("pointerup", () => { painting = false; });
+    canvas.addEventListener("pointercancel", () => { painting = false; });
+
+    // ---- ui ----
+    const toastEl = document.getElementById("toast");
+    let toastTimer = null;
+    function toast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2400);
+    }
+
+    function setTool(t) {
+      tool = t;
+      for (const name of ["pen", "eraser", "fill", "eyedropper"])
+        document.getElementById("t-" + name).classList.toggle("on", name === t);
+    }
+    for (const name of ["pen", "eraser", "fill", "eyedropper"])
+      document.getElementById("t-" + name).onclick = () => setTool(name);
+
+    function renderSwatches() {
+      const wrap = document.getElementById("ed-palette");
+      wrap.querySelectorAll(".swatch").forEach((s) => s.remove());
+      const none = document.createElement("button");
+      none.className = "swatch transparent" + (tool === "eraser" ? " on" : "");
+      none.title = "transparent";
+      none.onclick = () => setTool("eraser");
+      wrap.appendChild(none);
+      colors.forEach((c, i) => {
+        const bt = document.createElement("button");
+        bt.className = "swatch" + (sel === i + 1 && tool !== "eraser" ? " on" : "");
+        bt.style.background = c;
+        bt.title = c;
+        bt.onclick = () => { sel = i + 1; setTool("pen"); renderSwatches(); };
+        wrap.appendChild(bt);
+      });
+    }
+
+    document.getElementById("ed-undo").onclick = () => {
+      const g = undoStack.pop();
+      if (g) { grid = g; draw(); drawPreview(); }
+    };
+    const presetWrap = document.getElementById("ed-presets");
+    for (const p of PRESETS) {
+      const bt = document.createElement("button");
+      bt.className = "sbtn";
+      bt.textContent = `${p.emoji} ${p.name}`;
+      bt.title = `load the ${p.name} preset`;
+      bt.onclick = () => { pushUndo(); loadFromSprite(p.sprite); toast(`loaded ${p.name} — tweak it, then save`); };
+      presetWrap.appendChild(bt);
+    }
+    document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
+    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); toast("loaded the default body"); };
+    document.getElementById("ed-ghost").onchange = draw;
+    document.getElementById("ed-color").oninput = (e) => {
+      sel = colorIndex(e.target.value);
+      setTool("pen");
+      renderSwatches();
+    };
+
+    document.getElementById("ed-save").onclick = () => {
+      setCustomBread(toSprite());
+      reloadCustomSprite(); // storage events don't fire in this tab — update the room live
+      toast("saved — the room wears it now (other tabs pick it up live too)");
+    };
+    document.getElementById("ed-remove").onclick = () => {
+      clearCustomBread();
+      reloadCustomSprite();
+      loadFromSprite(getDefaultBread());
+      toast("custom body removed — default restored");
+    };
+    document.getElementById("ed-export").onclick = () => {
+      const blob = new Blob([JSON.stringify(toSprite(), null, 1)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "pi-web-pet.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast("exported pi-web-pet.json");
+    };
+    document.getElementById("ed-import").onclick = () => document.getElementById("ed-file").click();
+    document.getElementById("ed-file").onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const s = validateSprite(JSON.parse(reader.result));
+          if (!s) { toast("that file isn't a pet sprite"); return; }
+          loadFromSprite(s);
+          toast("imported — save to wear it");
+        } catch { toast("couldn't read that file"); }
+      };
+      reader.readAsText(f);
+      e.target.value = "";
+    };
+
+    window.addEventListener("keydown", (e) => {
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "select" || tag === "textarea") return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); document.getElementById("ed-undo").click(); return; }
+      const k = e.key.toLowerCase();
+      if (k === "p") setTool("pen");
+      else if (k === "e") setTool("eraser");
+      else if (k === "f") setTool("fill");
+      else if (k === "i") setTool("eyedropper");
+    });
+
+    // ---- boot the grid from the saved custom body (or the default) ----
+    const saved = getCustomBread();
+    if (saved) loadFromSprite(saved);
+    else loadFromSprite(getDefaultBread());
+    renderSwatches();
+
+    // console/testing hook
+    window.__studio = {
+      get grid() { return grid; },
+      get colors() { return colors; },
+      setTool, colorIndex, toSprite, validateSprite,
+      save: () => document.getElementById("ed-save").click(),
+      remove: () => document.getElementById("ed-remove").click(),
+      paint: (x, y, v) => { grid[y][x] = v; draw(); drawPreview(); },
+    };
+  </script>
+</body>
+</html>

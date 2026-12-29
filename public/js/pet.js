@@ -333,11 +333,18 @@ function buildSpritePal(sprite) {
 let customBread = getCustomBread();
 let customPal = customBread ? buildSpritePal(customBread) : null;
 
+// Re-read the saved sprite from localStorage (storage events don't fire in
+// the tab that wrote it — pet-studio.html calls this after its own save so
+// the live preview updates in the same tab).
+export function reloadCustomSprite() {
+  customBread = getCustomBread();
+  customPal = customBread ? buildSpritePal(customBread) : null;
+}
+
 // saving in the editor tab updates any open app tab live
 window.addEventListener("storage", (e) => {
   if (e.key === BREAD_SPRITE_KEY) {
-    customBread = getCustomBread();
-    customPal = customBread ? buildSpritePal(customBread) : null;
+    reloadCustomSprite();
   } else if (e.key === PERSONALITY_KEY && engine) {
     engine.personality = PERSONALITIES[getPersonality()];
     engine.applyPersonality();

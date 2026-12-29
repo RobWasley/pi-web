@@ -499,10 +499,13 @@ const app = express();
 app.use(express.json({ limit: "80mb" }));
 app.use(express.static(join(__dirname, "public")));
 
-// renamed 2026-12-27: bread editor / bread showcase → pet editor / pet demo.
-// Keep the old URLs alive so bookmarks and old links keep working.
+// Redirects for renamed/merged pages — keep old URLs alive for bookmarks:
+// 2026-12-27: bread editor / bread showcase → pet editor / pet demo.
+// 2026-12-28: pet editor + pet demo merged into the single pet studio.
 app.get(["/bread.html", "/bread-editor.html"], (req, res) =>
-  res.redirect(301, req.path === "/bread.html" ? "/pet-demo.html" : "/pet-editor.html"));
+  res.redirect(301, "/pet-studio.html"));
+app.get(["/pet-editor.html", "/pet-demo.html"], (req, res) =>
+  res.redirect(301, "/pet-studio.html"));
 
 app.get("/api/state", async (req, res) => {
   try {

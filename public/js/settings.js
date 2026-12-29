@@ -55,17 +55,16 @@ async function openSettings() {
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
     pixelOnly.appendChild(settingsRow("Companion", breadCb));
     pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
-    // Editor + viewer links — relative hrefs keep them on the SAME origin as the
-    // app tab (a bread saved via a different address/proxy would not sync back).
+    // Studio link — relative href keeps it on the SAME origin as the app tab
+    // (a body saved via a different address/proxy would not sync back).
     const links = el("div", "set-row");
     links.appendChild(el("span", "set-label", "Customise"));
     const lw = el("span", "set-note");
-    const ed = el("a", null, "draw your own body"); ed.href = "pet-editor.html"; ed.target = "_blank"; ed.rel = "noopener";
-    const vw = el("a", null, "watch it react"); vw.href = "pet-demo.html"; vw.target = "_blank"; vw.rel = "noopener";
-    lw.append(ed, document.createTextNode(" · "), vw);
+    const st = el("a", null, "pet studio — draw your own body & watch it react"); st.href = "pet-studio.html"; st.target = "_blank"; st.rel = "noopener";
+    lw.appendChild(st);
     links.appendChild(lw);
     pixelOnly.appendChild(links);
-    pixelOnly.appendChild(el("div", "set-note", "Both open in a new tab on this same address; a saved body syncs back here live."));
+    pixelOnly.appendChild(el("div", "set-note", "Opens in a new tab on this same address; a saved body syncs back here live."));
     const pers = el("select"); pers.id = "set-personality";
     for (const [id, p] of Object.entries(PERSONALITIES)) {
       const o = el("option", null, p.label); o.value = id; pers.appendChild(o);
