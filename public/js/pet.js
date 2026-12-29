@@ -61,8 +61,8 @@ const PAL = {
   v: "#8e44ad",       // write accent, purple
   W: "#7a5230",       // home floorboards, wood
   V: "#4a515b",       // office floor, slate
-  N: "#a8524a",       // rug / armchair, warm red
-  M: "#7e3a34",       // rug shade / armchair legs
+  N: "#a8524a",       // rug / bed blanket, warm red
+  M: "#7e3a34",       // rug shade / blanket hem
   G: "#5d8a3c",       // plant leaves, green
   D: "#3f6027",       // plant leaf shade
 };
@@ -673,18 +673,49 @@ const BOOKSHELF = [
   "kkkkkkkkk",
 ];
 
-// Lv6: armchair (home) + its cat bed
-const ARMCHAIR = [
-  ".NNNNNNNN.",
-  ".N.NNNN.N.",
-  ".N.NNNN.N.",
-  ".NNNNNNNN.",
-  ".M......M.",
+// Lv6: CRT television (home) — replaced the armchair + cat bed (Rob: "I dont
+// like the chair"). A little sunset on the screen with a slow scanline drift.
+const TV = [
+  "kkkkkkkkk",
+  "kKKKKKKKk",
+  "kKKKKKKKk",
+  "kKKKKKKKk",
+  "kkkkkkkkk",
 ];
-const CATBED = [
-  ".vvvvv.",
-  "vvvvvvv",
-];
+function drawTV(ctx, x, now) {
+  drawGrid(ctx, TV, PAL, x, 15);              // body y15..19
+  ctx.fillStyle = PAL.k;                      // stand feet
+  ctx.fillRect(x + 2, 20, 1, 1); ctx.fillRect(x + 6, 20, 1, 1);
+  // screen: sky, low sun, hill line
+  const sy = 16;
+  ctx.fillStyle = PAL.u; ctx.fillRect(x + 1, sy, 7, 2);
+  ctx.fillStyle = PAL.y; ctx.fillRect(x + 5, sy, 2, 1);
+  ctx.fillStyle = PAL.G; ctx.fillRect(x + 1, sy + 2, 7, 1);
+  ctx.fillStyle = PAL.D; ctx.fillRect(x + 2, sy + 2, 2, 1); ctx.fillRect(x + 5, sy + 2, 2, 1);
+  if (!mqReduce.matches) {                    // one bright scanline drifts down
+    ctx.fillStyle = "rgba(207,233,255,.22)";
+    ctx.fillRect(x + 1, sy + (Math.floor(now / 500) % 3), 7, 1);
+  }
+}
+
+// Lv6: water cooler (office) — replaced the trophy shelf (Rob: "I dont like
+// the … trophy"). Bottle with rising bubbles over a little cabinet.
+function drawWaterCooler(ctx, x, now) {
+  ctx.fillStyle = PAL.u; ctx.fillRect(x, 14, 4, 4);       // bottle
+  ctx.fillStyle = PAL.q; ctx.fillRect(x + 1, 15, 1, 2);   // highlight
+  if (!mqReduce.matches) {                                 // bubbles rising
+    ctx.fillStyle = "#cfe9ff";
+    for (let i = 0; i < 2; i++) {
+      const by = 17 - Math.floor((now / 320 + i * 2) % 4);
+      ctx.fillRect(x + 1 + i, by, 1, 1);
+    }
+  }
+  ctx.fillStyle = PAL.u; ctx.fillRect(x + 1, 18, 2, 1);   // neck
+  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(x - 1, 19, 6, 2);  // cabinet
+  ctx.fillStyle = "#cfc8ba"; ctx.fillRect(x + 4, 19, 1, 2);  // side shade
+  ctx.fillStyle = PAL.K; ctx.fillRect(x + 1, 20, 2, 1);   // tap
+  ctx.fillStyle = PAL.o; ctx.fillRect(x - 1, 21, 6, 1);   // base on the floor
+}
 
 // Lv8: fireplace (home) — brick surround, dark opening, a flame that leans
 // and flickers on the candle's old cadence
@@ -699,15 +730,6 @@ const FIREPLACE = [
   "oooooooooo",
 ];
 
-// Lv6: trophy shelf (office) — plank, two gold cups, and the streak burning
-// on it while the daily streak is alive
-const TROPHY_SHELF = [
-  ".y....y.",
-  ".y....y.",
-  "..y..y..",
-  "kkkkkkkk",
-  "k......k",
-];
 
 // Lv4: whiteboard (office wall) — a big board with marker scribbles,
 // centred on the office wall (T24: was a 7px poster crammed at the door)
@@ -735,8 +757,6 @@ const MONITOR2 = [
 
 function drawPlant(ctx, x) { drawGrid(ctx, PLANT, PAL, x, 13); }
 function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
-function drawArmchair(ctx, x) { drawGrid(ctx, ARMCHAIR, PAL, x, 17); }
-function drawCatBed(ctx, x) { drawGrid(ctx, CATBED, PAL, x, 20); }
 function drawPoster(ctx, x, y) { drawGrid(ctx, POSTER, PAL, x, y); }
 
 function drawFireplace(ctx, x, now) {
@@ -748,16 +768,6 @@ function drawFireplace(ctx, x, now) {
   ctx.fillRect(x + 4 + lean, 17, 1, 1);
 }
 
-function drawTrophyShelf(ctx, x, streak, now) {
-  drawGrid(ctx, TROPHY_SHELF, PAL, x, 17);
-  if (streak >= 1) {  // the streak burns on the middle of the shelf
-    const lean = mqReduce.matches ? 0 : [0, -1, 0, 1][Math.floor(now / 400) % 4];
-    ctx.fillStyle = PAL.f;
-    ctx.fillRect(x + 3 + lean, 15, 2, 2);
-    ctx.fillStyle = PAL.y;
-    ctx.fillRect(x + 3 + lean, 14, 1, 1);
-  }
-}
 
 function drawSecondMonitor(ctx) {
   const x = stationX() + 2, y = 4;   // sits on the main monitor's bezel
@@ -865,7 +875,6 @@ function drawCoffeeMachine(ctx, now, brewing) {
 // pieces so they never pile up). Spec: vault projects/pi-web.md, 2026-12-28)
 function drawFurniture(ctx, now, coffee) {
   const lvl = levelForXp(getGameState().xp);
-  const streak = getGameState().streak?.count || 0;
   const s = zoneSplit();
   drawFloor(ctx);
   if (!zonesOn()) {  // phones: office only
@@ -891,9 +900,9 @@ function drawFurniture(ctx, now, coffee) {
   drawChairBack(ctx);
   if (bedVisible()) drawBed(ctx, bedX());
   if (lvl >= 3 && s >= 50) drawPlant(ctx, plantX);
-  if (lvl >= 6 && s >= 80) { drawArmchair(ctx, Math.floor(s * 0.42)); drawCatBed(ctx, Math.floor(s * 0.42) + 11); }
+  if (lvl >= 6 && s >= 80) drawTV(ctx, Math.floor(s * 0.42), now);
   drawFishbowl(ctx, 22, now);
-  if (lvl >= 6) drawTrophyShelf(ctx, officeWinX + 19, streak, now);
+  if (lvl >= 6 && stationX() - coffeeStandX() >= 10) drawWaterCooler(ctx, coffeeStandX() + 5, now);
   if (lvl >= 2) drawLamp(ctx, lvl);
   if (lvl >= 3) drawSecondMonitor(ctx);
   if (lvl >= 10) drawSideScreen(ctx);
