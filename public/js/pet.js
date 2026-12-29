@@ -880,10 +880,34 @@ function drawCoffeeMachine(ctx, now, brewing) {
 // sky — clouds drift by day, stars twinkle and fireflies blink at night, on
 // the same clock the wall windows follow. Level-gated dressing (flowers,
 // birdhouse, pond) hangs off drawGardenDressing once unlocked.
+// Garden layout (T29): positions are fractions of the garden width, so the
+// composition spreads itself at any width — four trees at the default 88px,
+// a fifth and extra flower beds on the widest bands. Nothing hugs the doors:
+// the first tree starts at ~12% and the last ends at ~86%+10.
+function gardenLayout(gw) {
+  const tx = (f) => Math.round(gw * f) - 5;   // tree x (canopy is 10 wide)
+  const trees = [tx(0.12), tx(0.30), tx(0.70), tx(0.86)];
+  if (gw >= 200) trees.splice(1, 0, tx(0.20));  // a fifth tree on the widest bands
+  const pondW = Math.min(24, Math.max(12, Math.round(gw * 0.20)));
+  const pondX = Math.round(gw * 0.42);
+  return { trees, pondX, pondW };
+}
+
+function drawTree(ctx, x) {
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 4, 15, 2, 6);   // trunk
+  ctx.fillStyle = PAL.G;
+  ctx.fillRect(x + 2, 8, 6, 1);
+  ctx.fillRect(x + 1, 9, 8, 5);
+  ctx.fillRect(x, 10, 10, 3);
+  ctx.fillStyle = PAL.D;
+  ctx.fillRect(x + 2, 12, 2, 1); ctx.fillRect(x + 6, 10, 2, 1); // leaf shade
+}
+
 function drawGarden(ctx, now, lvl) {
   const gx = HOME_W, gw = OUT_W;
   if (gw < 8) return;
   const night = new Date().getHours() < 6 || new Date().getHours >= 18;
+  const L = gardenLayout(gw);
   // grass blades on the strip (deterministic pseudo-random)
   for (let x = gx + 2; x < gx + gw - 1; x += 3) {
     const r = Math.abs(Math.sin(x * 12.9898) * 43758.5453) % 1;
@@ -892,16 +916,9 @@ function drawGarden(ctx, now, lvl) {
   // stone path along the walking line — he strolls over it between rooms
   ctx.fillStyle = "#b8b0a0";
   for (let x = gx + 3; x < gx + gw - 3; x += 5) ctx.fillRect(x, 21, 2, 1);
-  // the tree — trunk + a round canopy, centred in the garden
-  const tx = gx + Math.floor(gw / 2) - 5;
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(tx + 4, 15, 2, 6);   // trunk
-  ctx.fillStyle = PAL.G;
-  ctx.fillRect(tx + 2, 8, 6, 1);
-  ctx.fillRect(tx + 1, 9, 8, 5);
-  ctx.fillRect(tx, 10, 10, 3);
-  ctx.fillStyle = PAL.D;
-  ctx.fillRect(tx + 2, 12, 2, 1); ctx.fillRect(tx + 6, 10, 2, 1); // leaf shade
-  drawGardenDressing(ctx, gx, gw, now, lvl);
+  // the trees — spread across the width (T29)
+  for (const t of L.trees) drawTree(ctx, gx + t);
+  drawGardenDressing(ctx, gx, gw, L, now, lvl);
   if (!night) {
     // clouds drifting across (two, half a period out of phase)
     ctx.fillStyle = PAL.w;
@@ -928,38 +945,47 @@ function drawGarden(ctx, now, lvl) {
   }
 }
 
-// level-gated garden dressing — the outdoor half of the unlock tree (T28):
-// flower beds (Lv3), a birdhouse on a post (Lv5), a pond (Lv7). Each needs
-// garden width to stay uncrowded — in pan mode (24px garden) only the tree
-// and path show.
-function drawGardenDressing(ctx, gx, gw, now, lvl) {
-  // Lv3: flower beds flanking the tree
-  if (lvl >= 3 && gw >= 36) {
+// level-gated garden dressing (T29): flower beds in the gaps between the
+// trees, a birdhouse between the first two, and a wide pond mid-garden.
+// The garden's minimum width is now 88, so the width gates are gone — only
+// the level gates remain, plus extra clusters as the garden stretches.
+function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
+  const { trees, pondX, pondW } = L;
+  // Lv3: flower beds — right of the second tree, more on wider gardens
+  if (lvl >= 3) {
     const cols = [PAL.R, PAL.y, PAL.v];
-    for (let i = 0; i < 3; i++) {
-      for (const fx of [gx + 6 + i * 2, gx + gw - 11 + i * 2]) {
-        ctx.fillStyle = PAL.G; ctx.fillRect(fx, 20, 1, 1);          // stem
-        ctx.fillStyle = cols[i % 3]; ctx.fillRect(fx, 19, 1, 1);    // bloom
+    const clusters = [[trees[1] + 10, trees[1] + 14]];
+    if (gw >= 130) clusters.push([pondX + pondW + 2, pondX + pondW + 6]);
+    if (gw >= 170) {
+      const m = Math.round((trees[2] + 10 + trees[3]) / 2) - 1;
+      clusters.push([m, m + 4]);
+    }
+    for (const [a, b] of clusters) {
+      let i = 0;
+      for (let fx = a; fx <= b; fx += 2, i++) {
+        ctx.fillStyle = PAL.G; ctx.fillRect(gx + fx, 20, 1, 1);       // stem
+        ctx.fillStyle = cols[i % 3]; ctx.fillRect(gx + fx, 19, 1, 1); // bloom
       }
     }
   }
-  // Lv5: birdhouse on a post — right side of the garden
-  if (lvl >= 5 && gw >= 32) {
-    const bx = gx + gw - 10;
+  // Lv5: birdhouse on a post — between the first two trees
+  if (lvl >= 5) {
+    const bx = gx + Math.round((trees[0] + 10 + trees[1]) / 2) - 1;
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(bx + 1, 13, 1, 8);   // post
     ctx.fillStyle = PAL.o; ctx.fillRect(bx - 1, 8, 5, 1);        // roof
     ctx.fillStyle = PAL.c; ctx.fillRect(bx, 9, 3, 4);            // box
     ctx.fillStyle = PAL.K; ctx.fillRect(bx + 1, 10, 1, 1);       // entrance
   }
-  // Lv7: pond — left of the tree, needs the widest garden. Shallow: he wades
-  // through it on the way between rooms (two rows, feet-deep).
-  if (lvl >= 7 && gw >= 40) {
-    const px = gx + 7;
-    ctx.fillStyle = PAL.D; ctx.fillRect(px - 1, 18, 1, 3); ctx.fillRect(px + 8, 17, 1, 4); // reeds
+  // Lv7: pond — 18px wide at the default garden, up to 24 on wide bands.
+  // Shallow: he wades through it on the way between rooms.
+  if (lvl >= 7) {
+    const px = gx + pondX;
+    ctx.fillStyle = PAL.D; ctx.fillRect(px - 1, 18, 1, 3); ctx.fillRect(px + pondW, 17, 1, 4); // reeds
     ctx.fillStyle = PAL.u;
-    ctx.fillRect(px + 1, 20, 6, 1);
-    ctx.fillRect(px, 21, 8, 1);
-    ctx.fillStyle = PAL.w; ctx.fillRect(px + 2, 20, 1, 1);       // glint
+    ctx.fillRect(px + 1, 20, pondW - 2, 1);
+    ctx.fillRect(px, 21, pondW, 1);
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(px + 2, 20, 1, 1); ctx.fillRect(px + pondW - 4, 20, 1, 1); // glints
   }
 }
 
@@ -1029,7 +1055,7 @@ const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
 const HOME_W = 88;                   // home room width (fixed)
 const OFFICE_W = 88;                 // office room width (fixed) — same as home (Rob: it read cramped)
-const OUT_MIN = 32;                  // the garden never shrinks below this
+const OUT_MIN = 88;                  // the garden never shrinks below this (Rob: same as the rooms)
 let ART_W = CANVAS_W;                // view width in art px (tracks the stage)
 let OUT_W = OUT_MIN;                 // garden width — variable on wide bands
 let ROOM_W = HOME_W + OUT_MIN + OFFICE_W;  // total diorama width
