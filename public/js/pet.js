@@ -355,6 +355,9 @@ window.addEventListener("storage", (e) => {
 // "start from bread" button
 export function getDefaultBread() { return DEFAULT_SPRITE; }
 
+// T27: camera offset (room coords → view) — exposed for tests and the studio readout
+export function getCamX() { return CAM_X; }
+
 // Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
 // horizontal position is computed at draw time (see render) so every face is
 // centred on the bread from its own ink bounds; FACE_Y is the vertical offset.
@@ -530,23 +533,24 @@ const DESK_FISH = [
 ];
 
 function drawFloor(ctx) {
-  // inset from the band's edges so the floor ends clear the input box's
-  // rounded corners — a flush rectangle read as overhanging the composer
+  // inset from the room's edges so the floor ends clear the input box's
+  // rounded corners — a flush rectangle read as overhanging the composer.
+  // Three sections (T27): home floorboards, garden grass, office slate.
   const i = 6;
-  if (!zonesOn()) { ctx.fillStyle = PAL.V; ctx.fillRect(i, 21, ART_W - 2 * i, 1); return; } // office only: all slate
-  const s = zoneSplit();
-  ctx.fillStyle = PAL.W; ctx.fillRect(i, 21, s - i, 1);          // home: floorboards
-  ctx.fillStyle = PAL.V; ctx.fillRect(s, 21, ART_W - i - s, 1);  // office: slate
-  ctx.fillStyle = PAL.o; ctx.fillRect(s, 21, 1, 1);              // threshold
+  const ox = officeX();
+  ctx.fillStyle = PAL.W; ctx.fillRect(i, 21, HOME_W - i, 1);        // home: floorboards
+  ctx.fillStyle = PAL.G; ctx.fillRect(HOME_W, 21, OUT_W, 1);        // garden: grass
+  ctx.fillStyle = PAL.V; ctx.fillRect(ox, 21, ROOM_W - i - ox, 1);  // office: slate
 }
 
 // the walls are gone (T20, Rob: no wallpaper) — the band is transparent
 // again; the doorway stands on its own
 
-// the doorway between the two rooms, at the zone split: an open door with
-// the leaf swung against the office side. The pet walks in front of it.
-function drawDoor(ctx, s) {
-  const x = s - 5;
+// the doors between the rooms (T27): one at each room boundary — home ↔
+// garden ↔ office. An open door with the leaf swung inward; the pet walks in
+// front of it. cx = the boundary the door stands on.
+function drawDoor(ctx, cx) {
+  const x = cx - 5;
   ctx.fillStyle = "#5a4632";
   ctx.fillRect(x, 7, 10, 14);          // frame, y7..20
   ctx.fillStyle = "#14161f";
@@ -846,7 +850,7 @@ function drawChairBack(ctx) {
 
 // coffee machine on a side counter by the office door (T23): a permanent
 // fixture — long runs earn a coffee break. brewing=true while he's at it.
-const coffeeX = () => zoneSplit() + 12;
+const coffeeX = () => officeX() + 8;
 const coffeeStandX = () => coffeeX() + 10;
 function drawCoffeeMachine(ctx, now, brewing) {
   const x = coffeeX();
@@ -871,41 +875,39 @@ function drawCoffeeMachine(ctx, now, brewing) {
   }
 }
 
-// level-gated dressing — Lv3-10 dressing tree, gated by level (and by zone width for the home floor
-// pieces so they never pile up). Spec: vault projects/pi-web.md, 2026-12-28)
+// level-gated dressing — Lv3-10 dressing tree, gated by level only: the rooms
+// are fixed size now (T27), so every piece has a permanent spot and the old
+// per-width gates (s >= N) are gone. Positions anchor to the room edges; the
+// pet walks in front of all of it (furniture draws first).
 function drawFurniture(ctx, now, coffee) {
   const lvl = levelForXp(getGameState().xp);
-  const s = zoneSplit();
+  const ox = officeX();
   drawFloor(ctx);
-  if (!zonesOn()) {  // phones: office only
-    drawChairBack(ctx);
-    if (lvl >= 2) drawLamp(ctx, lvl);
-    if (lvl >= 3) drawSecondMonitor(ctx);
-    return;
-  }
-  drawDoor(ctx, s);
+  drawDoor(ctx, HOME_W);   // home ↔ garden
+  drawDoor(ctx, ox);       // garden ↔ office
   drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
-  const officeWinX = Math.floor(s + (stationX() - s - 14) / 2);
-  if (lvl >= 10 && s >= 60) drawStringLights(ctx, s);
-  drawWallWindow(ctx, Math.max(1, Math.floor((s - 14) / 2)), 1, now);
+  // office wall: window (city view at Lv8), whiteboard, side screen
+  const officeWinX = ox + 6;
   if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
   else drawWallWindow(ctx, officeWinX, 1, now);
-  if (lvl >= 4) drawPoster(ctx, officeWinX - 19, 1);
-  // floor pieces, back to front: bed far left, fishbowl beside it, then the
-  // unlockables working towards the door
-  const plantX = Math.max(Math.floor(s * 0.30), 37);
-  if (lvl >= 4 && s >= 66) drawBookshelf(ctx, Math.floor(s * 0.80));
-  if (lvl >= 8 && s >= 100) drawFireplace(ctx, Math.floor(s * 0.66), now);
-  if (lvl >= 2 && s >= 40) drawRug(ctx, s);
-  drawChairBack(ctx);
+  if (lvl >= 4) drawPoster(ctx, ox + 24, 1);
+  if (lvl >= 10) drawSideScreen(ctx);
+  // home wall: window + string lights (Lv10)
+  drawWallWindow(ctx, 46, 1, now);
+  if (lvl >= 10) drawStringLights(ctx, HOME_W);
+  // home floor, back to front
+  if (lvl >= 2) drawRug(ctx, HOME_W);
   if (bedVisible()) drawBed(ctx, bedX());
-  if (lvl >= 3 && s >= 50) drawPlant(ctx, plantX);
-  if (lvl >= 6 && s >= 80) drawTV(ctx, Math.floor(s * 0.42), now);
-  drawFishbowl(ctx, 22, now);
-  if (lvl >= 6 && stationX() - coffeeStandX() >= 10) drawWaterCooler(ctx, coffeeStandX() + 5, now);
+  drawFishbowl(ctx, 24, now);
+  if (lvl >= 3) drawPlant(ctx, 42);
+  if (lvl >= 6) drawTV(ctx, 52, now);
+  if (lvl >= 4) drawBookshelf(ctx, 63);
+  if (lvl >= 8) drawFireplace(ctx, 72, now);
+  // office floor
+  drawChairBack(ctx);
   if (lvl >= 2) drawLamp(ctx, lvl);
   if (lvl >= 3) drawSecondMonitor(ctx);
-  if (lvl >= 10) drawSideScreen(ctx);
+  if (lvl >= 6) drawWaterCooler(ctx, coffeeStandX() + 5, now);
 }
 
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
@@ -926,36 +928,34 @@ const GLOBE_RING = [[0,-2],[1,-2],[-1,-2],[2,-1],[-2,-1],[2,0],[-2,0],[2,1],[-2,
 // where the crust glint can sparkle (absolute canvas coords, up on the dome)
 const GLINT_SPOTS = [[9,3],[12,4],[8,4],[11,5],[14,5]];
 
-// ---------- canvas geometry (art pixels; CSS scales up) ----------
+// ---------- room layout (T27) ----------
+// Fixed-size rooms with a variable garden between them: wide bands show the
+// whole diorama (the garden stretches to fill); narrow bands keep the rooms
+// at full size and the camera pans as he walks between them. The old
+// office-only collapse for narrow bands is gone — phones get the full room.
 const SCALE = 4;               // css px per art px
 const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
 const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
-// The band is as wide as the composer; ART_W tracks it and the desk+monitor
-// park at the right end as the home station (T16b).
-let ART_W = CANVAS_W;
-const stationX = () => ART_W - MONITOR_W - 2;
+const HOME_W = 88;                   // home room width (fixed)
+const OFFICE_W = 72;                 // office room width (fixed)
+const OUT_MIN = 24;                  // the garden never shrinks below this
+let ART_W = CANVAS_W;                // view width in art px (tracks the stage)
+let OUT_W = OUT_MIN;                 // garden width — variable on wide bands
+let ROOM_W = HOME_W + OUT_MIN + OFFICE_W;  // total diorama width
+let CAM_X = 0;                       // camera offset when the view < the room
 
-// ---------- zones (T18): home on the left, office on the right ----------
-// The band splits down the middle once it's wide enough for both halves;
-// narrow bands (phones) collapse to office-only — the monitor and desk spot
-// still make sense, a home floor doesn't fit.
-const ZONE_MIN_W = 64;
-const zonesOn = () => ART_W >= ZONE_MIN_W;
-const zoneSplit = () => (zonesOn() ? Math.floor(ART_W / 2) : ART_W);
-const homeRange = () => [3, Math.max(3, zoneSplit() - 8)];
-const officeRange = () => {
-  if (!zonesOn()) return [3, Math.max(3, ART_W - BREAD_W - 2)];
-  const lo = zoneSplit() + 2;
-  return [lo, Math.max(lo, stationX() - BREAD_W - 2)];
-};
+const officeX = () => HOME_W + OUT_W;   // office left edge (garden width-dependent)
+const stationX = () => officeX() + OFFICE_W - MONITOR_W - 2;
+const homeRange = () => [3, HOME_W - 8];
+const officeRange = () => [officeX() + 2, officeX() + OFFICE_W - BREAD_W - 2];
 const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
 
 // default furniture anchors (T19): the bed sits at the far left of the home
-// zone with the fishbowl beside it; the office chair parks in front of the
+// room with the fishbowl beside it; the office chair parks in front of the
 // monitor
 const bedX = () => 2;
-const bedVisible = () => zonesOn();
+const bedVisible = () => true;
 const chairX = () => stationX() - 13;
 const sitX = () => chairX() + 3;
 
@@ -1190,7 +1190,7 @@ class BreadEngine {
           this.nextHopAt = now + 120;
         }
       }
-      this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, this.xF));
+      this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, this.xF));
     }
     if (this.airborne) {
       this.jumpY += this.jumpV;
@@ -1265,7 +1265,7 @@ class BreadEngine {
     // up, trek to the machine by the door, brew, carry the cup back, sip, and
     // get on with it. Once per run; cancelled by settling or a grab.
     if (this.agentRunning && !this.coffee && !this.coffeeTaken && !this.drag
-        && zonesOn() && this.runStartedAt && now - this.runStartedAt > 75_000
+        && this.runStartedAt && now - this.runStartedAt > 75_000
         && this.activeTools.size === 0 && now - this.lastStreamAt > 2500
         && !mqReduce.matches && !this.inBed) {
       this.coffee = { phase: "toMachine", until: now + 15000 };
@@ -1352,6 +1352,18 @@ class BreadEngine {
     }
 
     this.updateFace(now, sc);
+
+    // camera (T27): when the room is wider than the view, follow him across
+    // the garden; snap under reduced motion
+    if (ROOM_W > ART_W) {
+      const target = Math.min(ROOM_W - ART_W, Math.max(0, this.xF + BREAD_W / 2 - ART_W / 2));
+      if (mqReduce.matches) CAM_X = target;
+      else {
+        CAM_X += (target - CAM_X) * 0.08;
+        if (Math.abs(CAM_X - target) < 0.3) CAM_X = target;
+      }
+    } else CAM_X = 0;
+
     this.onRender?.();
   }
 
@@ -1418,7 +1430,7 @@ class BreadEngine {
     // which left him sitting on thin air if he'd wandered the office first)
     this.zone = "office";
     const spot = sitX();
-    if (mqReduce.matches) this.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, spot));
+    if (mqReduce.matches) this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, spot));
     else if (Math.abs(spot - this.xF) > 2) {
       this.walking = true;
       this.dir = spot > this.xF ? 1 : -1;
@@ -1431,7 +1443,7 @@ class BreadEngine {
   // walk (or, under reduced motion, snap) to a random spot inside a range
   walkTo(range) {
     const [lo, hi] = range;
-    const t = Math.min(ART_W - BREAD_W - 2, Math.max(1, lo + Math.random() * Math.max(1, hi - lo)));
+    const t = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, lo + Math.random() * Math.max(1, hi - lo)));
     if (mqReduce.matches) { this.xF = t; this.walking = false; return; }
     this.walking = true;
     this.dir = t > this.xF ? 1 : -1;
@@ -1499,14 +1511,14 @@ class BreadEngine {
       this.act = { type: "flop", until: now + 2200 + Math.random() * 1500 };
     } else if (roll < 0.45) {
       this.act = { type: "stretch", until: now + 1600 + Math.random() * 800 };
-    } else if (roll < 0.65 && zonesOn() && this.zone === "home" && !mqReduce.matches) {
+    } else if (roll < 0.65 && this.zone === "home" && !mqReduce.matches) {
       // watch the fish: stand at the bowl's right and stare
       this.act = { type: "fishWatch", until: now + 5000 + Math.random() * 3000 };
-      this.beginWalk(36);
+      this.beginWalk(41);
     } else if (roll < 0.80) {
       // a crumb appears nearby; he walks over and eats it
       const side = Math.random() < 0.5 ? -1 : 1;
-      const sx = Math.min(ART_W - 4, Math.max(2,
+      const sx = Math.min(ROOM_W - 4, Math.max(2,
         Math.round(this.xF) + 9 + side * (6 + Math.random() * 8)));
       this.snack = { x: sx };
       this.act = { type: "snack", until: now + 12000 };
@@ -1516,7 +1528,7 @@ class BreadEngine {
   }
 
   beginWalk(target) {
-    const t = Math.min(ART_W - BREAD_W - 2, Math.max(1, target));
+    const t = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, target));
     this.walking = true;
     this.dir = t > this.xF ? 1 : -1;
     this.walkTarget = t;
@@ -1573,7 +1585,9 @@ function rand([lo, hi]) { return lo + Math.random() * (hi - lo); }
 function initDragToys() {
   const artXY = (e) => {
     const r = canvas.getBoundingClientRect();
-    return [(e.clientX - r.left) / SCALE, (e.clientY - r.top) / SCALE];
+    // T27: the view can show a window onto a wider room — add the camera
+    // offset so pointer coords land in room space
+    return [(e.clientX - r.left) / SCALE + CAM_X, (e.clientY - r.top) / SCALE];
   };
   canvas.addEventListener("pointerdown", (e) => {
     if (!engine || !companionActive()) return;
@@ -1594,7 +1608,7 @@ function initDragToys() {
     const [ax, ay] = artXY(e);
     d.moved += Math.abs(e.clientX - d.px) + Math.abs(e.clientY - d.py);
     d.px = e.clientX; d.py = e.clientY;
-    engine.xF = Math.min(ART_W - BREAD_W - 2, Math.max(1, ax - d.grabX));
+    engine.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, ax - d.grabX));
     engine.jumpY = Math.min(BREAD_Y - 2, Math.max(0, BREAD_Y - (ay - d.grabY)));
     engine.airborne = false;
   });
@@ -1608,7 +1622,7 @@ function initDragToys() {
     // idle toss: he adopts whichever zone he lands in (T18)
     if (!engine.agentRunning) {
       engine.homeReturnAt = 0;
-      engine.zone = zonesOn() && engine.xF < zoneSplit() ? "home" : "office";
+      engine.zone = engine.xF < HOME_W ? "home" : "office";
     }
   };
   canvas.addEventListener("pointerup", release);
@@ -1638,6 +1652,11 @@ function syncStageWidth() {
   if (!stageEl || !canvas) return;
   const w = Math.max(CANVAS_W, Math.floor(stageEl.clientWidth / SCALE));
   if (w !== ART_W) { ART_W = w; canvas.width = ART_W; }
+  // T27: wide bands stretch the garden; narrow bands keep the rooms at full
+  // size (OUT_MIN) and let the camera pan
+  OUT_W = Math.max(OUT_MIN, ART_W - HOME_W - OFFICE_W);
+  ROOM_W = HOME_W + OUT_W + OFFICE_W;
+  CAM_X = Math.min(CAM_X, Math.max(0, ROOM_W - ART_W));
   render();
 }
 
@@ -1646,6 +1665,10 @@ function render() {
   const now = Date.now();
   const scene = engine.computeScene(now);
   ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
+  // T27: the room draws in room coordinates; when it's wider than the view
+  // (narrow bands) the camera offset scrolls it
+  ctx.save();
+  ctx.translate(-Math.round(CAM_X), 0);
   drawFurniture(ctx, now, engine.coffee); // the room first: floor, windows, dressing — he walks in front
   if (engine.snack) {      // a crumb waiting to be snacked (T21)
     ctx.fillStyle = PAL.p;
@@ -1787,6 +1810,7 @@ function render() {
     ctx.fillRect(Math.round(z.x), Math.round(z.y), 1, 1);
     ctx.fillRect(Math.round(z.x) + 1, Math.round(z.y), 1, 1);
   }
+  ctx.restore();
 }
 
 // what's on the monitor: the screen reflects whatever the bread is doing —

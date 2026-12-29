@@ -260,7 +260,7 @@
       BREAD_W, BREAD_H, getDefaultBread, PRESETS, PERSONALITIES,
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
-      initPet,
+      getCamX, initPet,
     } from "./js/pet.js";
     import { getGameState } from "./js/game.js";
 
@@ -375,7 +375,8 @@
       document.getElementById("scene-readout").textContent =
         `scene: ${b.computeScene(Date.now())}` +
         (kind ? ` · tool: ${kind}` : "") +
-        ` · zone: ${b.zone}`;
+        ` · zone: ${b.zone}` +
+        (getCamX() > 0.5 ? ` · cam: ${Math.round(getCamX())}` : "");
     }, 250);
 
     // ---------- editor (the old pet-editor) ----------
