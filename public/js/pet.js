@@ -793,8 +793,9 @@ function drawStringLights(ctx, split) {
 
 // ---- default furniture (T19): the bed and the office chair ----
 
-// the bed: headboard left, pillow, blanket. When he sleeps, the blanket
-// draws over him (drawBedBlanket, after the body) and the zZ rise from it.
+// the bed: headboard left, pillow, blanket. When he sleeps, the bed front
+// (drawBedFront, after the body) covers him completely — duvet, pillow and a
+// wooden plank base — and the zZ rise from the pillow.
 const BED = [
   "ccc.................",
   "ccc.wwww.............",
@@ -804,10 +805,32 @@ const BED = [
   "ccc...............cc",
 ];
 function drawBed(ctx, x) { drawGrid(ctx, BED, PAL, x, 16); }
-function drawBedBlanket(ctx) {
+// The bed front (T25): when he's tucked in, the bed reads as solid furniture
+// in the foreground — duvet over the body, pillow at the head end, wooden
+// plank base below — drawn AFTER the body so the companion hides fully
+// inside the bed instead of peeking over a two-pixel line (the old blanket
+// was y18–19 only; the sleeping body sits at y9–24).
+function drawBedFront(ctx) {
   const bx = bedX();
-  ctx.fillStyle = PAL.N; ctx.fillRect(bx + 2, 18, 18, 1);
-  ctx.fillStyle = PAL.M; ctx.fillRect(bx + 2, 19, 18, 1);
+  // pillow peeking over the duvet at the head end (left)
+  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(bx + 3, 7, 5, 2);
+  ctx.fillStyle = "#cfc8ba"; ctx.fillRect(bx + 3, 8, 5, 1);
+  // duvet: fold + cover over him (y9..13)
+  ctx.fillStyle = PAL.N; ctx.fillRect(bx + 1, 9, 18, 5);
+  ctx.fillStyle = PAL.M;
+  ctx.fillRect(bx + 1, 13, 18, 1);   // shaded hem
+  ctx.fillRect(bx + 4, 11, 2, 1);    // folds
+  ctx.fillRect(bx + 11, 12, 2, 1);
+  ctx.fillRect(bx + 15, 10, 2, 1);
+  // wooden base (y14..21): dark frame down to the floor line — the pet's
+  // bottom row sits at y21, so the base must reach it or a crumb-coloured
+  // sliver peeks out underneath — plank face, seams
+  ctx.fillStyle = PAL.o; ctx.fillRect(bx + 1, 14, 18, 8);
+  ctx.fillStyle = PAL.W; ctx.fillRect(bx + 2, 15, 16, 6);
+  ctx.fillStyle = PAL.o;
+  ctx.fillRect(bx + 5, 15, 1, 6);
+  ctx.fillRect(bx + 9, 15, 1, 6);
+  ctx.fillRect(bx + 13, 15, 1, 6);
 }
 
 // the office chair: everything draws before the pet (T23 — the seat used to
@@ -1279,7 +1302,7 @@ class BreadEngine {
 
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
-      this.zZ.push({ x: this.inBed ? bedX() + 5 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
+      this.zZ.push({ x: this.inBed ? bedX() + 5 : this.xF + 14, y: this.inBed ? 6 : BREAD_Y + 2, life: 40 });
       this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 }); // the monitor snoozes with him
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
@@ -1710,10 +1733,11 @@ function render() {
     ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
   }
 
-  // foreground furniture (T19): the blanket tucks the sleeping one in — drawn
-  // after the body so it overlaps. The chair seat moved behind him (T23): the
-  // seat in front read as "the chair covering the pet", not "sitting in it".
-  if (engine.inBed) drawBedBlanket(ctx);
+  // foreground furniture (T19/T25): the bed front tucks the sleeping one in —
+  // drawn after the body so it overlaps and covers him completely. The chair
+  // seat moved behind him (T23): the seat in front read as "the chair covering
+  // the pet", not "sitting in it".
+  if (engine.inBed) drawBedFront(ctx);
 
   // compaction: he sweeps — broom in front of him, back and forth along the
   // ground, with a little dust kicked up ahead of the bristles. Static pose
