@@ -7,7 +7,6 @@ import { api } from "./api.js";
 import { applyState } from "./apply.js";
 import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
-import { getSkyTheme, setSkyTheme } from "./sky-theme.js";
 import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
 
 let settingsPayload = null; // last GET /api/settings
@@ -44,18 +43,6 @@ async function openSettings() {
     // hides the wrapper when the body class flips, so toggling inside an
     // open modal updates the list live.
     const pixelOnly = el("div", "set-pixel-only");
-    // T32: backdrop day/night — dark is the classic indigo night, light is a
-    // full daytime sky (with the UI palette flipping to match), auto eases
-    // between them with the clock instead of snapping.
-    const skySel = el("select");
-    for (const [val, label] of [["auto", "Auto (follows the clock)"], ["dark", "Dark (night)"], ["light", "Light (day)"]]) {
-      const opt = el("option"); opt.value = val; opt.textContent = label;
-      if (getSkyTheme() === val) opt.selected = true;
-      skySel.appendChild(opt);
-    }
-    skySel.onchange = () => setSkyTheme(skySel.value);
-    pixelOnly.appendChild(settingsRow("Sky", skySel));
-    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The backdrop behind the chat: auto eases night → dawn → day with the clock (re-checked every minute); dark/light pin it. The pet studio follows the same setting."));
     const soundCb = el("input");
     soundCb.type = "checkbox";
     soundCb.checked = isSoundOn();

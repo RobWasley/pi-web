@@ -22,7 +22,6 @@ import { initMetrics, closeMetrics } from "./metrics.js";
 import { initSettings, closeSettings } from "./settings.js";
 import { initPet } from "./pet.js";
 import { initPixel } from "./pixel.js";
-import { initSkyTheme } from "./sky-theme.js";
 import { initGameUI, closeGameModal } from "./gameui.js";
 
 function initGlobalUI() {
@@ -66,7 +65,6 @@ function initGlobalUI() {
 
 function main() {
   initPixel(); // first: body.pixel-mode before anything renders, so fonts/theme land with the first paint
-  initSkyTheme(); // T32: day/night backdrop (dark/light/auto) rides on pixel mode
   initMarkdown();
   initSidebar();
   initStats();
