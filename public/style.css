@@ -1025,22 +1025,37 @@ body.pixel-mode #viewer-banner button { border: 2px solid var(--border); padding
 /* Gamey page backdrop: dark banded night sky (hard-stop indigo→purple so it
    reads as pixel art, not a smooth gradient), faint starfield, a sunset glow
    rising from the bottom edge, and the 4px dither checker over all of it.
-   Kept dark and low-contrast — transcript text sits straight on this. */
-body.pixel-mode {
+   Kept dark and low-contrast — transcript text sits straight on this.
+
+   T32: every colour is a custom property computed by js/sky-theme.js
+   (dark / light / auto — auto eases night → dawn → day with the clock).
+   The defaults below are the classic night, so the page looks right before
+   JS lands (or if it never does). The pet studio picks the same backdrop up
+   through html.pixel-always body. */
+body.pixel-mode, html.pixel-always body {
+  --px-band1: #161726; --px-band2: #1a1c2c;
+  --px-band3: #211d34; --px-band4: #272041;
+  --px-star-layer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='200'%3E%3Cg fill='%23ffffff' fill-opacity='.28'%3E%3Crect x='18' y='22' width='2' height='2'/%3E%3Crect x='74' y='58' width='1' height='1'/%3E%3Crect x='132' y='16' width='2' height='2'/%3E%3Crect x='198' y='44' width='1' height='1'/%3E%3Crect x='236' y='96' width='2' height='2'/%3E%3Crect x='46' y='120' width='1' height='1'/%3E%3Crect x='104' y='150' width='2' height='2'/%3E%3Crect x='168' y='118' width='1' height='1'/%3E%3Crect x='214' y='170' width='2' height='2'/%3E%3Crect x='28' y='176' width='1' height='1'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 260px 200px;
+  --px-side-star-layer: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='160'%3E%3Cg fill='%23ffffff' fill-opacity='.16'%3E%3Crect x='24' y='30' width='1' height='1'/%3E%3Crect x='88' y='14' width='2' height='2'/%3E%3Crect x='150' y='52' width='1' height='1'/%3E%3Crect x='40' y='92' width='1' height='1'/%3E%3Crect x='120' y='120' width='2' height='2'/%3E%3Crect x='176' y='140' width='1' height='1'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 200px 160px;
+  --px-cloud-layer: none;
+  --px-glow: rgba(255, 138, 61, 0.09);
+  --px-dither: rgba(255, 255, 255, 0.028);
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='200'%3E%3Cg fill='%23ffffff' fill-opacity='.28'%3E%3Crect x='18' y='22' width='2' height='2'/%3E%3Crect x='74' y='58' width='1' height='1'/%3E%3Crect x='132' y='16' width='2' height='2'/%3E%3Crect x='198' y='44' width='1' height='1'/%3E%3Crect x='236' y='96' width='2' height='2'/%3E%3Crect x='46' y='120' width='1' height='1'/%3E%3Crect x='104' y='150' width='2' height='2'/%3E%3Crect x='168' y='118' width='1' height='1'/%3E%3Crect x='214' y='170' width='2' height='2'/%3E%3Crect x='28' y='176' width='1' height='1'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 260px 200px,
-    radial-gradient(120% 55% at 50% 110%, rgba(255, 138, 61, 0.09), rgba(255, 138, 61, 0) 60%),
-    repeating-conic-gradient(rgba(255, 255, 255, 0.025) 0% 25%, transparent 0% 50%) 0 0 / 4px 4px,
+    var(--px-star-layer),
+    var(--px-cloud-layer),
+    radial-gradient(120% 55% at 50% 110%, var(--px-glow), rgba(255, 138, 61, 0) 60%),
+    repeating-conic-gradient(var(--px-dither) 0% 25%, transparent 0% 50%) 0 0 / 4px 4px,
     linear-gradient(to bottom,
-      #161726 0%, #161726 34%,
-      #1a1c2c 34%, #1a1c2c 62%,
-      #211d34 62%, #211d34 84%,
-      #272041 84%, #272041 100%);
+      var(--px-band1) 0%, var(--px-band1) 34%,
+      var(--px-band2) 34%, var(--px-band2) 62%,
+      var(--px-band3) 62%, var(--px-band3) 84%,
+      var(--px-band4) 84%, var(--px-band4) 100%);
 }
-/* Sidebar carries a dimmer starfield over its own panel colour */
+/* Sidebar carries a dimmer starfield over its own panel colour — fades with
+   the theme (T32), so it never stays as white noise over the light sky. */
 body.pixel-mode #sidebar {
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='160'%3E%3Cg fill='%23ffffff' fill-opacity='.16'%3E%3Crect x='24' y='30' width='1' height='1'/%3E%3Crect x='88' y='14' width='2' height='2'/%3E%3Crect x='150' y='52' width='1' height='1'/%3E%3Crect x='40' y='92' width='1' height='1'/%3E%3Crect x='120' y='120' width='2' height='2'/%3E%3Crect x='176' y='140' width='1' height='1'/%3E%3C/g%3E%3C/svg%3E") repeat 0 0 / 200px 160px,
+    var(--px-side-star-layer),
     var(--sidebar-bg);
 }
 
@@ -1054,8 +1069,8 @@ body.pixel-mode::after {
   pointer-events: none;
   background: repeating-linear-gradient(
     to bottom,
-    rgba(0, 0, 0, 0.14) 0px,
-    rgba(0, 0, 0, 0.14) 1px,
+    rgb(0 0 0 / var(--px-scan-op, 0.14)) 0px,
+    rgb(0 0 0 / var(--px-scan-op, 0.14)) 1px,
     transparent 1px,
     transparent 3px
   );

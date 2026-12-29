@@ -193,6 +193,13 @@
         <button class="sbtn" data-lvl="10">Lv10 ascended</button>
       </div>
 
+      <div class="grp" id="sky-grp">
+        <div class="grp-label">sky — backdrop day/night (shared with the app's Settings ▸ Sky)</div>
+        <button class="sbtn" data-sky="dark">🌙 dark</button>
+        <button class="sbtn" data-sky="auto">🌗 auto</button>
+        <button class="sbtn" data-sky="light">☀️ light</button>
+      </div>
+
       <div class="grp">
         <div class="grp-label">everything, in order</div>
         <button class="sbtn" id="btn-cycle">🎬 cycle all (~30s)</button>
@@ -266,6 +273,7 @@
       getCamX, initPet,
     } from "./js/pet.js";
     import { getGameState } from "./js/game.js";
+    import { initSkyTheme, setSkyTheme, getSkyTheme, applySkyTheme } from "./js/sky-theme.js";
 
     // The pet band is built by initPet() inside the full-width scene band at
     // the top of the page (T30) — nothing to move.
@@ -347,6 +355,24 @@
     for (const btn of document.querySelectorAll("#lvl-grp [data-lvl]")) {
       btn.onclick = () => { getGameState().xp = LVL_XP[Number(btn.dataset.lvl)] ?? 0; };
     }
+
+    // T32: sky theme — same setting as the app; the studio dresses itself too
+    initSkyTheme();
+    const syncSkyBtns = () => {
+      for (const b of document.querySelectorAll("#sky-grp [data-sky]")) {
+        b.style.outline = b.dataset.sky === getSkyTheme() ? "2px solid var(--accent)" : "";
+      }
+    };
+    for (const b of document.querySelectorAll("#sky-grp [data-sky]")) {
+      b.onclick = () => { setSkyTheme(b.dataset.sky); syncSkyBtns(); };
+    }
+    // follow changes made elsewhere (app tab's Settings ▸ Sky fires a storage
+    // event; same-tab setSkyTheme fires the custom event)
+    window.addEventListener("piweb-sky-theme", syncSkyBtns);
+    window.addEventListener("storage", (e) => {
+      if (e.key === "piweb-pixel-theme") { applySkyTheme(); syncSkyBtns(); }
+    });
+    syncSkyBtns();
 
     // full auto tour: run → every tool screen → talking → error → settle
     // sparks → poke → sleep zZ → wake
