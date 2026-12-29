@@ -31,10 +31,12 @@ export function setSkyTheme(mode) {
 
 // Banded sky, top → horizon, four hard stops (the pixel-art way of doing a
 // gradient). Night is the original T7 palette; dawn warms through mauve into
-// an orange horizon; day is a clear blue brightening towards the horizon.
+// an orange horizon; day is a saturated blue-hour sky (Rob's reference: a
+// pixel cityscape — deeper blue up top, pale cyan near the horizon) rather
+// than a pale wash.
 const SKY_NIGHT = ["#161726", "#1a1c2c", "#211d34", "#272041"];
 const SKY_DAWN  = ["#2b2140", "#462f58", "#844a60", "#d98a52"];
-const SKY_DAY   = ["#5aa7d6", "#79bfe0", "#98d2e8", "#bce4f0"];
+const SKY_DAY   = ["#4f9ad8", "#72b6e4", "#9ccfe9", "#bcdff0"];
 
 // UI palette flip for light mode — the PICO-8 night set and its daylight
 // counterpart. Everything else (accent green, error red, gold) survives both.
@@ -103,14 +105,31 @@ function starLayer(op) {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") repeat 0 0 / 260px 200px`;
 }
 
-// Blocky pixel clouds for the day sky (300×160 tile), fading in with daylight.
-const CLOUD_POS = [[16, 20], [140, 44], [232, 16], [64, 96], [180, 116]];
+// Thin horizontal cloud streaks for the day sky (300×160 tile) — the
+// reference cityscape has dashes, not blobby puffs. Fade in with daylight.
+const CLOUD_POS = [[18, 26, 20], [96, 44, 12], [150, 20, 24], [58, 84, 16], [186, 66, 12], [118, 116, 18], [230, 100, 14]];
 function cloudLayer(op) {
   if (op <= 0.02) return "none";
-  const rects = CLOUD_POS.map(([x, y]) =>
-    `<rect x='${x + 3}' y='${y}' width='5' height='2'/><rect x='${x}' y='${y + 2}' width='11' height='2'/>`).join("");
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='160'><g fill='#ffffff' fill-opacity='${(0.5 * op).toFixed(3)}'>${rects}</g></svg>`;
+  const rects = CLOUD_POS.map(([x, y, w]) =>
+    `<rect x='${x}' y='${y}' width='${w}' height='1'/><rect x='${x + 4}' y='${y + 2}' width='${Math.max(4, w - 8)}' height='1'/>`).join("");
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='160'><g fill='#ffffff' fill-opacity='${(0.4 * op).toFixed(3)}'>${rects}</g></svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") repeat 0 0 / 300px 160px`;
+}
+
+// A pixel sun — solid disc with a soft halo ring, built from 2px scanline
+// rows so it stays blocky. Fades in only once the day is well under way.
+function sunLayer(op) {
+  if (op <= 0.02) return "none";
+  const disc = (r, alpha) => {
+    const rows = [];
+    for (let dy = -r; dy <= r; dy += 2) {
+      const w = Math.floor(Math.sqrt(r * r - dy * dy));
+      rows.push(`<rect x='${22 - w}' y='${22 + dy}' width='${w * 2}' height='2'/>`);
+    }
+    return `<g fill='#f6e27a' fill-opacity='${alpha.toFixed(3)}'>${rows.join("")}</g>`;
+  };
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='44' height='44'>${disc(19, 0.28 * op)}${disc(14, 0.95 * op)}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") no-repeat 84% 14% / 44px 44px`;
 }
 
 // The sidebar carries its own dimmer starfield — same fade treatment so it
@@ -140,14 +159,16 @@ export function applySkyTheme() {
   body.style.setProperty("--px-star-layer", starLayer(starOp));
   body.style.setProperty("--px-side-star-layer", sideStarLayer(starOp));
   body.style.setProperty("--px-cloud-layer", cloudLayer(d));
+  body.style.setProperty("--px-sun-layer", sunLayer(Math.max(0, (d - 0.6) / 0.4)));
 
   // Horizon glow peaks at dawn/dusk (the 4d(1-d) hump), never quite vanishes.
   const glowA = 0.09 + 0.11 * 4 * d * (1 - d);
   body.style.setProperty("--px-glow", `rgba(255, 138, 61, ${glowA.toFixed(3)})`);
 
-  // Dither flips from white specks (night) to dark specks (day).
-  const dc = Math.round(lerp(255, 24, d));
-  body.style.setProperty("--px-dither", `rgba(${dc}, ${dc}, ${dc}, 0.028)`);
+  // Halftone specks — white throughout (the reference's dot texture), a touch
+  // stronger by day so they read against the deeper blue.
+  const da = 0.028 + 0.015 * d;
+  body.style.setProperty("--px-dither", `rgba(255, 255, 255, ${da.toFixed(3)})`);
 
   // UI palette: on a steeper curve than the sky (u only moves between
   // d = 0.7 and 0.95) so text spends as little time as possible mid-lerp.
