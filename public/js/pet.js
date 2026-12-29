@@ -1265,6 +1265,10 @@ export function setPersonality(id) {
   if (engine) { engine.personality = PERSONALITIES[id]; engine.applyPersonality(); }
 }
 
+// T34: how long the compaction sweep may hold waiting for compaction_end if
+// the event never arrives (SSE drop, reconnect, …). Generous on purpose.
+const COMPACT_HOLD_MS = 8 * 60 * 1000;
+
 class BreadEngine {
   constructor() {
     this.scene = "idle";
@@ -1752,7 +1756,15 @@ class BreadEngine {
 
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
-  onCompact() { this.react("tidy", 2500, "sweep sweep"); }
+  onCompact() { this.react("tidy", COMPACT_HOLD_MS, "sweep sweep"); }
+
+  // Compaction can run for a good while — the sweep holds until the event
+  // says it's over (COMPACT_HOLD_MS is just a lost-event safety net).
+  onCompactEnd(aborted) {
+    if (this.override?.scene !== "tidy") return;
+    this.override = null;
+    if (!aborted) this.react("happy", 1400);   // job done — content face
+  }
   onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(this.personality.grumbles.smug)); }
 
   poke() {
@@ -2213,6 +2225,7 @@ export function petEvent(ev) {
     case "model_select": engine.onModelSelect(); break;
     case "thinking_level_select": engine.onThinkingLevel(); break;
     case "compaction_start": engine.onCompact(); break;
+    case "compaction_end": engine.onCompactEnd(Boolean(ev.aborted)); break;
     case "error": engine.onError(); break;
   }
 }

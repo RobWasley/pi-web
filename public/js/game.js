@@ -41,6 +41,17 @@ function save() {
 
 export function getGameState() { return state; }
 
+// T34: wipe everything the companion earned — xp/level, counters, streak and
+// achievements. The custom sprite, personality and the pixel-mode setting
+// live under their own localStorage keys and survive a reset.
+export function resetGame() {
+  state = defaults();
+  save();
+  window.dispatchEvent(new CustomEvent("piweb-xp", {
+    detail: { amount: 0, total: 0, level: 1, leveledUp: false },
+  }));
+}
+
 // ---- levels ----
 // req(n) = 60 + 40n XP to advance from level n to n+1, so the cumulative
 // threshold to REACH level n is cum(n) = (n-1)(60 + 20n): L2 at 100 XP,

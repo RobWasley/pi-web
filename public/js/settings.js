@@ -6,6 +6,7 @@ import { $, el } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
 import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
+import { resetGame } from "./game.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
 import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
 
@@ -55,6 +56,26 @@ async function openSettings() {
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
     pixelOnly.appendChild(settingsRow("Companion", breadCb));
     pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
+    // T34: wipe the companion's progress — two-step arm/confirm instead of a
+    // blocking dialog, and sprite/personality/pixel-mode settings are kept.
+    const resetBtn = el("button");
+    resetBtn.type = "button";
+    resetBtn.textContent = "Reset companion";
+    let armed = 0;
+    resetBtn.onclick = () => {
+      if (Date.now() > armed) {
+        armed = Date.now() + 4000;
+        resetBtn.textContent = "click again to wipe";
+        setTimeout(() => { resetBtn.textContent = "Reset companion"; }, 4000);
+        return;
+      }
+      armed = 0;
+      resetBtn.textContent = "Reset companion";
+      resetGame();
+      $("#settings-msg").textContent = "Companion wiped — fresh start at Lv1. Sprite and personality kept.";
+    };
+    pixelOnly.appendChild(settingsRow("Reset", resetBtn));
+    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. Wipes XP, level, counters, streak and achievements. The custom sprite, personality and pixel-mode setting survive."));
     // Studio link — relative href keeps it on the SAME origin as the app tab
     // (a body saved via a different address/proxy would not sync back).
     const links = el("div", "set-row");
