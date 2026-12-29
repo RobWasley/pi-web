@@ -43,6 +43,9 @@
   }
   @media (max-width: 900px) { .studio { grid-template-columns: minmax(0, 1fr); } }
 
+  /* the scene band runs the whole width of the screen (T30) */
+  #composer-wrap.scene-band { width: 100%; margin: 0 -16px; }
+
   .pane {
     background: var(--panel); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 14px 16px 16px;
@@ -54,7 +57,6 @@
   }
 
   /* ---- live pane ---- */
-  #live-stage-wrap { width: 100%; max-width: 640px; }
   /* the pet band is normally hidden outside pixel mode + the companion
      tickbox — the studio always shows it */
   #pet-row { display: flex !important; max-width: none; height: 88px; }
@@ -122,16 +124,15 @@
     <a href="/">← pi-web app</a>
   </div>
 
+  <!-- T30: the scene runs the whole width of the screen at the top —
+       initPet() hangs the pet band off #composer-wrap; the composer stays hidden -->
+  <div id="composer-wrap" class="scene-band"><div id="composer-row"><div id="composer"></div></div></div>
+  <div id="scene-readout">scene: —</div>
+
   <div class="studio">
-    <!-- ============ LIVE: watch it react ============ -->
+    <!-- ============ LIVE: the controls ============ -->
     <section class="pane" id="pane-live">
-      <h2>the room — watch it react</h2>
-
-      <!-- initPet() hangs the pet band off #composer-wrap; the composer itself stays hidden -->
-      <div id="composer-wrap"><div id="composer-row"><div id="composer"></div></div></div>
-      <div id="live-stage-wrap"></div>
-
-      <div id="scene-readout">scene: —</div>
+      <h2>the room — controls</h2>
 
       <div class="pers-row">
         <span>personality</span>
@@ -266,11 +267,10 @@
     } from "./js/pet.js";
     import { getGameState } from "./js/game.js";
 
-    // The pet canvas normally lives in the composer band; move it into the
-    // dedicated stage box once initPet() has built it.
+    // The pet band is built by initPet() inside the full-width scene band at
+    // the top of the page (T30) — nothing to move.
     initPet();
     const b = window.__bread;
-    document.getElementById("live-stage-wrap").appendChild(document.getElementById("pet-row"));
 
     // ---------- personality picker ----------
     const persSel = document.getElementById("sel-personality");
