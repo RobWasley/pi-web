@@ -533,6 +533,7 @@ const DESK_FISH = [
 ];
 
 function drawFloor(ctx) {
+  drawRoomBackdrop(ctx);
   // inset from the room's edges so the floor ends clear the input box's
   // rounded corners — a flush rectangle read as overhanging the composer.
   // Three sections (T27): home floorboards, garden grass, office slate.
@@ -545,6 +546,38 @@ function drawFloor(ctx) {
 
 // the walls are gone (T20, Rob: no wallpaper) — the band is transparent
 // again; the doorway stands on its own
+
+// T33: room backdrop — grounds each room with a soft tint. The old wallpaper
+// read as two sharp blocks; this ramps in from fully transparent at the
+// ceiling line and fades out again at the room's vertical edges, so each
+// room dissolves into the night sky instead of cutting against it. Static,
+// so it's pre-rendered once per room width and blitted each frame.
+let backdropCache = { w: -1, canvas: null };
+function drawRoomBackdrop(ctx) {
+  if (backdropCache.w !== ROOM_W || !backdropCache.canvas) {
+    const c = document.createElement("canvas");
+    c.width = ROOM_W; c.height = 22;
+    const g = c.getContext("2d");
+    const paint = (x0, w, rgb, maxA) => {
+      for (let y = 0; y <= 20; y++) {
+        const tv = Math.min(1, y / 13);                  // ramps in over the wall zone
+        const av = maxA * tv * tv * (3 - 2 * tv);        // smoothstep — soft start
+        if (av <= 0.015) continue;
+        for (let x = 0; x < w; x++) {
+          const e = Math.min(x, w - 1 - x) / 6;          // fades at the vertical edges
+          const a = av * Math.min(1, e * e * (3 - 2 * e));
+          if (a <= 0.015) continue;
+          g.fillStyle = `rgba(${rgb}, ${a.toFixed(3)})`;
+          g.fillRect(x0 + x, y, 1, 1);
+        }
+      }
+    };
+    paint(0, HOME_W, "43, 33, 64", 0.5);                  // home: warm plum
+    paint(officeX(), ROOM_W - officeX(), "32, 36, 54", 0.45); // office: cool slate
+    backdropCache = { w: ROOM_W, canvas: c };
+  }
+  ctx.drawImage(backdropCache.canvas, 0, 0);
+}
 
 // the doors between the rooms (T27): one at each room boundary — home ↔
 // garden ↔ office. An open door with the leaf swung inward; the pet walks in
