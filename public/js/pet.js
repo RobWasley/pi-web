@@ -1,23 +1,18 @@
 // Pi Pet — a grumpy slice of bread that lives beside the composer and reacts
-// to what Pi is doing. Pure reactive: no stats, no XP, no menu — it just has a
+// to what Pi is doing, what the session is going through, and what the weather
+// is doing outside. Reactive, not chatty: no menus, no dialogs — just a
 // disposition. Pixel art is defined as string grids (one char per pixel, mapped
 // through a palette) and drawn to a small canvas that CSS scales up with
 // `image-rendering: pixelated`, so it stays crisp and the art stays plain text.
 //
-// Behaviour (driven by the SSE events pi-web already receives):
+// Scenes (driven by the SSE events pi-web already receives, plus session stats
+// from stats.js and real weather from weather.js):
 //   idle      — grumpy default; blinks now and then, mutters the occasional hmph
 //   thinking  — agent running, no output yet; squints, "…"
 //   talking   — assistant streaming; watches, grudgingly attentive
 //   working   — tools executing; the office monitor (always there, right side)
 //               reflects the tool at hand (terminal, diffs, a scanning cursor…);
 //               the longer the call runs, the deeper the frown
-//
-// Zones (T18): the band is a room in two halves — HOME on the left (he
-// wanders, snoozes and relaxes here between runs) and the OFFICE on the
-// right (monitor + lamp; he hops over when a run starts and works at the
-// desk, drifting home a beat after it settles). Windows hang on both walls;
-// the office monitor runs a screensaver when idle. Narrow bands (phones)
-// collapse to office-only. Dressing unlocks with game level (drawFurniture).
 //   error     — a tool errored; smug "told you so"
 //   happy     — run settled; a reluctant half-smile of approval
 //   sleep     — idle 90s; naps are capped (55-110s) with a wake-yawn and a
@@ -30,10 +25,22 @@
 //   coffee run — a long, quiet stretch of a run earns a break: trek to the
 //               machine by the office door, brew, carry the cup back (T23)
 //
-// Garnish: click it and it grumbles + drops crumbs; the crust glints every
-// so often; the eyes dart around when idle, watch the monitor while working,
-// and scan side to side while reading; settling a run pops little sparks; a
-// failed tool scrawls a red X across the monitor.
+// Zones (T18/T27): the band is three rooms — HOME on the left, GARDEN in the
+// middle, OFFICE on the right, joined by doors he actually walks through
+// (T35e: each doorway's near half draws in front of him). He wanders home
+// between runs and hops to the desk when a run starts, drifting home a beat
+// after it settles. Windows hang on both walls; the office monitor runs a
+// screensaver when idle. Narrow bands (phones) collapse to office-only.
+// Dressing unlocks with game level (drawFurniture); the garden follows the
+// real weather over the place chosen in Settings, and the session's
+// compaction count fills the memory shelves above the bookshelf.
+//
+// Garnish: click him and he grumbles + drops crumbs; click the furniture and
+// the room answers (fish dart, TV static, fireplace sparks, cooler fizz, bed
+// rustle); the crust glints every so often; the eyes dart around when idle,
+// watch the monitor while working, and scan side to side while reading;
+// settling a run pops little sparks; a failed tool scrawls a red X across the
+// monitor.
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
 
@@ -281,17 +288,6 @@ export const PRESETS = [
     ),
   },
 ];
-
-// Live-wear a preset in this tab (the pet-demo page uses this to preview
-// bodies without saving). id=null restores the shipped default. Saved custom
-// bodies from the editor still win on next load — this is preview-only.
-export function wearPreset(id) {
-  const p = id === null ? null : PRESETS.find((x) => x.id === id);
-  if (id !== null && !p) return false;
-  customBread = p ? p.sprite : null;
-  customPal = p ? buildSpritePal(p.sprite) : null;
-  return true;
-}
 
 // ---------- custom bodies (the pet editor) ----------
 // pet-editor.html draws a body on an 18x16 grid and saves it here; the pet

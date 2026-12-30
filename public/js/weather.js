@@ -7,6 +7,11 @@ const LS_LOC = "piweb-weather-loc";
 const DEFAULT_LOC = { name: "Gloucester", lat: 51.8657, lon: -2.2431 };  // Rob's town; Settings overrides per browser
 const TTL = 30 * 60 * 1000;
 
+let cache = null;
+try { cache = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { /* corrupted — refetch */ }
+
+export function getWeather() { return cache; }
+
 let loc = DEFAULT_LOC;
 try { const l = JSON.parse(localStorage.getItem(LS_LOC) || "null"); if (l && l.lat != null) loc = l; } catch { /* corrupted — default */ }
 
@@ -30,11 +35,6 @@ export async function setWeatherLocation(name) {
     return loc;
   } catch { return null; }
 }
-
-let cache = null;
-try { cache = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { /* corrupted — refetch */ }
-
-export function getWeather() { return cache; }
 
 export async function refreshWeather() {
   const now = Date.now();

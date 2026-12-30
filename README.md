@@ -34,6 +34,16 @@ your sessions, your skills.
   appearing in replies or tool output (e.g. ComfyUI output) render as inline thumbnails
 - **Stats & compaction**: context-window usage bar per session, compaction count, turns, plus a
   **compact** button once context passes 60%
+- **Pixel companion & diorama** (opt-in per browser, Settings → Appearance → Pixel mode): a grumpy
+  slice of bread lives beside the composer — XP, levels and achievements; the room reacts to the
+  session (context clutter, comfort tiers, compaction memory shelves, a todo whiteboard), naps are
+  capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles), the
+  furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
+  status glyph. A sprite editor and personality presets live in `pet-studio.html`
+- **Real weather in the garden**: Open-Meteo current conditions, fetched browser-side and cached
+  30 minutes — no key, silent offline. The place is yours to choose in Settings (geocoded on
+  save; Gloucester by default): rain, snow, frost and wind dress the garden; the page backdrop is
+  deliberately left alone
 - **Export**: ⬇ in the topbar saves the transcript as Markdown
 - **@source hints**: type `@docs` (manuals/docsearch) or `@web` (live web/crw) in a message —
   or any raw `mcp.json` server name, e.g. `@ha-mcp` — and the run gets a source-priority steer
@@ -89,6 +99,13 @@ systemctl --user enable --now pi-web
 ```
 
 Adjust the `ExecStart` node path if `node` isn't on systemd's PATH (see the comment in the unit).
+
+## Development
+
+- `npm run probe` — `scripts/probe.mjs` boots a throwaway server on a spare port, drives headless
+  Chrome through the companion's regression suite (weather rendering, sleep cycle, idle acts,
+  doorways, trees, memory shelves, achievements, clickable furniture) and exits non-zero on any
+  failure. Frontend-only changes need no server restart; the suite starts its own instance.
 
 ## Configuration
 

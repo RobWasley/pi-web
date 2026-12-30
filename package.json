@@ -4,7 +4,8 @@
   "description": "ChatGPT-style LAN web UI for the pi coding agent, embedded in-process via the pi SDK",
   "main": "server.mjs",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "probe": "node scripts/probe.mjs"
   },
   "engines": {
     "node": ">=20"

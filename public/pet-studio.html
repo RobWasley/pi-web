@@ -282,7 +282,7 @@
     persSel.value = getPersonality();
     persSel.onchange = () => setPersonality(persSel.value);
 
-    // ---------- live controls (the old pet-demo) ----------
+    // ---------- live controls ----------
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const ensureRun = () => { if (!b.agentRunning) b.onAgentStart(); };
     let toolTimer = null;

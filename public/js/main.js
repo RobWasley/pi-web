@@ -12,7 +12,7 @@ import { initSidebar } from "./sidebar.js";
 import { initStats } from "./stats.js";
 import { initChips } from "./chips.js";
 import { chatEl, forceBottom, updateScrollUI } from "./scroll.js";
-import { initComposer, hideHintMenu } from "./composer.js";
+import { initComposer } from "./composer.js";
 import { connectSSE } from "./events.js";
 import { initNotify } from "./notify.js";
 import { initViewToggles } from "./viewtoggles.js";

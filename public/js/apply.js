@@ -1,6 +1,6 @@
 // applyState: the single path from a /api/state payload (initial load, SSE
 // "switched" broadcast, reconnect resync, post-exit refresh) to the screen.
-import { $, messagesEl } from "./dom.js";
+import { $ } from "./dom.js";
 import { app } from "./store.js";
 import { renderSidebar } from "./sidebar.js";
 import { renderTranscript } from "./transcript.js";
