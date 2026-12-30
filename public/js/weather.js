@@ -4,7 +4,7 @@
 // and the garden simply stays dry.
 const LS_KEY = "piweb-weather";
 const LS_LOC = "piweb-weather-loc";
-const DEFAULT_LOC = { name: "London", lat: 51.5074, lon: -0.1278 };
+const DEFAULT_LOC = { name: "Gloucester", lat: 51.8657, lon: -2.2431 };  // Rob's town; Settings overrides per browser
 const TTL = 30 * 60 * 1000;
 
 let loc = DEFAULT_LOC;

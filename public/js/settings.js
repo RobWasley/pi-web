@@ -65,7 +65,7 @@ async function openSettings() {
     locInput.value = getWeatherLocation().name;
     const locBtn = el("button", "set-add", "Set");
     const locNote = el("div", "set-note");
-    locNote.textContent = "Pixel mode only. Where the garden's weather comes from — geocoded via Open-Meteo on save. London until you choose.";
+    locNote.textContent = "Pixel mode only. Where the garden's weather comes from — geocoded via Open-Meteo on save. Gloucester until you choose.";
     const applyLoc = async () => {
       locBtn.disabled = true; locNote.textContent = "Looking up…";
       const hit = await setWeatherLocation(locInput.value);
