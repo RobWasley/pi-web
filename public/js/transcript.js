@@ -7,6 +7,7 @@ import { renderMarkdown, linkifyImagePaths } from "./markdown.js";
 import { scrollDown } from "./scroll.js";
 import { doPrompt, autoresize } from "./composer.js";
 import { gameEdit, gameFork, gameMessageSent } from "./game.js";
+import { petFork, petRetry } from "./pet.js";
 
 // Per-block expand/collapse. The .body is capped at 150px with its own scroll;
 // this lifts the cap so a long thinking/tool output can be read in full. The
@@ -177,6 +178,7 @@ function makeUserActions(wrap, bubble, blocks, entryId) {
       autoresize();
       $("#input").focus();
       gameFork();
+      petFork(); // the companion carries a box out the door (T40)
     } catch (e) { alert(`Fork failed: ${e.message}`); }
   };
   return [edit, fork];
@@ -333,7 +335,7 @@ export function addErrorWithRetry(msg) {
   if (app.lastPrompt) {
     const retry = el("button", "retry-btn", "↻ retry");
     retry.title = "Resend the last prompt";
-    retry.onclick = () => { wrap.remove(); doPrompt(app.lastPrompt.text, app.lastPrompt.images); };
+    retry.onclick = () => { wrap.remove(); petRetry(); doPrompt(app.lastPrompt.text, app.lastPrompt.images); };
     wrap.appendChild(retry);
   }
   return wrap;

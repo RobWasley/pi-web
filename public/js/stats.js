@@ -4,8 +4,10 @@ import { app } from "./store.js";
 import { api } from "./api.js";
 import { renderSidebar } from "./sidebar.js";
 import { gameCompact } from "./game.js";
+import { setSessionStats } from "./pet.js";
 
 function renderStats(stats) {
+  setSessionStats(stats); // the diorama reads the session (T35): ctx%, turns, switch detection
   const cu = stats?.contextUsage;
   const wrap = $("#ctx-wrap");
   const fill = $("#ctx-fill");

@@ -5,6 +5,7 @@ import { $, el, svgIcon, sessionListEl } from "./dom.js";
 import { app } from "./store.js";
 import { api } from "./api.js";
 import { openViewer, viewerExit } from "./viewer.js";
+import { currentScene } from "./pet.js";
 
 let sessionFilter = "";
 let sessionSearchIds = null;   // Set of ids from the server's full-transcript search (null = local filter only)
@@ -36,6 +37,37 @@ function sessionBucket(s) {
   if (ds === yest) return "Yesterday";
   return "Earlier";
 }
+
+// Per-session status glyph (T38): the live session mirrors the companion's
+// current scene; the rest show how recently they were touched. The scene
+// listener keeps the active row's glyph current without re-rendering the list.
+const SCENE_GLYPH = {
+  working: { icon: "wrench", cls: "sg-work", title: "Pi is working" },
+  talking: { icon: "wrench", cls: "sg-work", title: "Pi is replying" },
+  thinking: { icon: "bulb", cls: "sg-think", title: "Pi is thinking" },
+  tidy: { text: "✓", cls: "sg-tidy", title: "Compacting — sweeping up" },
+  sleep: { text: "zZ", cls: "sg-sleep", title: "The companion is asleep" },
+  idle: { text: "●", cls: "sg-idle", title: "Idle" },
+};
+function setSceneGlyph(span, scene) {
+  const g = SCENE_GLYPH[scene] || SCENE_GLYPH.idle;
+  span.className = "sess-glyph " + g.cls;
+  span.textContent = "";
+  if (g.icon) span.appendChild(svgIcon(g.icon));
+  else span.textContent = g.text;
+  span.title = g.title;
+}
+function setFreshGlyph(span, s) {
+  span.className = "sess-glyph";
+  span.textContent = "";
+  const dt = s.modified ? Date.now() - new Date(s.modified).getTime() : Infinity;
+  if (dt < 3600e3) { span.classList.add("sg-fresh"); span.textContent = "●"; span.title = "Active recently"; }
+  else if (dt < 86400e3) { span.classList.add("sg-old"); span.textContent = "●"; span.title = "Active earlier today"; }
+}
+window.addEventListener("piweb-scene", (e) => {
+  const g = sessionListEl.querySelector(".session-item.active .sess-glyph");
+  if (g) setSceneGlyph(g, e.detail.scene);
+});
 
 export function renderSidebar() {
   sessionListEl.innerHTML = "";
@@ -72,6 +104,10 @@ export function renderSidebar() {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); item.click(); }
     });
     item.appendChild(el("span", "title", s.name || s.firstMessage || "(untitled)"));
+    const glyph = el("span", "sess-glyph");
+    if (s.id === app.state.sessionId) setSceneGlyph(glyph, currentScene());
+    else setFreshGlyph(glyph, s);
+    item.appendChild(glyph);
     if (isLiveBridge) {
       const badge = el("span", "live-badge", "● live");
       badge.title = "The live Telegram bridge session — held by the server, not openable here";

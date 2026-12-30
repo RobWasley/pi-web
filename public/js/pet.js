@@ -820,6 +820,154 @@ function drawSideScreen(ctx) {
   ctx.fillRect(x + 2, y + 2, 4, 1);
 }
 
+// ---------- session clutter (T36) ----------
+// A full context window physically messes up the room. Stage 1 (≥50%): papers
+// fanned on the office floor and the tipped mug. Stage 2 (≥70%): garden litter
+// and a box leaning against the last tree. Stage 3 (≥85%): a second box by the
+// home door, papers under the chair, and the slump (see render). Compaction
+// drops ctx% and the props simply stop drawing — the T34 sweep already did the
+// cleaning, derived state needs no cleanup pass.
+function drawClutter(ctx, now) {
+  const stage = clutterStage();
+  if (!stage) return;
+  const ox = officeX();
+  const gx = HOME_W, gw = OUT_W;
+  // papers fanned on the office floor by the whiteboard
+  ctx.fillStyle = "#e8e2d6";
+  ctx.fillRect(ox + 26, 19, 3, 1);
+  ctx.fillRect(ox + 28, 20, 3, 1);
+  ctx.fillStyle = "#cfc8ba";
+  ctx.fillRect(ox + 27, 19, 1, 1);
+  // the tipped mug — spilled, still standing there
+  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(ox + 44, 19, 2, 2);
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(ox + 42, 20, 2, 1);
+  if (stage >= 2) {
+    // litter along the garden path
+    ctx.fillStyle = PAL.g;
+    for (const f of [0.18, 0.36, 0.52, 0.78]) ctx.fillRect(gx + Math.round(gw * f), 20, 1, 1);
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(gx + Math.round(gw * 0.27), 20, 1, 1);
+    ctx.fillRect(gx + Math.round(gw * 0.61), 20, 1, 1);
+    // a box against the last tree, by the office door
+    drawCardBox(ctx, ox - 14, 17, 6, 4);
+  }
+  if (stage >= 3) {
+    // a second box by the home door
+    drawCardBox(ctx, HOME_W + 5, 17, 5, 4);
+    // papers under the chair
+    ctx.fillStyle = "#e8e2d6";
+    ctx.fillRect(stationX() - 8, 19, 3, 1);
+    ctx.fillRect(stationX() - 5, 20, 2, 1);
+  }
+}
+
+function drawCardBox(ctx, x, y, w, h) {
+  ctx.fillStyle = PAL.c; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = PAL.B; ctx.fillRect(x + Math.floor(w / 2) - 1, y, 2, h);  // tape
+  ctx.fillStyle = PAL.o; ctx.fillRect(x, y + h - 1, w, 1);                   // base shade
+}
+
+// ---------- session comfort (T37) ----------
+// A long session earns desk comfort, tiered on turns: a mug by the coffee
+// machine (steaming while he works, ≥3), the lamp's warm glow (≥12), a crew
+// photo on the wall (≥30), a windowsill plant (≥60) — he's put down roots.
+function drawDeskComfort(ctx, now) {
+  const turns = sessionCtx.turns;
+  if (!turns) return;
+  const ox = officeX();
+  if (turns >= 3) {
+    // his mug, on the machine's counter
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(ox + 18, 14, 2, 1);   // coffee
+    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(ox + 18, 15, 2, 1);   // cup
+    if (engine?.agentRunning && !mqReduce.matches) {              // steam while he works
+      ctx.fillStyle = "#c9d2da";
+      const sy = 12 - (Math.floor(now / 300) % 3);
+      ctx.fillRect(ox + 18 + (Math.floor(now / 600) % 2), sy, 1, 1);
+    }
+  }
+  if (turns >= 12) {
+    // warm glow around the desk lamp — he's settled in
+    const lx = Math.max(2, stationX() - 20);
+    ctx.fillStyle = "rgba(255, 209, 102, 0.10)";
+    ctx.fillRect(lx - 2, 8, 7, 6);
+  }
+  if (turns >= 30) {
+    // the crew photo — two pixel heads in a frame
+    ctx.fillStyle = PAL.c; ctx.fillRect(ox + 51, 2, 4, 4);
+    ctx.fillStyle = PAL.u; ctx.fillRect(ox + 52, 3, 2, 2);
+    ctx.fillStyle = PAL.b; ctx.fillRect(ox + 52, 3, 1, 1);
+    ctx.fillStyle = PAL.f; ctx.fillRect(ox + 53, 4, 1, 1);
+  }
+  if (turns >= 60) {
+    // the windowsill plant, in front of the office window
+    ctx.fillStyle = PAL.c; ctx.fillRect(ox + 41, 8, 3, 2);
+    ctx.fillStyle = PAL.G; ctx.fillRect(ox + 42, 6, 1, 2);
+    ctx.fillRect(ox + 41, 6, 1, 1); ctx.fillRect(ox + 43, 6, 1, 1);
+  }
+}
+
+// ---------- the todo whiteboard (T39) ----------
+// The Lv4 office whiteboard doubles as the quest log: incomplete todos from
+// the todo tool land on it with empty checkboxes, an all-done list earns a big
+// green check. No list → the board keeps its marker scribbles.
+function drawWhiteboard(ctx, now) {
+  const ox = officeX();
+  drawPoster(ctx, ox + 24, 1);           // the board itself
+  const todos = sessionCtx.todos;
+  if (!todos) return;
+  const bx = ox + 25;                    // board interior
+  const pending = todos.filter((t) => !t.done);
+  if (!pending.length) {                 // all done: a big green check
+    ctx.fillStyle = PAL.s;
+    ctx.fillRect(bx + 2, 6, 1, 1);
+    ctx.fillRect(bx + 3, 7, 1, 1);
+    ctx.fillRect(bx + 4, 8, 1, 1);
+    ctx.fillRect(bx + 5, 7, 1, 1);
+    ctx.fillRect(bx + 6, 6, 1, 1);
+    ctx.fillRect(bx + 7, 5, 1, 1);
+    ctx.fillRect(bx + 8, 4, 1, 1);
+    return;
+  }
+  pending.slice(0, 3).forEach((t, i) => {
+    const y = 2 + i * 2;
+    ctx.fillStyle = PAL.g; ctx.fillRect(bx, y, 2, 2);        // empty checkbox
+    ctx.fillStyle = PAL.k; ctx.fillRect(bx + 3, y, 6, 1);    // the task, as a marker line
+  });
+  if (pending.length > 3) {            // overflow: as many grey dots as fit
+    ctx.fillStyle = PAL.g;
+    for (let i = 0; i < Math.min(pending.length - 3, 4); i++) ctx.fillRect(bx + i, 8, 1, 1);
+  }
+}
+
+// A pencil chewed on while thinking (T40) — the classic pose at pixel scale:
+// orange shaft, dark tip, at the corner of the mouth.
+function drawThinkingPencil(ctx, fdx, fdy) {
+  ctx.fillStyle = PAL.f; ctx.fillRect(fdx + 5, fdy + 4, 3, 1);
+  ctx.fillStyle = PAL.o; ctx.fillRect(fdx + 8, fdy + 4, 1, 1);
+}
+
+// Headphones for the Telegram call (T41): on when the bridge is live and
+// Rob's looking at it — the Telegram sidebar tab or the read-only viewer.
+function bridgeOnCall() {
+  const t = app.state?.telegram;
+  if (!t?.enabled || !t?.bridgePath) return false;
+  if (app.sidebarTab === "telegram") return true;
+  return Boolean(app.viewerMode && app.viewerMode.path === t.bridgePath);
+}
+function drawHeadphones(ctx, x, y) {
+  ctx.fillStyle = PAL.k;
+  ctx.fillRect(x + 4, y, 10, 1);           // band over the dome
+  ctx.fillRect(x + 3, y + 1, 2, 3);        // left pad
+  ctx.fillRect(x + 13, y + 1, 2, 3);       // right pad
+  ctx.fillStyle = PAL.q;
+  ctx.fillRect(x + 3, y + 2, 2, 1);        // pad shine
+  ctx.fillRect(x + 13, y + 2, 2, 1);
+  ctx.fillStyle = PAL.k;
+  ctx.fillRect(x + 14, y + 4, 2, 1);       // mic boom
+  ctx.fillStyle = PAL.R;
+  ctx.fillRect(x + 16, y + 4, 1, 1);       // mic tip
+}
+
 // Lv10 (Ascended home): string lights along the home wall, twinkling
 function drawStringLights(ctx, split) {
   const cols = [PAL.y, PAL.s, PAL.R, PAL.q, PAL.v];
@@ -1085,7 +1233,7 @@ function drawFurniture(ctx, now, coffee) {
   const officeWinX = ox + 36;
   if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
   else drawWallWindow(ctx, officeWinX, 1, now);
-  if (lvl >= 4) drawPoster(ctx, ox + 24, 1);
+  if (lvl >= 4) drawWhiteboard(ctx, now);   // Lv4+ doubles as the todo board (T39)
   if (lvl >= 10) drawSideScreen(ctx);
   // home wall: window + string lights (Lv10)
   drawWallWindow(ctx, 46, 1, now);
@@ -1269,6 +1417,76 @@ export function setPersonality(id) {
 // the event never arrives (SSE drop, reconnect, …). Generous on purpose.
 const COMPACT_HOLD_MS = 8 * 60 * 1000;
 
+// ---------- session awareness (T35) ----------
+// The diorama reads the *session*, not just the runtime: how full the context
+// window is physically messes up the rooms (clutter), how long the session has
+// run earns desk comfort (mug → lamp glow → crew photo → windowsill plant),
+// and the live todo list lands on the office whiteboard. Everything is derived
+// from data the client already has (/api/stats via setSessionStats, the todo
+// tool results via pushTodos) — so it survives refreshes and is per-session
+// correct. A sessionId change triggers the arrival transition.
+const sessionCtx = {
+  sessionId: null,
+  ctxPct: 0,          // context window usage, % — clutter stages off this
+  turns: 0,           // assistant turns in the session — comfort tiers off this
+  todos: null,        // live todo list for the whiteboard ([{text, done}])
+};
+
+const clutterStage = () =>
+  (sessionCtx.ctxPct >= 85 ? 3 : sessionCtx.ctxPct >= 70 ? 2 : sessionCtx.ctxPct >= 50 ? 1 : 0);
+const SIGHS = ["*huff*", "stuffed.", "so much…", "need… a compact."];
+
+// Called from stats.js renderStats with the /api/stats payload. Detects a
+// session switch (new id) and hands the engine the arrival transition.
+export function setSessionStats(st) {
+  if (!st) return;
+  const sid = st.sessionId ?? null;
+  if (st.contextUsage?.percent != null) sessionCtx.ctxPct = st.contextUsage.percent;
+  if (st.turns != null) sessionCtx.turns = st.turns;
+  if (sid !== sessionCtx.sessionId) {
+    const first = sessionCtx.sessionId === null; // page load: no transition
+    sessionCtx.sessionId = sid;
+    if (!first && engine) engine.onSessionSwitch(Boolean(app.state?.busy));
+  }
+}
+
+// Called from todos.js — the whiteboard mirrors the live list.
+export function pushTodos(todos) {
+  sessionCtx.todos = Array.isArray(todos) && todos.length ? todos.slice(0, 12) : null;
+}
+
+// Current companion scene (for the sidebar status glyph).
+export function currentScene() {
+  return engine ? engine.computeScene(Date.now()) : null;
+}
+
+// Fork beat: he picks a box up and carries it out through the nearest door.
+export function petFork() {
+  if (!engine || !companionActive()) return;
+  const e = engine;
+  const now = Date.now();
+  if (e.agentRunning || e.drag || e.act) return;
+  const doors = [HOME_W, officeX()];
+  const doorX = Math.abs(e.xF - doors[0]) <= Math.abs(e.xF - doors[1]) ? doors[0] : doors[1];
+  e.act = { type: "carryBox", until: now + 9000 };
+  e.beginWalk(doorX + (e.xF < doorX ? 8 : -8));
+}
+
+// Retry beat: the resend startled him — he drops his crumbs and blinks.
+export function petRetry() {
+  if (!engine || !companionActive()) return;
+  engine.react("surprised", 1500, "oops.");
+  if (!mqReduce.matches) {
+    for (let i = 0; i < 6; i++) {
+      engine.crumbs.push({
+        x: engine.xF + 6 + Math.random() * 6, y: BREAD_Y + 10,
+        vx: (Math.random() - 0.5) * 1.6, vy: -1 - Math.random(),
+        life: 22, col: Math.random() < 0.5 ? PAL.b : PAL.p,
+      });
+    }
+  }
+}
+
 class BreadEngine {
   constructor() {
     this.scene = "idle";
@@ -1350,6 +1568,11 @@ class BreadEngine {
     if (this.hurry && now >= this.hurryUntil) this.hurry = false;
 
     const sc = this.computeScene(now);
+    // the sidebar status glyph listens for scene changes (T38)
+    if (sc !== this._lastScene) {
+      this._lastScene = sc;
+      window.dispatchEvent(new CustomEvent("piweb-scene", { detail: { scene: sc } }));
+    }
 
     // stage movement: stroll the band, head home now and then. Frozen under
     // reduced motion and while dragged; jump physics always runs so a
@@ -1453,10 +1676,12 @@ class BreadEngine {
       if (!this.act && now >= this.nextActAt) this.startAct(now);
       if (this.act) {
         const a = this.act;
-        const arrived = a.type === "fishWatch" || a.type === "snack"
+        const arrived = a.type === "fishWatch" || a.type === "snack" || a.type === "carryBox"
           ? Math.abs(this.xF - this.walkTarget) <= 2 : true;
         if (a.type === "snack" && arrived && !this.walking) {
           this.eatSnack(now); this.act = null;
+        } else if (a.type === "carryBox" && arrived && !this.walking) {
+          this.dustPuff(this.xF); this.act = null;   // the box goes out with him (T40)
         } else if (a.type === "fishWatch" ? (arrived && now >= a.until) : now >= a.until) {
           this.act = null;
         } else if (now > a.until + 5000) {
@@ -1550,10 +1775,10 @@ class BreadEngine {
       }
     }
 
-    // occasional idle grumble
+    // occasional idle grumble — a stuffed context window earns sighs (T36)
     if (sc === "idle" && now - this.lastGrumbleAt > 18_000 && Math.random() < 0.2) {
       this.lastGrumbleAt = now;
-      this.emitBubble(pick(this.personality.grumbles.idle));
+      this.emitBubble(clutterStage() >= 3 ? pick(SIGHS) : pick(this.personality.grumbles.idle));
     }
 
     this.updateFace(now, sc);
@@ -1754,6 +1979,42 @@ class BreadEngine {
     }
   }
 
+  // Session switch (T35): the old session's run state is dead — reset it and
+  // make an entrance: a dust puff where he stood, then a stroll in through the
+  // home door. If the new session is already running, he sprints to the desk
+  // instead (onAgentStart owns that path).
+  onSessionSwitch(busy) {
+    this.wake();
+    this.override = null;
+    this.agentRunning = false;
+    this.activeTools.clear();
+    this.workStart = null;
+    this.coffee = null; this.coffeeTaken = false;
+    this.act = null; this.snack = null;
+    this.sitting = false; this.inBed = false;
+    this.homeReturnAt = 0;
+    this.errorUntil = 0;
+    this.dustPuff(this.xF);
+    if (busy) { this.onAgentStart(); return; }
+    this.zone = "home";
+    this.xF = HOME_W + 6;              // appear at the home door, in the garden
+    this.walking = false;
+    if (!mqReduce.matches) this.walkTo(homeRange());
+  }
+
+  // a burst of dust — arrivals, departures and box-carry landings
+  dustPuff(x) {
+    if (mqReduce.matches) return;
+    for (let i = 0; i < 7; i++) {
+      this.crumbs.push({
+        x: x + 4 + Math.random() * 10, y: 18 + Math.random() * 2,
+        vx: (Math.random() - 0.5) * 1.4, vy: -0.6 - Math.random() * 0.8,
+        life: 18 + Math.floor(Math.random() * 10),
+        col: Math.random() < 0.5 ? PAL.p : PAL.g,
+      });
+    }
+  }
+
   onModelSelect() { this.react("surprised", 1800, "!!"); }
   onThinkingLevel() { this.react("surprised", 1800, "oh?"); }
   onCompact() { this.react("tidy", COMPACT_HOLD_MS, "sweep sweep"); }
@@ -1883,6 +2144,8 @@ function render() {
   ctx.save();
   ctx.translate(-Math.round(CAM_X), 0);
   drawFurniture(ctx, now, engine.coffee); // the room first: floor, windows, dressing — he walks in front
+  drawClutter(ctx, now);        // T36: a full context window messes the room up
+  drawDeskComfort(ctx, now);    // T37: a long session earns desk comfort
   if (engine.snack) {      // a crumb waiting to be snacked (T21)
     ctx.fillStyle = PAL.p;
     ctx.fillRect(engine.snack.x, 20, 2, 1);
@@ -1907,8 +2170,10 @@ function render() {
   const dozeBob = scene === "sleep" && !mqReduce.matches && Math.sin(now / 900) > 0.3 ? 1 : 0;
   // typing jiggle (T23): a 1px bob while tools are actively running — working hard
   const typeJig = engine.activeTools.size > 0 && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
+  // a stuffed context window slumps him (T36): 1px of posture, not motion
+  const slump = clutterStage() >= 3 && (scene === "idle" || scene === "talking") ? 1 : 0;
   const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
-    - (stretching ? 2 : 0) + dozeBob + typeJig;
+    - (stretching ? 2 : 0) + dozeBob + typeJig + slump;
 
   // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
@@ -1958,6 +2223,25 @@ function render() {
     ctx.fillStyle = PAL.r;
     ctx.fillRect(faceDrawX + 1, oy + FACE_Y + 3, 1, 1);
     ctx.fillRect(faceDrawX + 10, oy + FACE_Y + 3, 1, 1);
+  }
+
+  // soot (T40): a tool blew up in his face — smudges while the error holds
+  if (now < engine.errorUntil) {
+    ctx.fillStyle = PAL.K;
+    ctx.fillRect(ox + 4, oy + 3, 2, 1);
+    ctx.fillRect(ox + 11, oy + 6, 2, 1);
+    ctx.fillRect(ox + 7, oy + 1, 1, 1);
+  }
+  // a pencil chewed on while thinking (T40)
+  if (scene === "thinking") drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
+
+  // headphones when he's on call with the Telegram bridge (T41)
+  if (bridgeOnCall() && scene !== "sleep") drawHeadphones(ctx, ox, oy);
+
+  // the fork box rides at his side on the way out the door (T40)
+  if (engine.act?.type === "carryBox" && now < engine.act.until) {
+    const bx = ox + (engine.dir > 0 ? 16 : -7);
+    drawCardBox(ctx, bx, 17, 6, 4);
   }
 
   // the coffee cup rides at his side on the way back to the desk (T23)

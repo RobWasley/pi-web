@@ -11,6 +11,7 @@
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
 import { gameTodoDone } from "./game.js";
+import { pushTodos } from "./pet.js";
 
 let current = null; // { todos: [{id, text, done}], nextId }
 let open = localStorage.getItem("piweb-todos-collapsed") !== "1";
@@ -43,6 +44,7 @@ document.addEventListener("keydown", (e) => {
 function setDetails(details) {
   if (!details || !Array.isArray(details.todos)) return;
   current = details;
+  pushTodos(details.todos); // the office whiteboard mirrors the list (T39)
   const s = sig(details);
   const isNew = s !== lastSig;
   lastSig = s;
@@ -67,6 +69,7 @@ export function syncTodosFromState() {
       current = m.details;
     }
   }
+  pushTodos(current?.todos ?? null); // whiteboard follows the history rebuild (T39)
   lastSig = current ? sig(current) : null; // history never "pops in" as new
   const allDone = current?.todos?.length && current.todos.every((t) => t.done);
   if (allDone) gameTodoDone();

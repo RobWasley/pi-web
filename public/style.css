@@ -154,6 +154,17 @@ body.sidebar-hidden #sidebar { margin-left: -260px; }
 .session-item .title {
   flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* Per-session status glyph (T38): live scene on the active row, freshness dot elsewhere */
+.sess-glyph {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 12px; font-size: 10px; line-height: 1; opacity: .8;
+}
+.sess-glyph .ic { width: 11px; height: 11px; }
+.sg-work { color: var(--accent); }
+.sg-think { color: #d9a514; }
+.sg-tidy { color: #29adff; }
+.sg-sleep, .sg-idle, .sg-old { opacity: .38; }
+.sg-fresh { color: #57c785; }
 .session-item .actions { display: none; gap: 2px; }
 .session-item:hover .actions, .session-item:focus-within .actions { display: flex; }
 /* Touch devices have no hover — keep the action buttons reachable */
