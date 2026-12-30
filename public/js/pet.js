@@ -296,7 +296,7 @@ export function wearPreset(id) {
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
-import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp } from "./game.js";
+import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, gameSessionCheck } from "./game.js";
 import { isPixelMode } from "./pixel.js";
 
 export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
@@ -647,9 +647,11 @@ function drawFishbowl(ctx, x, now) {
   }
   ctx.fillStyle = PAL.B;       // sand
   ctx.fillRect(x + 2, Y + 11, 12, 1);
-  const dir = Math.cos(now / 900) >= 0 ? 1 : -1;
-  const fx = x + 7 + Math.round(4 * Math.sin(now / 900));
-  const fy = Y + 8 + Math.round(Math.sin(now / 600));
+  const dart = engine && engine.fishUntil > now;   // the bowl was tapped (T35b)
+  const spd = dart ? 300 : 900;
+  const dir = Math.cos(now / spd) >= 0 ? 1 : -1;
+  const fx = x + 7 + Math.round((dart ? 5 : 4) * Math.sin(now / spd));
+  const fy = Y + 8 + Math.round(Math.sin(now / (dart ? 220 : 600)));
   ctx.fillStyle = PAL.f;       // body, tail opposite the direction of travel
   ctx.fillRect(fx, fy, 2, 1);
   ctx.fillRect(fx - dir, fy, 1, 1);
@@ -726,6 +728,14 @@ function drawTV(ctx, x, now) {
     ctx.fillStyle = "rgba(207,233,255,.22)";
     ctx.fillRect(x + 1, sy + (Math.floor(now / 500) % 3), 7, 1);
   }
+  // a burst of static when the screen's tapped (T35b)
+  if (engine && engine.tvUntil > now && !mqReduce.matches) {
+    ctx.fillStyle = PAL.w;
+    for (let i = 0; i < 6; i++) {
+      const r = Math.abs(Math.sin((engine.frame || 0) * 7.13 + i * 3.71)) % 1;
+      ctx.fillRect(x + 1 + Math.floor(r * 7), sy + ((engine.frame || 0) + i) % 3, 1, 1);
+    }
+  }
 }
 
 // Lv6: water cooler (office) — replaced the trophy shelf (Rob: "I dont like
@@ -787,6 +797,24 @@ const MONITOR2 = [
 
 function drawPlant(ctx, x) { drawGrid(ctx, PLANT, PAL, x, 13); }
 function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
+
+// Compaction memory shelves (T35b): every compaction this session earns a
+// little swept-up memory box on the shelves above the bookshelf — the room's
+// record of how much has been tidied away. Six boxes fill two shelves.
+function drawMemoryBoxes(ctx, n) {
+  const shown = Math.min(n || 0, 6);
+  if (!shown) return;
+  ctx.fillStyle = "#6b4a2f";
+  ctx.fillRect(63, 12, 9, 1);                 // lower shelf, on top of the books
+  if (shown > 3) ctx.fillRect(63, 8, 9, 1);   // upper shelf, once earned
+  const box = (bx, by) => {
+    ctx.fillStyle = PAL.c; ctx.fillRect(bx, by, 2, 2);
+    ctx.fillStyle = PAL.B; ctx.fillRect(bx, by, 2, 1);   // lid
+  };
+  const xs = [63, 66, 69];
+  for (let i = 0; i < Math.min(shown, 3); i++) box(xs[i], 10);
+  for (let i = 0; i < shown - 3; i++) box(xs[i], 6);
+}
 function drawPoster(ctx, x, y) { drawGrid(ctx, POSTER, PAL, x, y); }
 
 function drawFireplace(ctx, x, now) {
@@ -1245,6 +1273,7 @@ function drawFurniture(ctx, now, coffee) {
   if (lvl >= 3) drawPlant(ctx, 42);
   if (lvl >= 6) drawTV(ctx, 52, now);
   if (lvl >= 4) drawBookshelf(ctx, 63);
+  if (lvl >= 4) drawMemoryBoxes(ctx, sessionCtx.compactions);
   if (lvl >= 8) drawFireplace(ctx, 72, now);
   // office floor
   drawChairBack(ctx);
@@ -1417,6 +1446,29 @@ export function setPersonality(id) {
 // the event never arrives (SSE drop, reconnect, …). Generous on purpose.
 const COMPACT_HOLD_MS = 8 * 60 * 1000;
 
+// Level-up pop-in (T35b): set when a level lands; the tick spends it on dust
+// at the new furniture's anchors + a sparkle shower while he jumps.
+let levelPop = null; // { lvl, until, fired }
+
+// Where the pieces a level unlocks stand, room-space x — for the pop-in dust.
+// Mirrors the gates in drawFurniture/drawGardenDressing; approximate by design
+// (the dust is the point, not a measurement).
+function levelPopAnchors(lvl) {
+  const ox = officeX(), gx = HOME_W, gw = OUT_W;
+  const L = gardenLayout(gw, Date.now());
+  const a = [];
+  const add = (x) => a.push(Math.max(2, Math.min(ROOM_W - 4, Math.round(x))));
+  if (lvl === 2) { add(HOME_W * 0.55 - 7); add(stationX() - 20); if (gw >= 100) add(gx + L.patchX + 3); }
+  if (lvl === 3) { add(45); add(stationX() + 4); add(gx + L.pondX + L.pondW + 4); }
+  if (lvl === 4) { add(67); add(ox + 29); if (gw >= 118) add(gx + L.benchX + 5); }
+  if (lvl === 5) add(gx + (L.trees[0] + 10 + L.trees[1]) / 2);
+  if (lvl === 6) { add(56); add(coffeeStandX() + 7); if (gw >= 108) add(gx + L.lampX + 1); }
+  if (lvl === 7) add(gx + L.pondX + L.pondW / 2);
+  if (lvl === 8) { add(76); add(ox + 42); }
+  if (lvl === 10) { add(stationX() - 8); add(HOME_W / 2); }
+  return a;
+}
+
 // ---------- session awareness (T35) ----------
 // The diorama reads the *session*, not just the runtime: how full the context
 // window is physically messes up the rooms (clutter), how long the session has
@@ -1429,6 +1481,7 @@ const sessionCtx = {
   sessionId: null,
   ctxPct: 0,          // context window usage, % — clutter stages off this
   turns: 0,           // assistant turns in the session — comfort tiers off this
+  compactions: 0,     // compactions this session — memory shelves off this
   todos: null,        // live todo list for the whiteboard ([{text, done}])
 };
 
@@ -1443,11 +1496,13 @@ export function setSessionStats(st) {
   const sid = st.sessionId ?? null;
   if (st.contextUsage?.percent != null) sessionCtx.ctxPct = st.contextUsage.percent;
   if (st.turns != null) sessionCtx.turns = st.turns;
+  if (st.compactions != null) sessionCtx.compactions = st.compactions;
   if (sid !== sessionCtx.sessionId) {
     const first = sessionCtx.sessionId === null; // page load: no transition
     sessionCtx.sessionId = sid;
     if (!first && engine) engine.onSessionSwitch(Boolean(app.state?.busy));
   }
+  gameSessionCheck(sessionCtx); // session-scoped achievements (T35b)
 }
 
 // Called from todos.js — the whiteboard mirrors the live list.
@@ -1781,6 +1836,21 @@ class BreadEngine {
       this.emitBubble(clutterStage() >= 3 ? pick(SIGHS) : pick(this.personality.grumbles.idle));
     }
 
+    // level-up pop-in (T35b): dust settles where the new furniture landed
+    if (levelPop && !levelPop.fired && now < levelPop.until) {
+      levelPop.fired = true;
+      for (const x of levelPopAnchors(levelPop.lvl)) this.dustPuff(x);
+      if (!mqReduce.matches) {
+        for (let i = 0; i < 8; i++) {
+          this.sparkles.push({
+            x: this.xF + Math.random() * 18, y: BREAD_Y + Math.random() * 8,
+            vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.5,
+            life: 24 + Math.floor(Math.random() * 12),
+          });
+        }
+      }
+    }
+
     this.updateFace(now, sc);
 
     // camera (T27): when the room is wider than the view, follow him across
@@ -2068,7 +2138,10 @@ function initDragToys() {
     const [ax, ay] = artXY(e);
     const ox = Math.round(engine.xF);
     const top = BREAD_Y - Math.round(engine.jumpY);
-    if (ax < ox - 1 || ax > ox + BREAD_W + 1 || ay < top - 2 || ay > BREAD_Y + BREAD_H + 2) return;
+    if (ax < ox - 1 || ax > ox + BREAD_W + 1 || ay < top - 2 || ay > BREAD_Y + BREAD_H + 2) {
+      furnitureTap(ax, ay); // not on him — the room may answer a tap (T35b)
+      return;
+    }
     try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
     engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
     engine.walking = false;
@@ -2103,6 +2176,80 @@ function initDragToys() {
   canvas.addEventListener("pointercancel", release);
 }
 
+// ---------- clickable diorama (T35b) ----------
+// The room answers a tap: the fish darts, the TV pops with static, the
+// fireplace spits sparks, the cooler fizzes, and the bed rustles — waking him,
+// grumpy, if he was asleep in it. Level gates respected: locked furniture is
+// inert. Particles respect reduced motion.
+function furnitureHitZone(ax, ay) {
+  const lvl = levelForXp(getGameState().xp);
+  const ox = officeX();
+  const inZ = (x0, y0, x1, y1) => ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1;
+  if (inZ(2, 16, 22, 21)) return "bed";
+  if (inZ(24, 9, 38, 21)) return "fish";
+  if (lvl >= 6 && inZ(52, 15, 61, 20)) return "tv";
+  if (lvl >= 8 && inZ(72, 14, 82, 21)) return "fire";
+  if (lvl >= 6 && inZ(ox + 21, 14, ox + 28, 21)) return "cooler";
+  return null;
+}
+function furnitureTap(ax, ay) {
+  const zone = furnitureHitZone(ax, ay);
+  if (!zone || !engine) return;
+  const now = Date.now();
+  engine.wake();
+  const reduce = mqReduce.matches;
+  if (zone === "fish") {
+    engine.fishUntil = now + 1600; // the fish darts (drawFishbowl reads it)
+    if (!reduce) {
+      for (let i = 0; i < 4; i++) {
+        engine.crumbs.push({
+          x: 26 + Math.random() * 10, y: 12 + Math.random() * 3,
+          vx: (Math.random() - 0.5) * 0.5, vy: -0.5 - Math.random() * 0.4,
+          life: 16 + Math.floor(Math.random() * 8), col: PAL.u,
+        });
+      }
+    }
+  } else if (zone === "tv") {
+    engine.tvUntil = now + 1300; // a burst of static (drawTV reads it)
+  } else if (zone === "fire") {
+    if (!reduce) {
+      for (let i = 0; i < 6; i++) {
+        engine.crumbs.push({
+          x: 74 + Math.random() * 6, y: 16 + Math.random() * 2,
+          vx: (Math.random() - 0.5) * 0.7, vy: -0.9 - Math.random() * 0.7,
+          life: 18 + Math.floor(Math.random() * 10),
+          col: Math.random() < 0.5 ? PAL.f : PAL.y,
+        });
+      }
+    }
+  } else if (zone === "cooler") {
+    if (!reduce) {
+      const cx = coffeeStandX() + 5;
+      for (let i = 0; i < 5; i++) {
+        engine.crumbs.push({
+          x: cx + Math.random() * 4, y: 14 + Math.random() * 2,
+          vx: (Math.random() - 0.5) * 0.4, vy: -0.5 - Math.random() * 0.5,
+          life: 15 + Math.floor(Math.random() * 8),
+          col: Math.random() < 0.5 ? PAL.q : PAL.w,
+        });
+      }
+    }
+  } else if (zone === "bed") {
+    if (engine.inBed) {
+      engine.inBed = false; // wake() above already ended the sleep scene
+      engine.react("annoyed", 1000, pick(engine.personality.grumbles.poke));
+    } else if (!reduce) {
+      for (let i = 0; i < 3; i++) {
+        engine.crumbs.push({
+          x: 4 + Math.random() * 16, y: 17 + Math.random() * 2,
+          vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.4,
+          life: 14 + Math.floor(Math.random() * 6), col: PAL.p,
+        });
+      }
+    }
+  }
+}
+
 // ---------- rendering ----------
 let engine = null;
 
@@ -2116,9 +2263,15 @@ export function petCelebrate() {
   engine.jump(2.8); // T16: celebrations come with a hop
 }
 window.addEventListener("piweb-celebrate", petCelebrate);
-// every XP gain gets a small acknowledgement hop (T16c)
+// every XP gain gets a small acknowledgement hop (T16c); a level-up also
+// sets off the furniture pop-in and a proper jump (T35b)
 window.addEventListener("piweb-xp", (e) => {
-  if (e.detail && e.detail.amount > 0 && engine) engine.hopSmall();
+  if (!e.detail) return;
+  if (e.detail.amount > 0 && engine) engine.hopSmall();
+  if (e.detail.leveledUp && engine) {
+    levelPop = { lvl: e.detail.level, until: Date.now() + 1500, fired: false };
+    engine.jump(2.8);
+  }
 });
 let canvas, ctx, bubbleEl, stageEl;
 

@@ -185,6 +185,16 @@ export const ACH = [
   { id: "streak_100", name: "Eternal Flame", desc: "A hundred days in a row", when: (s) => s.streak.count >= 100, grid: flameGrid("c") },
   { id: "level_10", name: "Kernel Lord", desc: "Reach level 10", when: (s) => levelForXp(s.xp) >= 10,
     grid: ["........", ".w.w.w..", ".w.w.w..", ".wwwww..", ".wwwww..", ".wpwwwp.", ".wwwww..", "........"] },
+  // Session-scoped (T35b): unlocked via gameSessionCheck() from the live
+  // session's numbers, never through checkAchievements — hence the stub gate.
+  { id: "hoarder", name: "Hoarder", desc: "Let a context window hit 90%", when: () => false,
+    grid: ["..b..b..", "..bb.bb.", ".oooooo.", ".obbbbo.", ".obwwbo.", ".obbbbo.", ".oooooo.", "........"] },
+  { id: "kondo", name: "Marie Kondo", desc: "Compact one session five times", when: () => false,
+    grid: ["...b....", "..bbb...", ".bbwbb..", "..bbb...", "...b....", "........", "........", "........"] },
+  { id: "marathon", name: "Marathon", desc: "100 turns in a single session", when: () => false,
+    grid: [".o......", ".obbbbb.", ".obbbbb.", ".o......", ".o......", ".o......", "........", "........"] },
+  { id: "fullhouse", name: "Full House", desc: "Every comfort tier in one session", when: () => false,
+    grid: ["...oo...", "..obbo..", ".obbbbo.", ".obwbwo.", ".obwbwo.", ".obbbbo.", ".oooooo.", "........"] },
 ];
 
 function checkAchievements(ctx = {}) {
@@ -194,6 +204,29 @@ function checkAchievements(ctx = {}) {
     try { ok = a.when(state, ctx); } catch { ok = false; }
     if (ok) {
       state.achievements[a.id] = new Date().toISOString();
+      window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
+    }
+  }
+}
+
+// ---- session-scoped achievements (T35b) ----
+// Fired from pet.js setSessionStats with the live session's numbers — the
+// stats row and the trophy case live in different worlds, this is the bridge.
+// One-shot: observing the condition once is enough, forever.
+const SESSION_ACH = [
+  { id: "hoarder", when: (s) => s.ctxPct >= 90 },
+  { id: "kondo", when: (s) => s.compactions >= 5 },
+  { id: "marathon", when: (s) => s.turns >= 100 },
+  { id: "fullhouse", when: (s) => s.turns >= 60 },
+];
+export function gameSessionCheck(s) {
+  for (const a of SESSION_ACH) {
+    if (state.achievements[a.id]) continue;
+    let ok = false;
+    try { ok = a.when(s); } catch { ok = false; }
+    if (ok) {
+      state.achievements[a.id] = new Date().toISOString();
+      save();
       window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
     }
   }
