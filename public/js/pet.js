@@ -577,7 +577,8 @@ function drawRoomBackdrop(ctx) {
 
 // the doors between the rooms (T27): one at each room boundary — home ↔
 // garden ↔ office. An open door with the leaf swung inward; the pet walks in
-// front of it. cx = the boundary the door stands on.
+// front of it — except while crossing, when drawDoorFront puts the frame and
+// leaf back over him so he reads as going through (T35d). cx = boundary.
 function drawDoor(ctx, cx) {
   const x = cx - 5;
   ctx.fillStyle = "#5a4632";
@@ -586,6 +587,21 @@ function drawDoor(ctx, cx) {
   ctx.fillRect(x + 1, 8, 8, 13);       // the dark passage, y8..20
   ctx.fillStyle = PAL.k;
   ctx.fillRect(x + 7, 8, 2, 13);       // the open door leaf, edge-on
+  ctx.fillStyle = PAL.y;
+  ctx.fillRect(x + 7, 14, 1, 1);       // knob
+}
+
+// The doorway's foreground half (T35d): posts, lintel and the swung leaf,
+// drawn OVER the pet while he crosses the boundary — he disappears into the
+// passage behind the leaf instead of strolling in front of a flat picture.
+function drawDoorFront(ctx, cx) {
+  const x = cx - 5;
+  ctx.fillStyle = "#5a4632";
+  ctx.fillRect(x, 7, 2, 14);           // left post over him
+  ctx.fillRect(x, 7, 10, 2);           // lintel
+  ctx.fillRect(x + 8, 7, 2, 14);       // right post
+  ctx.fillStyle = PAL.k;
+  ctx.fillRect(x + 7, 9, 2, 12);       // the open leaf, edge-on, over him
   ctx.fillStyle = PAL.y;
   ctx.fillRect(x + 7, 14, 1, 1);       // knob
 }
@@ -1169,14 +1185,35 @@ function gardenLayout(gw, now) {
 }
 
 function drawTree(ctx, x, sway = 0) {
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 4, 15, 2, 6);   // trunk (planted)
+  // T35d: full-height tree — the canopy reaches from near the top of the
+  // canvas down to the trunk, so the garden has some height to it
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, 15, 2, 6);   // trunk (planted)
   const cx = x + sway;                                          // the canopy leans into the wind
   ctx.fillStyle = PAL.G;
-  ctx.fillRect(cx + 2, 8, 6, 1);
-  ctx.fillRect(cx + 1, 9, 8, 5);
-  ctx.fillRect(cx, 10, 10, 3);
+  ctx.fillRect(cx + 4, 2, 4, 1);
+  ctx.fillRect(cx + 3, 3, 6, 1);
+  ctx.fillRect(cx + 2, 4, 8, 2);
+  ctx.fillRect(cx + 1, 6, 10, 6);
+  ctx.fillRect(cx + 2, 12, 8, 3);
   ctx.fillStyle = PAL.D;
-  ctx.fillRect(cx + 2, 12, 2, 1); ctx.fillRect(cx + 6, 10, 2, 1); // leaf shade
+  ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1); // leaf shade
+  ctx.fillRect(cx + 5, 12, 2, 1);
+}
+
+// A foreground tree (T35d): the same silhouette in darker greens, drawn over
+// everything in the garden after the pet — he passes behind it, which is what
+// gives the strip its depth.
+function drawTreeFront(ctx, x, sway = 0) {
+  ctx.fillStyle = "#4a3320"; ctx.fillRect(x + 5, 15, 2, 6);
+  const cx = x + sway;
+  ctx.fillStyle = PAL.D;
+  ctx.fillRect(cx + 4, 2, 4, 1);
+  ctx.fillRect(cx + 3, 3, 6, 1);
+  ctx.fillRect(cx + 2, 4, 8, 2);
+  ctx.fillRect(cx + 1, 6, 10, 6);
+  ctx.fillRect(cx + 2, 12, 8, 3);
+  ctx.fillStyle = "#2c4a1c";
+  ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1);
 }
 
 function drawGarden(ctx, now, lvl) {
@@ -1191,9 +1228,12 @@ function drawGarden(ctx, now, lvl) {
   // stone path along the walking line — he strolls over it between rooms
   ctx.fillStyle = "#b8b0a0";
   for (let x = gx + 3; x < gx + gw - 3; x += 5) ctx.fillRect(x, 21, 2, 1);
-  // the trees — spread across the width (T29); canopies lean into the wind (T35c)
+  // the trees — spread across the width (T29); canopies lean into the wind
+  // (T35c); the two edge trees are foreground and draw over him later (T35d)
   const wl = mqReduce.matches ? 0 : windLevel(getWeather());
+  const fg0 = L.trees[0], fg1 = L.trees[L.trees.length - 1];
   for (const t of L.trees) {
+    if (t === fg0 || t === fg1) continue;
     const sway = wl >= 2 ? (Math.floor(now / (wl >= 3 ? 450 : 600) + t) % 2 ? 1 : 0) : 0;
     drawTree(ctx, gx + t, sway);
   }
@@ -2633,6 +2673,23 @@ function render() {
     const cx = ox + (engine.dir > 0 ? 18 : -2);
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(cx, oy + 9, 2, 1);   // coffee
     ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
+  }
+
+  // foreground trees (T35d): the edge trees draw over everything in the
+  // garden — he passes behind them
+  if (OUT_W >= 8) {
+    const L = gardenLayout(OUT_W, now);
+    const wl = mqReduce.matches ? 0 : windLevel(getWeather());
+    for (const t of [L.trees[0], L.trees[L.trees.length - 1]]) {
+      const sway = wl >= 2 ? (Math.floor(now / (wl >= 3 ? 450 : 600) + t) % 2 ? 1 : 0) : 0;
+      drawTreeFront(ctx, HOME_W + t, sway);
+    }
+  }
+
+  // doorway pass-through (T35d): while he crosses a boundary the frame and
+  // swung leaf draw over him, so he reads as going through the door
+  for (const dc of [HOME_W, officeX()]) {
+    if (Math.abs(engine.xF + BREAD_W / 2 - dc) <= 5) drawDoorFront(ctx, dc);
   }
 
   // foreground furniture (T19/T26): the bed front closes the bed off after

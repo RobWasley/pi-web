@@ -3,11 +3,33 @@
 // need it. Cached 30 min in localStorage; offline keeps the last good reading
 // and the garden simply stays dry.
 const LS_KEY = "piweb-weather";
-const API = "https://api.open-meteo.com/v1/forecast"
-  + "?latitude=51.5074&longitude=-0.1278"           // London — tweak if needed
-  + "&current=temperature_2m,precipitation,weather_code,wind_speed_10m"
-  + "&timezone=Europe%2FLondon";
+const LS_LOC = "piweb-weather-loc";
+const DEFAULT_LOC = { name: "London", lat: 51.5074, lon: -0.1278 };
 const TTL = 30 * 60 * 1000;
+
+let loc = DEFAULT_LOC;
+try { const l = JSON.parse(localStorage.getItem(LS_LOC) || "null"); if (l && l.lat != null) loc = l; } catch { /* corrupted — default */ }
+
+export function getWeatherLocation() { return loc; }
+
+// Geocode a place name (Open-Meteo's free geocoder, no key), remember it and
+// pull fresh conditions for it. Returns the resolved location or null.
+export async function setWeatherLocation(name) {
+  const q = String(name || "").trim();
+  if (!q) return null;
+  try {
+    const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?name="
+      + encodeURIComponent(q) + "&count=1&language=en&format=json");
+    const j = await r.json();
+    const hit = j.results && j.results[0];
+    if (!hit || hit.latitude == null) return null;
+    loc = { name: hit.name + (hit.country_code ? ", " + hit.country_code : ""), lat: hit.latitude, lon: hit.longitude };
+    localStorage.setItem(LS_LOC, JSON.stringify(loc));
+    cache = null;                      // a new place means a new reading
+    await refreshWeather();
+    return loc;
+  } catch { return null; }
+}
 
 let cache = null;
 try { cache = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { /* corrupted — refetch */ }
@@ -18,7 +40,10 @@ export async function refreshWeather() {
   const now = Date.now();
   if (cache && now - cache.ts < TTL) return cache;
   try {
-    const r = await fetch(API);
+    const r = await fetch("https://api.open-meteo.com/v1/forecast"
+      + "?latitude=" + loc.lat + "&longitude=" + loc.lon
+      + "&current=temperature_2m,precipitation,weather_code,wind_speed_10m"
+      + "&timezone=Europe%2FLondon");
     const j = await r.json();
     const c = j.current;
     if (!c || c.weather_code == null) return cache;

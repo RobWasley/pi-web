@@ -9,6 +9,7 @@ import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPers
 import { resetGame } from "./game.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
 import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
+import { getWeatherLocation, setWeatherLocation } from "./weather.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -56,6 +57,28 @@ async function openSettings() {
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
     pixelOnly.appendChild(settingsRow("Companion", breadCb));
     pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
+    // T35d: the garden's weather follows a place you choose (Open-Meteo,
+    // geocoded on save; London until then)
+    const locInput = el("input");
+    locInput.className = "set-alias"; locInput.maxLength = 48;
+    locInput.placeholder = "town or city";
+    locInput.value = getWeatherLocation().name;
+    const locBtn = el("button", "set-add", "Set");
+    const locNote = el("div", "set-note");
+    locNote.textContent = "Pixel mode only. Where the garden's weather comes from — geocoded via Open-Meteo on save. London until you choose.";
+    const applyLoc = async () => {
+      locBtn.disabled = true; locNote.textContent = "Looking up…";
+      const hit = await setWeatherLocation(locInput.value);
+      locBtn.disabled = false;
+      if (hit) { locInput.value = hit.name; locNote.textContent = "Weather now follows " + hit.name + "."; }
+      else locNote.textContent = "No match for that — try another spelling or a nearby town.";
+    };
+    locBtn.onclick = applyLoc;
+    locInput.onkeydown = (e) => { if (e.key === "Enter") applyLoc(); };
+    const locRow = el("div", "set-row");
+    locRow.appendChild(locInput); locRow.appendChild(locBtn);
+    pixelOnly.appendChild(locRow);
+    pixelOnly.appendChild(locNote);
     // T34: wipe the companion's progress — two-step arm/confirm instead of a
     // blocking dialog, and sprite/personality/pixel-mode settings are kept.
     const resetBtn = el("button");
