@@ -576,32 +576,27 @@ function drawRoomBackdrop(ctx) {
 }
 
 // the doors between the rooms (T27): one at each room boundary — home ↔
-// garden ↔ office. An open door with the leaf swung inward; the pet walks in
-// front of it — except while crossing, when drawDoorFront puts the frame and
-// leaf back over him so he reads as going through (T35d). cx = boundary.
+// garden ↔ office. An open door with the leaf swung inward. T35e: the
+// doorway splits at the knob — everything left of it (frame, dark passage)
+// is background; the right half with the leaf and knob draws in front
+// (drawDoorFront), so crossing reads as passing through the door.
+// cx = the boundary the door stands on.
 function drawDoor(ctx, cx) {
   const x = cx - 5;
   ctx.fillStyle = "#5a4632";
-  ctx.fillRect(x, 7, 10, 14);          // frame, y7..20
+  ctx.fillRect(x, 7, 7, 14);           // frame, left of the knob, y7..20
   ctx.fillStyle = "#14161f";
-  ctx.fillRect(x + 1, 8, 8, 13);       // the dark passage, y8..20
-  ctx.fillStyle = PAL.k;
-  ctx.fillRect(x + 7, 8, 2, 13);       // the open door leaf, edge-on
-  ctx.fillStyle = PAL.y;
-  ctx.fillRect(x + 7, 14, 1, 1);       // knob
+  ctx.fillRect(x + 1, 8, 6, 13);       // the dark passage
 }
 
-// The doorway's foreground half (T35d): posts, lintel and the swung leaf,
-// drawn OVER the pet while he crosses the boundary — he disappears into the
-// passage behind the leaf instead of strolling in front of a flat picture.
+// The near half of the doorway (T35e): right post, swung leaf and knob,
+// drawn after the pet — he passes behind the leaf on his way through.
 function drawDoorFront(ctx, cx) {
   const x = cx - 5;
   ctx.fillStyle = "#5a4632";
-  ctx.fillRect(x, 7, 2, 14);           // left post over him
-  ctx.fillRect(x, 7, 10, 2);           // lintel
-  ctx.fillRect(x + 8, 7, 2, 14);       // right post
+  ctx.fillRect(x + 7, 7, 3, 14);       // frame, right of the knob
   ctx.fillStyle = PAL.k;
-  ctx.fillRect(x + 7, 9, 2, 12);       // the open leaf, edge-on, over him
+  ctx.fillRect(x + 7, 8, 2, 13);       // the open door leaf, edge-on
   ctx.fillStyle = PAL.y;
   ctx.fillRect(x + 7, 14, 1, 1);       // knob
 }
@@ -2686,11 +2681,10 @@ function render() {
     }
   }
 
-  // doorway pass-through (T35d): while he crosses a boundary the frame and
-  // swung leaf draw over him, so he reads as going through the door
-  for (const dc of [HOME_W, officeX()]) {
-    if (Math.abs(engine.xF + BREAD_W / 2 - dc) <= 5) drawDoorFront(ctx, dc);
-  }
+  // doorway halves (T35e): right of the knob — leaf, knob, right post —
+  // always draws in front, so crossing the boundary reads as going through
+  drawDoorFront(ctx, HOME_W);
+  drawDoorFront(ctx, officeX());
 
   // foreground furniture (T19/T26): the bed front closes the bed off after
   // the body — blanket across his middle, solid wooden base to the floor. He
