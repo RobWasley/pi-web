@@ -1182,16 +1182,19 @@ function gardenLayout(gw, now) {
 
 function drawTree(ctx, x, sway = 0) {
   // T35d: full-height tree — the canopy reaches from near the top of the
-  // canvas down to the trunk, so the garden has some height to it
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, 15, 2, 6);   // trunk (planted)
+  // canvas down to the trunk, so the garden has some height to it.
+  // T35g: background greens are muted — distance sinks them toward the dark
+  // backdrop (atmospheric perspective); the foreground pair carries the
+  // full colour instead.
+  ctx.fillStyle = "#5a4632"; ctx.fillRect(x + 5, 15, 2, 6);   // trunk (planted)
   const cx = x + sway;                                          // the canopy leans into the wind
-  ctx.fillStyle = PAL.G;
+  ctx.fillStyle = "#4a6e35";
   ctx.fillRect(cx + 4, 2, 4, 1);
   ctx.fillRect(cx + 3, 3, 6, 1);
   ctx.fillRect(cx + 2, 4, 8, 2);
   ctx.fillRect(cx + 1, 6, 10, 6);
   ctx.fillRect(cx + 2, 12, 8, 3);
-  ctx.fillStyle = PAL.D;
+  ctx.fillStyle = "#375226";
   ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1); // leaf shade
   ctx.fillRect(cx + 5, 12, 2, 1);
 }
@@ -1200,15 +1203,19 @@ function drawTree(ctx, x, sway = 0) {
 // everything in the garden after the pet — he passes behind it, which is what
 // gives the strip its depth.
 function drawTreeFront(ctx, x, sway = 0) {
-  ctx.fillStyle = "#4a3320"; ctx.fillRect(x + 5, 15, 2, 6);
+  // T35g: the NEAR canopy carries the most presence — full greens with a
+  // sun highlight on the crown; he passes behind it (drawn after the pet).
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, 15, 2, 6);
   const cx = x + sway;
-  ctx.fillStyle = PAL.D;
+  ctx.fillStyle = PAL.G;
   ctx.fillRect(cx + 4, 2, 4, 1);
   ctx.fillRect(cx + 3, 3, 6, 1);
   ctx.fillRect(cx + 2, 4, 8, 2);
   ctx.fillRect(cx + 1, 6, 10, 6);
   ctx.fillRect(cx + 2, 12, 8, 3);
-  ctx.fillStyle = "#2c4a1c";
+  ctx.fillStyle = "#7aa854";                                    // sun on the crown
+  ctx.fillRect(cx + 3, 3, 3, 1); ctx.fillRect(cx + 2, 4, 2, 1);
+  ctx.fillStyle = PAL.D;
   ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1);
 }
 
