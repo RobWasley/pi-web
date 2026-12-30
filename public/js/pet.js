@@ -582,23 +582,24 @@ function drawRoomBackdrop(ctx) {
 // (drawDoorFront), so crossing reads as passing through the door.
 // cx = the boundary the door stands on.
 function drawDoor(ctx, cx) {
-  const x = cx - 5;
+  const x = cx - 6;
   ctx.fillStyle = "#5a4632";
-  ctx.fillRect(x, 7, 7, 14);           // frame, left of the knob, y7..20
+  ctx.fillRect(x, 4, 10, 18);          // frame, left of the knob, y4..21
   ctx.fillStyle = "#14161f";
-  ctx.fillRect(x + 1, 8, 6, 13);       // the dark passage
+  ctx.fillRect(x + 2, 5, 6, 17);       // the dark passage
 }
 
 // The near half of the doorway (T35e): right post, swung leaf and knob,
 // drawn after the pet — he passes behind the leaf on his way through.
+// T35f: 12x18, taller than the companion — the old 10x14 read as a doll's door.
 function drawDoorFront(ctx, cx) {
-  const x = cx - 5;
+  const x = cx - 6;
   ctx.fillStyle = "#5a4632";
-  ctx.fillRect(x + 7, 7, 3, 14);       // frame, right of the knob
+  ctx.fillRect(x + 8, 4, 4, 18);       // frame, right of the knob
   ctx.fillStyle = PAL.k;
-  ctx.fillRect(x + 7, 8, 2, 13);       // the open door leaf, edge-on
+  ctx.fillRect(x + 8, 5, 2, 17);       // the open door leaf, edge-on
   ctx.fillStyle = PAL.y;
-  ctx.fillRect(x + 7, 14, 1, 1);       // knob
+  ctx.fillRect(x + 8, 13, 1, 1);       // knob
 }
 
 // a wall window, 14x10: the sky follows the box's clock — clouds drift
