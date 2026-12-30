@@ -20,11 +20,13 @@
 // collapse to office-only. Dressing unlocks with game level (drawFurniture).
 //   error     — a tool errored; smug "told you so"
 //   happy     — run settled; a reluctant half-smile of approval
-//   sleep     — idle 45s; slumps, zZ
+//   sleep     — idle 90s; naps are capped (55-110s) with a wake-yawn and a
+//               75s cooldown before he'll doze again (T35c)
 //   surprised — model / thinking-level switch; eyes pop
 //   tidy      — compaction; sweeps up
-//   idle acts — occasional bits of business between runs: a flop, a stretch,
-//               watching the fish, snacking a crumb (T21)
+//   idle acts — bits of business between runs: flop, stretch, fish-watching,
+//               snacking, coffee break, window-watching, whiteboard doodles,
+//               tending plants, pacing, feeding the fish (T21/T35c)
 //   coffee run — a long, quiet stretch of a run earns a break: trek to the
 //               machine by the office door, brew, carry the cup back (T23)
 //
@@ -297,6 +299,7 @@ export function wearPreset(id) {
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
 import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, gameSessionCheck } from "./game.js";
+import { getWeather, weatherKind, windLevel } from "./weather.js";
 import { isPixelMode } from "./pixel.js";
 
 export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
@@ -795,7 +798,12 @@ const MONITOR2 = [
   ".kkkkkkkkkk.",
 ];
 
-function drawPlant(ctx, x) { drawGrid(ctx, PLANT, PAL, x, 13); }
+function drawPlant(ctx, x) {
+  // a breeze leans the whole plant over (T35c)
+  const wl = engine && !mqReduce.matches ? windLevel(getWeather()) : 0;
+  const sway = wl >= 2 ? (Math.floor(Date.now() / 600) % 2 ? 1 : 0) : 0;
+  drawGrid(ctx, PLANT, PAL, x + sway, 13);
+}
 function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
 
 // Compaction memory shelves (T35b): every compaction this session earns a
@@ -814,6 +822,59 @@ function drawMemoryBoxes(ctx, n) {
   const xs = [63, 66, 69];
   for (let i = 0; i < Math.min(shown, 3); i++) box(xs[i], 10);
   for (let i = 0; i < shown - 3; i++) box(xs[i], 6);
+}
+
+// ---------- weather over the garden (T35c) ----------
+// The garden lives in the real British weather: rain streaks and puddles,
+// snow drift and dusting, frost sparkle on clear cold mornings, canopies
+// that lean into a gust. The rooms stay dry — he watches it all from the
+// window. Data: js/weather.js (Open-Meteo, cached 30 min, silent offline).
+function drawWeather(ctx, now) {
+  const kind = weatherKind(getWeather());
+  if (!kind) return;
+  const gx = HOME_W, gw = OUT_W;
+  if (gw < 8) return;
+  const frame = engine?.frame || 0;
+  const reduce = mqReduce.matches;
+
+  if (kind === "rain") {
+    // puddles on the ground line, with an occasional glint
+    const pads = [gx + 8, gx + Math.round(gw * 0.45), gx + Math.round(gw * 0.78)];
+    pads.forEach((px, i) => {
+      ctx.fillStyle = "#3f5f8a";
+      ctx.fillRect(px, 20, 3 + (i % 2), 1);
+      if (!reduce && (frame + i * 5) % 6 < 2) { ctx.fillStyle = PAL.w; ctx.fillRect(px + 1, 20, 1, 1); }
+    });
+    if (!reduce) {
+      // streaks fall with a slant, drifting right as they go
+      ctx.fillStyle = "#9ecbff";
+      for (let i = 0; i < 16; i++) {
+        const sx = gx + ((i * 53 + Math.floor(frame / 3)) % gw);
+        const sy = ((frame * 2 + i * 29) % 26) - 2;
+        ctx.fillRect(sx, sy, 1, 2);
+      }
+    }
+  } else if (kind === "snow") {
+    // dusting on the ground line + slow drifting flakes
+    ctx.fillStyle = "rgba(240,246,252,.8)";
+    for (let x = gx + 1; x < gx + gw - 1; x += 3) ctx.fillRect(x, 20, 1, 1);
+    if (!reduce) {
+      ctx.fillStyle = PAL.w;
+      for (let i = 0; i < 12; i++) {
+        const wob = Math.round(Math.sin(frame / 20 + i) * 2);
+        const sx = gx + (((i * 41 + wob) % gw) + gw) % gw;
+        const sy = ((frame + i * 17) % 26) - 2;
+        ctx.fillRect(sx, sy, 1, 1);
+      }
+    }
+  } else if (kind === "frost") {
+    // sparkle on the cold ground — clear, sub-freezing mornings
+    ctx.fillStyle = PAL.w;
+    for (let i = 0; i < 6; i++) {
+      const sx = gx + 4 + ((i * 61) % (gw - 8));
+      if ((frame + i * 7) % 16 < 8) ctx.fillRect(sx, 20, 1, 1);
+    }
+  }
 }
 function drawPoster(ctx, x, y) { drawGrid(ctx, POSTER, PAL, x, y); }
 
@@ -1107,14 +1168,15 @@ function gardenLayout(gw, now) {
   };
 }
 
-function drawTree(ctx, x) {
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 4, 15, 2, 6);   // trunk
+function drawTree(ctx, x, sway = 0) {
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 4, 15, 2, 6);   // trunk (planted)
+  const cx = x + sway;                                          // the canopy leans into the wind
   ctx.fillStyle = PAL.G;
-  ctx.fillRect(x + 2, 8, 6, 1);
-  ctx.fillRect(x + 1, 9, 8, 5);
-  ctx.fillRect(x, 10, 10, 3);
+  ctx.fillRect(cx + 2, 8, 6, 1);
+  ctx.fillRect(cx + 1, 9, 8, 5);
+  ctx.fillRect(cx, 10, 10, 3);
   ctx.fillStyle = PAL.D;
-  ctx.fillRect(x + 2, 12, 2, 1); ctx.fillRect(x + 6, 10, 2, 1); // leaf shade
+  ctx.fillRect(cx + 2, 12, 2, 1); ctx.fillRect(cx + 6, 10, 2, 1); // leaf shade
 }
 
 function drawGarden(ctx, now, lvl) {
@@ -1129,8 +1191,12 @@ function drawGarden(ctx, now, lvl) {
   // stone path along the walking line — he strolls over it between rooms
   ctx.fillStyle = "#b8b0a0";
   for (let x = gx + 3; x < gx + gw - 3; x += 5) ctx.fillRect(x, 21, 2, 1);
-  // the trees — spread across the width (T29)
-  for (const t of L.trees) drawTree(ctx, gx + t);
+  // the trees — spread across the width (T29); canopies lean into the wind (T35c)
+  const wl = mqReduce.matches ? 0 : windLevel(getWeather());
+  for (const t of L.trees) {
+    const sway = wl >= 2 ? (Math.floor(now / (wl >= 3 ? 450 : 600) + t) % 2 ? 1 : 0) : 0;
+    drawTree(ctx, gx + t, sway);
+  }
   drawGardenDressing(ctx, gx, gw, L, now, lvl);
   if (!L.night) {
     // clouds drifting across (two, half a period out of phase)
@@ -1377,7 +1443,13 @@ function drawFaceGrid(ctx, grid, pal, ox, oy, gx) {
 }
 
 // ---------- engine ----------
-const SLEEP_AFTER_MS = 45_000;
+// Sleep cycle (T35c): a first nap after 90 idle seconds, naps capped at
+// 55-110s, and a 75s cooldown after waking before he'll doze off again — so
+// a long idle stretch cycles activities and naps instead of napping forever.
+const SLEEP_AFTER_MS = 90_000;
+const NAP_MIN_MS = 55_000;
+const NAP_MAX_MS = 110_000;
+const NAP_COOLDOWN_MS = 75_000;
 const DEEP_FROWN_MS = 9_000;   // frown deepens after a tool runs this long
 const BLINK_EVERY_MS = [2600, 5200]; // random blink cadence range
 
@@ -1579,6 +1651,9 @@ class BreadEngine {
     // stage movement (T16b): x in art px, stroll AI, jump physics, drag state
     this.xF = 8; this.dir = 1; this.walking = false; this.walkTarget = 8;
     this.nextWanderAt = Date.now() + 2500;
+    this.napStartedAt = 0;        // when the current nap began (T35c)
+    this.napLen = 0;              // how long this nap will run (T35c)
+    this.lastWakeAt = 0;          // last time he came out of a nap (T35c cooldown)
     this.jumpY = 0; this.jumpV = 0; this.airborne = false; this.landUntil = 0;
     this.nextHopAt = 0;
     this.drag = null;             // { grabX, grabY } while the pointer holds him
@@ -1600,7 +1675,7 @@ class BreadEngine {
   start() { this.stop(); this.timer = setInterval(() => this.tick(), 90); }
   stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
 
-  wake() { this.lastActivityAt = Date.now(); }
+  wake() { this.lastActivityAt = Date.now(); this.napStartedAt = 0; this.lastWakeAt = Date.now(); }
 
   // re-roll the cadence timers after a personality change (or at boot)
   applyPersonality() {
@@ -1706,11 +1781,27 @@ class BreadEngine {
       this.walkTo(homeRange());
     }
 
+    // capped naps (T35c): the timer starts when he drops off; when it runs
+    // out he wakes himself with a yawn, and the cooldown keeps him awake a while
+    if (sc === "sleep") {
+      if (!this.napStartedAt) {
+        this.napStartedAt = now;
+        this.napLen = NAP_MIN_MS + Math.random() * (NAP_MAX_MS - NAP_MIN_MS);
+      } else if (now - this.napStartedAt > this.napLen) {
+        this.wake();
+        this.react("happy", 1600);
+        this.emitBubble(pick(["*yawn*", "…ok, up.", "hm. about time."]));
+        this.nextActAt = now + 1500;   // something to do, immediately
+      }
+    } else if (this.napStartedAt) this.napStartedAt = 0;
+
     // sitting at the desk chair while a run is up (T19 — now only actually at
     // the chair, T23, so a coffee break never reads as "sitting" at the machine);
     // the sleep shuffle over to the bed and tucking in (T19)
-    this.sitting = this.agentRunning && !this.walking && !this.drag
-      && Math.abs(this.xF - sitX()) <= 4;
+    this.sitting = (this.agentRunning && !this.walking && !this.drag
+      && Math.abs(this.xF - sitX()) <= 4)
+      || (this.act?.type === "doodle" && this.act.phase === "drawing"
+        && !this.walking && !this.drag && Math.abs(this.xF - (officeX() + 26)) <= 4);
     if (sc === "sleep" && bedVisible()) {
       const t = bedX() + 2;
       if (!this.inBed) {
@@ -1731,18 +1822,25 @@ class BreadEngine {
       if (!this.act && now >= this.nextActAt) this.startAct(now);
       if (this.act) {
         const a = this.act;
-        const arrived = a.type === "fishWatch" || a.type === "snack" || a.type === "carryBox"
-          ? Math.abs(this.xF - this.walkTarget) <= 2 : true;
+        const walks = a.type !== "flop" && a.type !== "stretch";
+        const arrived = walks ? Math.abs(this.xF - this.walkTarget) <= 2 : true;
         if (a.type === "snack" && arrived && !this.walking) {
           this.eatSnack(now); this.act = null;
         } else if (a.type === "carryBox" && arrived && !this.walking) {
           this.dustPuff(this.xF); this.act = null;   // the box goes out with him (T40)
-        } else if (a.type === "fishWatch" ? (arrived && now >= a.until) : now >= a.until) {
+        } else if (a.type === "coffeeBreak") this.stepCoffeeBreak(a, now, arrived);
+        else if (a.type === "windowWatch") this.stepWindowWatch(a, now, arrived);
+        else if (a.type === "doodle") this.stepDoodle(a, now, arrived);
+        else if (a.type === "tendPlants") this.stepTendPlants(a, now, arrived);
+        else if (a.type === "pace") this.stepPace(a, now, arrived);
+        else if (a.type === "feedFish") this.stepFeedFish(a, now, arrived);
+        else if (a.type === "fishWatch" ? (arrived && now >= a.until) : now >= a.until) {
           this.act = null;
-        } else if (now > a.until + 5000) {
+        }
+        if (this.act && now > this.act.until + 8000) {
           this.snack = null; this.act = null;   // stuck safeguard
         }
-        if (!this.act) this.nextActAt = now + rand([20000, 60000]);
+        if (!this.act) this.nextActAt = now + rand([12000, 35000]);
       }
     }
 
@@ -1872,7 +1970,8 @@ class BreadEngine {
     if (this.activeTools.size > 0) return "working";
     if (now - this.lastStreamAt < 1500) return "talking";
     if (this.agentRunning) return "thinking";
-    if (now - this.lastActivityAt > SLEEP_AFTER_MS) return "sleep";
+    if (now - this.lastActivityAt > SLEEP_AFTER_MS
+        && now - this.lastWakeAt > NAP_COOLDOWN_MS) return "sleep";
     return "idle";
   }
 
@@ -2001,30 +2100,63 @@ class BreadEngine {
     this.hopUntil = this.hopT0 + 180;
   }
 
-  // ---- idle acts (T21) ----
-  // One act every 20-60s while genuinely idle: a flop or stretch (pose only),
-  // a walk to the fishbowl, or a crumb appearing for him to snack. Movement
-  // acts own the wander AI until they finish; a run or a grab cancels them.
+  // ---- idle acts (T21/T35c) ----
+  // A bigger, faster pool of bits of business while genuinely idle: poses
+  // (flop, stretch), the old fish-watch and snack, plus a coffee break, the
+  // window, the whiteboard, the plants, apace and the fish's dinner. When
+  // it's wet out, the window gets a much bigger share of the weights.
+  // Movement acts own the wander AI until they finish; a run or a grab
+  // cancels them.
   startAct(now) {
-    const roll = Math.random();
-    if (roll < 0.30) {
-      this.act = { type: "flop", until: now + 2200 + Math.random() * 1500 };
-    } else if (roll < 0.45) {
-      this.act = { type: "stretch", until: now + 1600 + Math.random() * 800 };
-    } else if (roll < 0.65 && this.zone === "home" && !mqReduce.matches) {
+    const wet = ["rain", "snow"].includes(weatherKind(getWeather()));
+    const table = wet
+      ? [["flop", 10], ["stretch", 8], ["fishWatch", 8], ["snack", 8], ["coffeeBreak", 9],
+         ["windowWatch", 27], ["doodle", 8], ["tendPlants", 7], ["pace", 7], ["feedFish", 8]]
+      : [["flop", 12], ["stretch", 10], ["fishWatch", 10], ["snack", 10], ["coffeeBreak", 10],
+         ["windowWatch", 8], ["doodle", 8], ["tendPlants", 8], ["pace", 8], ["feedFish", 8], ["none", 8]];
+    const roll = Math.random() * 100;
+    let acc = 0, type = "none";
+    for (const [t, wt] of table) { acc += wt; if (roll < acc) { type = t; break; } }
+
+    if (type === "flop") {
+      this.act = { type, until: now + 2200 + Math.random() * 1500 };
+    } else if (type === "stretch") {
+      this.act = { type, until: now + 1600 + Math.random() * 800 };
+    } else if (type === "fishWatch" && this.zone === "home" && !mqReduce.matches) {
       // watch the fish: stand at the bowl's right and stare
-      this.act = { type: "fishWatch", until: now + 5000 + Math.random() * 3000 };
+      this.act = { type, until: now + 5000 + Math.random() * 3000 };
       this.beginWalk(41);
-    } else if (roll < 0.80) {
+    } else if (type === "snack") {
       // a crumb appears nearby; he walks over and eats it
       const side = Math.random() < 0.5 ? -1 : 1;
       const sx = Math.min(ROOM_W - 4, Math.max(2,
         Math.round(this.xF) + 9 + side * (6 + Math.random() * 8)));
       this.snack = { x: sx };
-      this.act = { type: "snack", until: now + 12000 };
+      this.act = { type, until: now + 12000 };
       this.beginWalk(side > 0 ? sx - 17 : sx + 2);
+    } else if (type === "coffeeBreak") {
+      // trek to the machine, brew, sip, wander back (the idle twin of T23)
+      this.act = { type, phase: "toMachine", until: now + 30000 };
+      this.beginWalk(coffeeStandX());
+    } else if (type === "windowWatch") {
+      this.act = { type, phase: "toWindow", until: now + 30000 };
+      this.beginWalk(48);                       // in front of the home window
+    } else if (type === "doodle") {
+      this.act = { type, phase: "toBoard", until: now + 30000 };
+      this.beginWalk(officeX() + 26);           // in front of the whiteboard
+    } else if (type === "tendPlants") {
+      this.act = { type, phase: "toPlant", until: now + 30000 };
+      this.beginWalk(39);                       // beside the plant
+    } else if (type === "pace") {
+      const a = Math.max(3, Math.round(this.xF - (10 + Math.random() * 14)));
+      const b = Math.min(ROOM_W - BREAD_W - 2, Math.round(this.xF + (10 + Math.random() * 14)));
+      this.act = { type, phase: "toA", targetA: a, targetB: b, home: Math.round(this.xF), until: now + 30000 };
+      this.beginWalk(a);
+    } else if (type === "feedFish") {
+      this.act = { type, phase: "toBowl", until: now + 30000 };
+      this.beginWalk(27);                       // in front of the bowl
     }
-    this.nextActAt = now + rand([20000, 60000]);
+    this.nextActAt = now + rand([12000, 35000]);
   }
 
   beginWalk(target) {
@@ -2046,6 +2178,100 @@ class BreadEngine {
           life: 20, col: PAL.p,
         });
       }
+    }
+  }
+
+  // ---- T35c idle act steps: each owns its phases until the act clears ----
+  stepCoffeeBreak(a, now, arrived) {
+    if (a.phase === "toMachine") {
+      if (arrived && !this.walking) { a.phase = "brewing"; a.until = now + 2600 + Math.random() * 1600; }
+    } else if (a.phase === "brewing") {
+      if (now >= a.until) {
+        a.phase = "sipping"; a.until = now + 1800;
+        this.react("happy", 1500);
+        if (!mqReduce.matches) {   // steam off the cup
+          for (let i = 0; i < 3; i++) {
+            this.crumbs.push({
+              x: this.xF + 8 + Math.random() * 2, y: 13,
+              vx: (Math.random() - 0.5) * 0.3, vy: -0.5 - Math.random() * 0.4,
+              life: 18 + i * 5, col: PAL.w,
+            });
+          }
+        }
+      }
+    } else if (a.phase === "sipping") {
+      if (now >= a.until) {
+        a.phase = "back";
+        const [lo, hi] = homeRange();
+        this.beginWalk(Math.round((lo + hi) / 2));
+      }
+    } else if (a.phase === "back" && arrived && !this.walking) {
+      this.act = null;
+    }
+  }
+
+  stepWindowWatch(a, now, arrived) {
+    if (a.phase === "toWindow") {
+      if (arrived && !this.walking) {
+        a.phase = "watching"; a.until = now + 6000 + Math.random() * 4000; a.bubbled = false;
+      }
+    } else if (a.phase === "watching") {
+      if (!a.bubbled && now > a.until - 4000) {   // one comment, mid-stare
+        a.bubbled = true;
+        const k = weatherKind(getWeather());
+        this.emitBubble(k === "rain" ? pick(["hm. wet out there.", "pitter-patter. …", "good for the plants."])
+          : k === "snow" ? pick(["…snow.", "white. hm."]) : pick(["nice view.", "…", "not bad."]));
+      }
+      if (now >= a.until) this.act = null;
+    }
+  }
+
+  stepDoodle(a, now, arrived) {
+    if (a.phase === "toBoard") {
+      if (arrived && !this.walking) { a.phase = "drawing"; a.until = now + 8000 + Math.random() * 4000; a.t0 = now; }
+    } else if (a.phase === "drawing" && now >= a.until) {
+      this.act = null;
+    }
+  }
+
+  stepTendPlants(a, now, arrived) {
+    if (a.phase === "toPlant") {
+      if (arrived && !this.walking) { a.phase = "tending"; a.until = now + 6000 + Math.random() * 2000; a.nextSpark = now; }
+    } else if (a.phase === "tending") {
+      if (!mqReduce.matches && now >= a.nextSpark) {   // he makes the plant shine
+        a.nextSpark = now + 900;
+        this.sparkles.push({
+          x: 42 + Math.random() * 5, y: 12 + Math.random() * 4,
+          vx: (Math.random() - 0.5) * 0.3, vy: -0.4 - Math.random() * 0.3, life: 16,
+        });
+      }
+      if (now >= a.until) this.act = null;
+    }
+  }
+
+  stepPace(a, now, arrived) {
+    if (!arrived || this.walking) return;
+    if (a.phase === "toA") { a.phase = "pauseA"; a.until = now + 700; }
+    else if (a.phase === "pauseA" && now >= a.until) { a.phase = "toB"; this.beginWalk(a.targetB); }
+    else if (a.phase === "toB") { a.phase = "pauseB"; a.until = now + 700; }
+    else if (a.phase === "pauseB" && now >= a.until) { a.phase = "toHome"; this.beginWalk(a.home); }
+    else if (a.phase === "toHome") { this.act = null; }
+  }
+
+  stepFeedFish(a, now, arrived) {
+    if (a.phase === "toBowl") {
+      if (arrived && !this.walking) { a.phase = "tossing"; a.until = now + 2200; a.tossed = false; }
+    } else if (a.phase === "tossing") {
+      if (!a.tossed) {
+        a.tossed = true;
+        this.fishUntil = now + 1800;                 // the fish darts over
+        if (!mqReduce.matches) {
+          // a short golden arc that lands in the water (life kills it mid-fall)
+          this.crumbs.push({ x: this.xF + 9, y: 12, vx: -0.2, vy: -0.6, life: 8, col: PAL.b });
+        }
+        this.react("happy", 1200);
+      }
+      if (now >= a.until) this.act = null;
     }
   }
 
@@ -2296,7 +2522,8 @@ function render() {
   // (narrow bands) the camera offset scrolls it
   ctx.save();
   ctx.translate(-Math.round(CAM_X), 0);
-  drawFurniture(ctx, now, engine.coffee); // the room first: floor, windows, dressing — he walks in front
+  const furnCoffee = engine.coffee ?? (engine.act?.type === "coffeeBreak" ? engine.act : null);
+  drawFurniture(ctx, now, furnCoffee); // the room first: floor, windows, dressing — he walks in front
   drawClutter(ctx, now);        // T36: a full context window messes the room up
   drawDeskComfort(ctx, now);    // T37: a long session earns desk comfort
   if (engine.snack) {      // a crumb waiting to be snacked (T21)
@@ -2326,7 +2553,8 @@ function render() {
   // a stuffed context window slumps him (T36): 1px of posture, not motion
   const slump = clutterStage() >= 3 && (scene === "idle" || scene === "talking") ? 1 : 0;
   const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
-    - (stretching ? 2 : 0) + dozeBob + typeJig + slump;
+    - (stretching ? 2 : 0) + dozeBob + typeJig + slump
+    + (engine.act?.type === "tendPlants" && engine.act.phase === "tending" ? 2 : 0);
 
   // ground shadow (subtle, grounds the bread) — stays on the floor line
   ctx.fillStyle = "rgba(0,0,0,0.25)";
@@ -2367,7 +2595,9 @@ function render() {
   } else if (engine.walking) {
     gazeDx = engine.dir;
   } else if (scene === "idle") {
-    gazeDx = engine.act?.type === "fishWatch" ? -1 : engine.lookDx;
+    gazeDx = engine.act?.type === "fishWatch" ? -1
+      : engine.act?.type === "windowWatch" ? 0
+      : engine.lookDx;
   }
   drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
 
@@ -2397,8 +2627,9 @@ function render() {
     drawCardBox(ctx, bx, 17, 6, 4);
   }
 
-  // the coffee cup rides at his side on the way back to the desk (T23)
-  if (engine.coffee?.phase === "back") {
+  // the coffee cup rides at his side on the way back (T23 run, T35c idle break)
+  const cupPhase = engine.coffee?.phase ?? (engine.act?.type === "coffeeBreak" ? engine.act.phase : null);
+  if (cupPhase === "back") {
     const cx = ox + (engine.dir > 0 ? 18 : -2);
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(cx, oy + 9, 2, 1);   // coffee
     ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
@@ -2436,6 +2667,21 @@ function render() {
   ctx.fillStyle = ascended ? PAL.y : PAL.s;   // power LED, bottom-right of the bezel
   ctx.fillRect(stationX() + 13, MONITOR_Y + 8, 1, 1);
   drawMonitorScreen(ctx, engine, now, 0);
+
+  // whiteboard doodles (T35c): fresh marker strokes accumulate while he
+  // hunches over the board — the room's own scribble pad
+  if (engine.act?.type === "doodle" && engine.act.phase === "drawing") {
+    const strokes = Math.min(3, Math.floor((now - engine.act.t0) / 1300));
+    const wx = officeX() + 28;
+    ctx.fillStyle = "#cfe9ff";
+    for (let i = 0; i <= strokes; i++) {
+      ctx.fillRect(wx + i * 2, 4 + (i % 2), 2, 1);
+      if (i) ctx.fillRect(wx + i * 2 - 1, 5 + (i % 2), 1, 1);
+    }
+  }
+
+  // weather over the garden (T35c) — rain, snow, frost; the rooms stay dry
+  drawWeather(ctx, now);
 
   // crust glint: a brief white sparkle up on the dome
   // crust glints are aimed at the bread's dome — skipped for custom bodies
