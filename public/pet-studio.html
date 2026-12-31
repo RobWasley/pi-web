@@ -291,7 +291,7 @@
       BREAD_W, BREAD_H, getDefaultBread, PRESETS, PERSONALITIES,
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
-      getCamX, initPet, getAnchors, getLayout, companionActivity, OUTINGS,
+      getCamX, initPet, getAnchors, getLayout, companionActivity, OUTINGS, ERRANDS,
     } from "./js/pet.js";
     import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
     import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
@@ -368,7 +368,7 @@
     // off to bed now, whatever he was up to and however recently he napped
     const goSleep = () => {
       clearTimeout(toolTimer);
-      b.activeTools.clear(); b.agentRunning = false; b.coffee = null; b.act = null; b.override = null;
+      b.activeTools.clear(); b.agentRunning = false; b.errand = null; b.act = null; b.override = null;
       b.homeReturnAt = 0; b.lastStreamAt = 0; b.lastWakeAt = 0; b.lastActivityAt = Date.now() - 95_000;
     };
     document.getElementById("btn-sleep").onclick = goSleep;
@@ -378,7 +378,7 @@
     const idleNow = () => {
       clearTimeout(toolTimer);
       if (b.agentRunning) b.onAgentSettled();
-      b.wake(); b.homeReturnAt = 0; b.override = null; b.coffee = null; b.act = null;
+      b.wake(); b.homeReturnAt = 0; b.override = null; b.errand = null; b.act = null;
     };
     // one row per area; outings file themselves by where their furniture lives
     const AREAS = {
@@ -388,6 +388,7 @@
       "break room": [["coffeeBreak", "☕ coffee"], ["doodle", "🖍 whiteboard"]],
       office: [],
       anywhere: [["pace", "pace"], ["flop", "flop"], ["stretch", "stretch"]],
+      "mid-run": Object.entries(ERRANDS).map(([id, o]) => [`run:${id}`, `${o.icon} ${o.label}`]),
     };
     for (const [id, o] of Object.entries(OUTINGS))
       AREAS[FURNITURE.find((f) => f.id === o.need)?.room || "garden"].push([id, `${o.icon} ${o.label}`]);
@@ -409,10 +410,12 @@
     for (const btn of document.querySelectorAll("#act-grp [data-act]"))
       btn.onclick = () => {
         // set the scene first: the right sky, and a level that has the furniture
-        const o = OUTINGS[btn.dataset.act];
+        const errand = btn.dataset.act.startsWith("run:") && btn.dataset.act.slice(4);
+        const o = errand ? ERRANDS[errand] : OUTINGS[btn.dataset.act];
         if (o?.weather) document.querySelector(`[data-wx=${o.weather}]`).click();
         const lvl = FURNITURE.find((f) => f.id === o?.need)?.level;
         if (lvl > currentLevel()) document.querySelector(`[data-lvl="${lvl}"]`).click();
+        if (errand) { ensureRun(); b.startErrand(Date.now(), errand); return; }
         idleNow(); b.startAct(Date.now(), btn.dataset.act);
       };
     const ROOMS = {

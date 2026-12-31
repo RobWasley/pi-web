@@ -202,8 +202,10 @@ try {
     const {m, cx} = window.__p; const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
     park(A.board - 26); e.act = {type:'doodle', phase:'toBoard', until:now()+30000}; e.beginWalk(A.board + 2);
-    await new Promise(r=>setTimeout(r,5000));
-    out.doodle = e.act?.phase === 'drawing' && e.sitting && window.__p.count(cx(A.board + 2),3,12,6,'#cfe9ff') > 0;
+    for (let i = 0; i < 120 && !out.doodle; i++) {
+      await new Promise(r=>setTimeout(r,100));
+      out.doodle = e.act?.phase === 'drawing' && e.sitting && window.__p.count(cx(A.board + 2),3,12,6,'#cfe9ff') > 0;
+    }
     e.act = null; e.sitting = false;
     return out;
   })()`));
@@ -226,7 +228,8 @@ try {
     const {m, e, count, cx} = window.__p; const park = window.__park;
     const L = m.getLayout(); const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
-    park(30); e.stop(); await new Promise(r=>setTimeout(r,120));
+    // he may have wandered upstairs since: let the camera come back down first
+    park(30); await new Promise(r=>setTimeout(r,1500)); e.stop(); await new Promise(r=>setTimeout(r,120));
     e.face = 'grumpy'; e.lookDx = 0; e.act = null; e.override = null; e.hopUntil = e.landUntil = e.jumpY = 0; e.onRender();
     out.ink = count(cx(e.xF + 2), 9, 14, 11, '#3b2a1a');   // solid ink, not a leftover fill
     out.door = count(cx(L.HOME_W-4),5,6,17,'#14161f') === 102 && count(cx(L.HOME_W-6),4,2,18,'#5a4632') === 36
@@ -473,15 +476,25 @@ try {
     const {m, e} = window.__p; const A = m.getAnchors(); const now = () => Date.now(); const out = {};
     // coffee: he is already downstairs at the machine — brew, then climb back
     window.__park(A.coffeeStand); e.zone = "home";
-    e.level = 0; e.yOff = 0; e.sitting = false; e.walking = false;
-    e.runStartedAt = now() - 80000; e.coffeeTaken = false; e.activeTools.clear();
-    for (let i = 0; i < 200 && !e.coffeeTaken; i++) await new Promise(r=>setTimeout(r,100));
-    out.coffeeLoop = e.coffeeTaken && e.level === 1;
-    e.agentRunning = false; e.coffee = null;
+    e.level = 0; e.yOff = 0; e.sitting = false; e.walking = false; e.activeTools.clear();
+    const had = e.errandsDone; e.startErrand(now(), "coffee");
+    for (let i = 0; i < 200 && e.errandsDone === had; i++) await new Promise(r=>setTimeout(r,100));
+    out.coffeeLoop = e.errandsDone > had && e.level === 1;
+    // grabbed halfway through an errand and dropped: back to work
+    e.startErrand(now(), "rack"); window.__park(A.ox + 40);
+    const c = document.querySelector("#pet-canvas"), r = c.getBoundingClientRect(), L = m.getLayout(), k = r.width / c.width;
+    const at = (dx) => ({ clientX: r.left + (e.xF - m.getCamX() + 9 + dx) * k, clientY: r.top + (L.viewOffset + e.yOff + 14) * k, pointerId: 1, bubbles: true });
+    e.agentRunning = true; e.onRender?.();
+    c.dispatchEvent(new PointerEvent("pointerdown", at(0))); out.grabbed = !!e.drag && !e.errand;
+    c.dispatchEvent(new PointerEvent("pointermove", at(12))); c.dispatchEvent(new PointerEvent("pointerup", at(12)));
+    for (let i = 0; i < 150 && !e.sitting; i++) await new Promise(r=>setTimeout(r,100));
+    out.dropped = out.grabbed && e.sitting;
+    e.agentRunning = false; e.errand = null;
     window.__park(60);
     return out;
   })()`);
   check("floors: coffee runs downstairs and back", floors4.coffeeLoop);
+  check("floors: picked up mid-run, he goes back to work", floors4.dropped, JSON.stringify(floors4));
 
   // a run that starts while he's in the bedroom still gets him to the desk,
   // and he is never on the upper level over the open garden along the way
@@ -521,15 +534,16 @@ try {
     const {m, e} = window.__p; const L = m.getLayout(); const A = m.getAnchors();
     const real = Date.now, paint = e.onRender; e.stop(); e.onRender = null;
     let t = real(); Date.now = () => t;
-    const o = { sky: 0, stuck: 0, naps: 0, desk: 0, coffee: 0, up: 0, out: 0 };
+    const o = { sky: 0, stuck: 0, naps: 0, desk: 0, up: 0, out: 0, errands: {} }; const errand0 = e.errandsDone;
     let still = 0, px = -1, wasBed = false, runAt = t + 600000, runs = 0;
     try {
       e.agentRunning = false; e.standAt(60, 0); e.nextWanderAt = e.nextActAt = t;
       for (let i = 0; i < 120000; i++) {
         t += 90;
         if (!e.agentRunning && t > runAt) { e.onAgentStart(); runs++; }
-        if (e.agentRunning && t - e.runStartedAt > 150000) {
-          if (e.sitting) o.desk++; if (e.coffeeTaken) o.coffee++;
+        if (e.errand?.phase === "back" && !e.errand.failed) o.errands[e.errand.type] = 1;
+        if (e.agentRunning && t - e.runStartedAt > 600000 && !e.errand) {
+          if (e.sitting) o.desk++;
           e.onAgentSettled(); runAt = t + 900000;
         }
         e.tick();
@@ -540,14 +554,15 @@ try {
         const pos = e.xF * 1000 + e.yOff; still = (e.walking || e.climb) && pos === px ? still + 1 : 0; px = pos;
         if (still > 30) { o.stuck++; still = 0; }
       }
-      e.agentRunning = false; e.act = null; e.coffee = null; e.override = null;
+      e.agentRunning = false; e.act = null; e.errand = null; e.override = null;
     } finally { Date.now = real; e.onRender = paint; }
     e.errorUntil = e.lastWakeAt = e.lastStreamAt = e.napStartedAt = e.homeReturnAt = e.hopUntil = e.landUntil = 0;
     e.crumbs = []; e.sparkles = []; e.zZ = []; window.__park(60); e.start();
-    return { ...o, runs };
+    return { ...o, runs, done: e.errandsDone - errand0, kinds: Object.keys(m.ERRANDS).filter((k) => !o.errands[k]).join() };
   })()`);
   check("life: hours of routine without walking on air or getting stuck",
-    !life.sky && !life.stuck && !life.out && life.naps > 0 && life.up > 0 && life.runs > 3 && life.desk === life.runs && life.coffee > 0, JSON.stringify(life));
+    !life.sky && !life.stuck && !life.out && life.naps > 0 && life.up > 0 && life.runs > 3 && life.desk === life.runs, JSON.stringify(life));
+  check("life: long runs send him on every kind of errand, and back", life.done >= life.runs && !life.kinds, JSON.stringify(life));
 
   // every outing, start to finish on a fast clock: he gets there, does it, and
   // moves on; locked or out-of-season ones are never picked

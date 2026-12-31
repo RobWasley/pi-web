@@ -22,8 +22,8 @@
 //   idle acts — bits of business between runs: flop, stretch, fish-watching,
 //               snacking, coffee break, window-watching, whiteboard doodles,
 //               tending plants, pacing, feeding the fish (T21/T35c)
-//   coffee run — a long, quiet stretch of a run earns a break: trek to the
-//               machine by the office door, brew, carry the cup back (T23)
+//   errands   — a long run earns trips away from the desk: coffee, a snack,
+//               checking the servers, finding a file (the ERRANDS table)
 //
 // Zones (T18/T27): the band is three rooms — HOME on the left, GARDEN in the
 // middle, OFFICE on the right, joined by doors he actually walks through
@@ -845,14 +845,13 @@ function drawDoorFront(ctx, cx) {
   ctx.fillRect(x + 8, 13, 1, 1);       // knob
 }
 
-// a wall window, 14x10, onto the fixed night sky: twinkling stars and the
-// moon. Background, so the pet walks in front of it.
+// a wall window, 14x10, onto the fixed night sky: a few steady stars and
+// the moon. Background, so the pet walks in front of it.
 function drawWallWindow(ctx, x, y) {
   ctx.fillStyle = PAL.K;
   ctx.fillRect(x + 1, y + 1, 12, 8);
   ctx.fillStyle = PAL.w;
-  for (const [sx, sy] of [[2, 1], [4, 2], [9, 1], [11, 3], [3, 6], [8, 7], [10, 6], [5, 4]])
-    if (((engine?.frame || 0) + sx) % 16 < 12) ctx.fillRect(x + sx, y + sy, 1, 1);
+  for (const [sx, sy] of [[3, 2], [8, 7], [4, 6]]) ctx.fillRect(x + sx, y + sy, 1, 1);
   ctx.fillRect(x + 10, y + 1, 2, 2);                       // moon
   drawWindowFrame(ctx, x, y);
 }
@@ -1658,13 +1657,6 @@ function drawGarden(ctx, now) {
   }
   drawGardenDressing(ctx, gx, gw, L);
   if (engine?.snowman) drawSnowman(ctx, snowmanX(), engine.snowman);
-  // stars over the garden — expanded has the whole sky for that (drawSkyExtension)
-  if (!isExpanded()) {
-    ctx.fillStyle = PAL.w;
-    for (const [sx, sy] of [[4, 2], [10, 5], [16, 3], [22, 6], [28, 2], [34, 5], [40, 4]]) {
-      if (sx < gw - 2 && ((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(gx + sx, sy, 1, 1);
-    }
-  }
   // fireflies over the grass
   if (!mqReduce.matches) {
     ctx.fillStyle = PAL.y;
@@ -1897,7 +1889,10 @@ function drawServerRack(ctx, x, now) {
   for (let r = 0; r < 5; r++) {
     box(ctx, PAL.K, x + 1, 6 + r * 3, 8, 2);
     const step = mqReduce.matches ? 0 : Math.floor(now / (busy ? 140 : 900));
-    box(ctx, (step + r) % 3 ? PAL.s : "#2c4a34", x + 2, 6 + r * 3, 1, 1);
+    // a visit from him means one unit is playing up, until he's tapped it
+    const bad = r === 2 && engine?.errand?.type === "rack" && engine.errand.phase !== "back" && !engine.errand.fixed;
+    box(ctx, bad ? (Math.floor(now / 250) % 2 ? "#ff4d4d" : "#5a2020") : (step + r) % 3 ? PAL.s : "#2c4a34", x + 2, 6 + r * 3, bad ? 3 : 1, 1);
+    if (bad) continue;
     box(ctx, (step * 2 + r) % 4 ? PAL.q : "#2c3f5a", x + 4, 6 + r * 3, 1, 1);
     box(ctx, "#3a3f47", x + 6, 7 + r * 3, 2, 1);
   }
@@ -1999,7 +1994,7 @@ function drawOfficeWall(ctx) {
 // FURNITURE table in game.js (owned) and the Decor selections; where it stands
 // by the position constants. He walks in front of all of it.
 const owned = (id) => furnitureOwned(id);
-function drawFurniture(ctx, now, coffee) {
+function drawFurniture(ctx, now, brewing) {
   drawFloor(ctx);
   drawLoftStructure(ctx);                // roof, upper floor, posts, stairs
   drawDoor(ctx, HOME_W);                 // home ↔ garden
@@ -2020,7 +2015,8 @@ function drawFurniture(ctx, now, coffee) {
   }
 
   // break room
-  drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
+  drawCoffeeMachine(ctx, now, brewing);
+  if (!owned("vending")) { box(ctx, "#a33b3b", coffeeX() + 10, 13, 3, 3); box(ctx, PAL.y, coffeeX() + 10, 13, 3, 1); }   // biscuit tin
   if (owned("cooler")) drawWaterCooler(ctx, coolerX(), now);
   drawDeskFan(ctx, now);                 // telemetry furniture: GPU heat
   drawNetLight(ctx);                     // telemetry furniture: MCP health
@@ -2264,6 +2260,60 @@ export const OUTINGS = {
     } },
 };
 
+// ---------- errands: trips away from the desk in the middle of a run ----------
+// Same shape as an outing (at, dir, ms, step, front), except that he always goes
+// back to the desk after; step and front also run on the way back, so he can
+// carry something. `treat` earns a content face when he sits down again.
+const inHand = (ox) => ox + (engine.dir > 0 ? 18 : -3);
+function drawCup(ctx, ox, oy) {
+  const x = ox + (engine.dir > 0 ? 18 : -2);
+  box(ctx, "#6b4a2f", x, oy + 9, 2, 1);    // coffee
+  box(ctx, "#e8e2d6", x, oy + 10, 2, 2);
+}
+export const ERRANDS = {
+  coffee: { icon: "☕", label: "coffee run", doing: "on a coffee run", weight: 10, treat: true,
+    at: () => [coffeeStandX(), 0], dir: -1, ms: [2400, 3800], journal: "Made coffee during a long working session.",
+    front(ctx, now, a, ox, oy) { if (a.phase === "back") drawCup(ctx, ox, oy); } },
+  // from the vending machine, or the biscuit tin by the coffee until there is one
+  snack: { icon: "🍫", label: "get a snack", doing: "getting a snack", weight: 10, treat: true,
+    at: () => (owned("vending") ? [vendingX() - BREAD_W, 0] : [coffeeStandX(), 0]),
+    get dir() { return owned("vending") ? 1 : -1; }, ms: [3400, 4600], journal: "Got a snack during a long working session.",
+    step(e, a, now) {
+      if (a.phase === "doing" && !a.got && now - a.t0 > 1500) { a.got = true; e.hopSmall(); }
+      if (a.phase === "back" && (a.bites || 0) < 3 && beat(a, now, 1500)) {     // eats it on the way
+        a.bites = (a.bites || 0) + 1;
+        spray(e, 2, e.xF + 9, 14 + e.yOff, ["#8a5a33", PAL.p], 0.4);
+      }
+    },
+    front(ctx, now, a, ox, oy) {
+      const left = 4 - (a.bites || 0);
+      if (!a.got || left < 2) return;
+      box(ctx, "#6b3f22", inHand(ox), oy + 12 - left, 3, left);
+      box(ctx, PAL.r, inHand(ox), oy + 11, 3, 2);                                // wrapper
+    } },
+  // one unit is blinking red; a firm tap sorts it
+  rack: { icon: "🖥", label: "check the servers", doing: "checking the servers", need: "rack", weight: 10,
+    at: () => [rackX() + 11, 1], dir: -1, ms: [6000, 7500], journal: "Percussive maintenance on the server rack.",
+    step(e, a, now) {
+      if (a.phase !== "doing" || a.fixed || now - a.t0 < 1800 || !beat(a, now, 1300)) return;
+      a.taps = (a.taps || 0) + 1; e.hopSmall();
+      a.fixed = a.taps >= 2;
+      spray(e, a.fixed ? 5 : 2, rackX() + 10, 12 - LOFT_RISE, a.fixed ? [PAL.s, PAL.w] : [PAL.y], 0.4);
+    } },
+  file: { icon: "🗂", label: "find a file", doing: "looking for a file", need: "cabinet", weight: 7,
+    at: () => [cabinetX() + 9, 1], dir: -1, ms: [5000, 6500], journal: "Dug out an old file. It was the wrong one.",
+    step(e, a, now) { if (a.phase === "doing" && now < a.until - 1200 && beat(a, now, 900)) spray(e, 2, cabinetX() + 8, 11 - LOFT_RISE, [PAL.w, "#e8e2d6"], 0.6); },
+    front(ctx, now, a, ox, oy) {
+      if (a.phase === "doing") {                                                 // working down the drawers
+        const y = 12 + Math.min(2, Math.floor((now - a.t0) / 1700)) * 3 - LOFT_RISE;
+        box(ctx, "#c9d2da", cabinetX() + 6, y, 4, 2); box(ctx, "#6d757f", cabinetX() + 9, y, 1, 2);
+      }
+      if (a.phase === "back" || now > a.until - 1200) {
+        box(ctx, "#e8c872", inHand(ox) - 1, oy + 8, 5, 5); box(ctx, PAL.w, inHand(ox), oy + 7, 3, 1);
+      }
+    } },
+};
+
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
 const GRUMBLE_SMUG = ["told you so.", "hmph. knew it.", "*smug*", "oops?"];
@@ -2463,8 +2513,8 @@ export function companionActivity() {
   const room = x < HOME_W ? (up ? "bedroom" : "living room") : x < officeX() ? "garden" : up ? "office" : "break room";
   return {
     scene: engine.computeScene(now),
-    act: engine.act?.type || null,
-    doing: (engine.act?.outing && OUTINGS[engine.act.type].doing) || null,
+    act: engine.errand?.type || engine.act?.type || null,
+    doing: (engine.errand && ERRANDS[engine.errand.type].doing) || (engine.act?.outing && OUTINGS[engine.act.type].doing) || null,
     room,
     running: engine.agentRunning,
   };
@@ -2556,8 +2606,8 @@ class BreadEngine {
     this.hurry = false;           // sprinting to the desk (T22)
     this.hurryUntil = 0;
     this.runStartedAt = 0;        // when the current run began (T23)
-    this.coffee = null;           // { phase, until } coffee run on long runs (T23)
-    this.coffeeTaken = false;
+    this.errand = null;           // { type, phase, until } a trip mid-run (ERRANDS)
+    this.nextErrandAt = 0; this.lastErrand = null; this.errandsDone = 0;
     this.nextLookUpAt = 0; this.lookUpUntil = 0;   // glancing up between steps (T23)
     this.nextActAt = Date.now() + 15000;
     this.nextFidgetAt = Date.now() + 9000;
@@ -2792,39 +2842,14 @@ class BreadEngine {
       }
     }
 
-    // coffee run (T23): a long, quiet stretch of a run earns a break — stand
-    // up, trek to the machine by the door, brew, carry the cup back, sip, and
-    // get on with it. Once per run; cancelled by settling or a grab.
-    if (this.agentRunning && !this.coffee && !this.coffeeTaken && !this.drag
-        && this.runStartedAt && now - this.runStartedAt > 75_000
-        && this.activeTools.size === 0 && now - this.lastStreamAt > 2500
-        && !mqReduce.matches && !this.inBed) {
-      // the machine is downstairs: goTo takes the stairs when the desk is up
-      this.coffee = { phase: "toMachine", until: now + 40000 };
-      this.beginWalk(coffeeStandX());
-    }
-    if (this.coffee) {
-      const c = this.coffee;
-      const there = !this.walking && !this.climb && !this.loftTrip;
-      const backToDesk = () => this.goTo(sitX(), 1);
-      if (c.phase === "toMachine") {
-        if (now >= c.until) { this.coffee = null; this.coffeeTaken = true; backToDesk(); }   // couldn't make it
-        else if (there && Math.abs(this.xF - coffeeStandX()) <= 3) {
-          c.phase = "brewing"; c.until = now + 2400 + Math.random() * 1400;
-        }
-      } else if (c.phase === "brewing") {
-        if (now >= c.until) { c.phase = "back"; c.until = now + 40000; backToDesk(); }
-      } else if (c.phase === "back") {
-        if (now >= c.until || (there && Math.abs(this.xF - sitX()) <= 3)) {
-          this.coffee = null; this.coffeeTaken = true;
-          this.react("happy", 1600);   // ahh — content face; bubbles stay suppressed mid-run
-          addJournal("act", "Made coffee during a long working session.", { minGapSec: 900 });
-        }
-      }
-    }
+    // errands: a long run earns a trip away from the desk now and then, when
+    // there's nothing to watch — Pi has gone quiet, or one step is taking ages
+    const waiting = this.activeTools.size === 0 ? now - this.lastStreamAt > 2500 : now - (this.workStart ?? now) > 20_000;
+    if (this.sitting && !this.errand && now >= this.nextErrandAt && waiting && !mqReduce.matches) this.startErrand(now);
+    if (this.errand) this.stepErrand(now);
 
     // between steps: an occasional glance up from the screen (T23)
-    if (this.agentRunning && !this.coffee && this.activeTools.size === 0
+    if (this.agentRunning && !this.errand && this.activeTools.size === 0
         && now - this.lastStreamAt > 1500 && !this.walking) {
       if (now >= this.nextLookUpAt) {
         this.lookUpUntil = now + 900;
@@ -3034,8 +3059,8 @@ class BreadEngine {
     this.outcome = null; this.listenUntil = 0;
     this.homeReturnAt = 0; this.inBed = false;
     this.act = null; this.snack = null;   // work first (T21)
-    this.runStartedAt = Date.now(); this.coffeeTaken = false;
-    this.coffee = null;                   // a new run restarts the coffee clock (T23)
+    this.runStartedAt = Date.now();
+    this.errand = null; this.nextErrandAt = Date.now() + 75_000;   // settle in first
     this.nextLookUpAt = Date.now() + 6000;
     // sprint to the chair from anywhere (T22 — was "only if not in the office",
     // which left him sitting on thin air if he'd wandered the office first).
@@ -3077,7 +3102,7 @@ class BreadEngine {
 
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
-    this.coffee = null;             // a finished run earns no coffee break (T23)
+    this.errand = null;
     // settled means the whole run is over, so no tool can still be in flight —
     // clear any that never got a tool_execution_end (e.g. aborted mid-call),
     // or the monitor sticks on for the rest of the session
@@ -3246,6 +3271,39 @@ class BreadEngine {
     }
   }
 
+  startErrand(now, forced = null) {
+    const pool = Object.entries(ERRANDS).filter(([id, o]) => (!o.need || owned(o.need)) && id !== this.lastErrand)
+      // something just blew up? the servers get the blame
+      .map(([id, o]) => [id, id === "rack" && now - this.errorUntil < 60_000 ? o.weight * 4 : o.weight]);
+    let n = Math.random() * pool.reduce((s, [, w]) => s + w, 0);
+    const type = forced ?? (pool.find(([, w]) => (n -= w) < 0) ?? pool[0])[0];
+    const [x, level] = ERRANDS[type].at();
+    this.errand = { type, phase: "going", x, level, until: now + 40000 };
+    this.lastErrand = type;
+    this.goTo(x, level);
+  }
+  stepErrand(now) {
+    const a = this.errand, o = ERRANDS[a.type];
+    const there = !this.walking && !this.climb && !this.loftTrip;
+    const backToDesk = () => { a.phase = "back"; a.until = now + 40000; a.beatAt = 0; this.goTo(sitX(), 1); };
+    if (a.phase === "going") {
+      if (there && this.level === a.level && Math.abs(this.xF - a.x) <= 3) {
+        a.phase = "doing"; a.t0 = now; a.until = now + rand(o.ms);
+        this.xF = a.x; this.dir = o.dir;
+      } else if (there || now >= a.until) { a.failed = true; backToDesk(); }   // couldn't make it
+    } else if (a.phase === "doing") {
+      if (now >= a.until) backToDesk();
+    } else if (now >= a.until || (there && Math.abs(this.xF - sitX()) <= 3)) {
+      this.errand = null;
+      this.nextErrandAt = now + rand([150_000, 240_000]);
+      if (a.failed) return;
+      this.errandsDone++;
+      if (o.treat) this.react("happy", 1600);   // ahh — bubbles stay suppressed mid-run
+      addJournal("act", o.journal, { minGapSec: 900 });
+      return;
+    }
+    if (!a.failed) o.step?.(this, a, now);
+  }
   stepOuting(a, now) {
     const o = OUTINGS[a.type];
     if (a.phase === "going") {
@@ -3339,7 +3397,7 @@ class BreadEngine {
     this.agentRunning = false;
     this.activeTools.clear();
     this.workStart = null;
-    this.coffee = null; this.coffeeTaken = false;
+    this.errand = null;
     this.act = null; this.snack = null;
     this.sitting = false; this.inBed = false;
     this.homeReturnAt = 0;
@@ -3429,7 +3487,7 @@ function initDragToys() {
     engine.drag = { grabX: ax - ox, grabY: ay - top, t0: Date.now(), moved: 0, px: e.clientX, py: e.clientY };
     engine.walking = false;
     engine.inBed = false;
-    engine.act = null; engine.snack = null; engine.coffee = null;
+    engine.act = null; engine.snack = null; engine.errand = null;
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -3442,11 +3500,15 @@ function initDragToys() {
     engine.jumpY = Math.min(BREAD_Y - 2, Math.max(0, BREAD_Y + engine.yOff - (ay - d.grabY)));
     engine.airborne = false;
   });
+  // picked up or poked mid-run, he heads back to the desk
+  const backToWork = () => {
+    if (engine.agentRunning && !mqReduce.matches && (engine.level !== 1 || Math.abs(engine.xF - sitX()) > 2)) engine.goTo(sitX(), 1);
+  };
   const release = () => {
     const d = engine && engine.drag;
     if (!d) return;
     engine.drag = null;
-    if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); return; } // tap = poke
+    if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); backToWork(); return; } // tap = poke
     engine.airborne = true;
     engine.jumpV = 0;
     // dropped upstairs he lands upstairs; let go over the garden, he falls
@@ -3466,6 +3528,7 @@ function initDragToys() {
       engine.homeReturnAt = 0;
       engine.zone = engine.xF < HOME_W ? "home" : "office";
     }
+    backToWork();
   };
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
@@ -3607,8 +3670,10 @@ function render() {
   ctx.save();
   ctx.translate(-Math.round(CAM_X), viewOffset());
   drawSkyExtension(ctx, now);
-  const furnCoffee = engine.coffee ?? (engine.act?.type === "coffeeBreak" ? engine.act : null);
-  drawFurniture(ctx, now, furnCoffee); // the room first: floor, windows, dressing — he walks in front
+  drawStars(ctx, now);
+  const brewing = (engine.errand?.type === "coffee" && engine.errand.phase === "doing")
+    || (engine.act?.type === "coffeeBreak" && engine.act.phase === "brewing");
+  drawFurniture(ctx, now, brewing); // the room first: floor, windows, dressing — he walks in front
   drawClutter(ctx, now);        // T36: a full context window messes the room up
   drawDeskComfort(ctx, now);    // T37: a long session earns desk comfort
   if (engine.snack) {      // a crumb waiting to be snacked (T21)
@@ -3625,7 +3690,7 @@ function render() {
   // stage position (T16b): x from the wander AI, y from hop + jump + land-sink.
   // Between steps he leans back a pixel in the chair (T23) — the lean flips
   // with facing so it always reads as away from the screen.
-  const deskIdle = engine.agentRunning && !engine.coffee && engine.activeTools.size === 0
+  const deskIdle = engine.agentRunning && !engine.errand && engine.activeTools.size === 0
     && now - engine.lastStreamAt > 1200 && !engine.walking;
   // on the spiral he swings round the pole: out to the side, away behind it
   // (back turned, pole and near steps in front of him), and round again
@@ -3643,7 +3708,7 @@ function render() {
   const stretching = engine.act?.type === "stretch" && now < engine.act.until;
   const dozeBob = scene === "sleep" && !mqReduce.matches && Math.sin(now / 900) > 0.3 ? 1 : 0;
   // typing jiggle (T23): a 1px bob while tools are actively running — working hard
-  const typeJig = engine.activeTools.size > 0 && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
+  const typeJig = engine.activeTools.size > 0 && !engine.errand && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
   // a stuffed context window slumps him (T36): 1px of posture, not motion
   const slump = clutterStage() >= 3 && (scene === "idle" || scene === "talking") ? 1 : 0;
   const yOff = Math.round(engine.yOff || 0);   // whole pixels, even mid-flight
@@ -3689,14 +3754,14 @@ function render() {
   let gazeDx = 0;
   if (scene === "working") {
     if (engine.walking) gazeDx = engine.dir;
-    else if (engine.coffee?.phase === "brewing") gazeDx = -1;   // facing the machine
+    else if (engine.errand) gazeDx = engine.dir;                // eyes on what he's doing
     else if (engine.activeTools.size > 0) {
       gazeDx = engine.toolKindNow() === "read" && !mqReduce.matches
         ? Math.round(Math.sin(now / 420)) : 1;
     } else if (engine.lookUpUntil > now) gazeDx = 0;            // glance up between steps
     else gazeDx = 1;
   } else if (scene === "thinking" || scene === "error") {
-    gazeDx = -1;
+    gazeDx = engine.errand ? engine.dir : -1;
   } else if (engine.walking || engine.climb) {
     gazeDx = engine.dir;
   } else if (scene === "idle") {
@@ -3723,7 +3788,7 @@ function render() {
     ctx.fillRect(ox + 7, oy + 1, 1, 1);
   }
   // a pencil chewed on while thinking (T40)
-  if (scene === "thinking" && !behind) drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
+  if (scene === "thinking" && !behind && !engine.errand) drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
 
   // your message: up out of the composer, then under his arm to the desk
   if (engine.mailAt && !behind) {
@@ -3740,13 +3805,10 @@ function render() {
     drawCardBox(ctx, bx, 17 + yOff, 6, 4);
   }
 
-  // the coffee cup rides at his side on the way back (T23 run, T35c idle break)
-  const cupPhase = engine.coffee?.phase ?? (engine.act?.type === "coffeeBreak" ? engine.act.phase : null);
-  if (cupPhase === "back") {
-    const cx = ox + (engine.dir > 0 ? 18 : -2);
-    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(cx, oy + 9, 2, 1);   // coffee
-    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
-  }
+  // whatever he fetched rides at his side on the way back
+  const errand = engine.errand;
+  if (errand && errand.phase !== "going") ERRANDS[errand.type].front?.(ctx, now, errand, ox, oy);
+  if (engine.act?.type === "coffeeBreak" && engine.act.phase === "back") drawCup(ctx, ox, oy);
 
   outing?.front?.(ctx, now, engine.act, ox, oy);
   // out in the rain, up goes the umbrella (not mid-sprint, nor in a doorway)
@@ -3879,17 +3941,31 @@ function drawSkyExtension(ctx, now) {
   // the garden stays open to the sky, right down to the grass
   ctx.fillStyle = cols[cols.length - 1];
   ctx.fillRect(HOME_W, skyBottom, OUT_W, 21 - skyBottom);
-  // stars + moon: always, on the fixed night backdrop
+  // moon: always, on the fixed night backdrop
   {
-    ctx.fillStyle = PAL.w;
-    for (let i = 0; i * 11 < w - 24; i++) {
-      const sx = 5 + i * 11 + (i * 7) % 5, sy = 1 + (i * 5) % 7;
-      if (((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(x0 + sx, -off + sy, 1, 1);
-    }
     ctx.fillStyle = PAL.w;                                  // moon
     ctx.fillRect(x0 + w - 14, -off + 3, 3, 3);
     ctx.fillStyle = "#0a0e22";                                // crescent bite
     ctx.fillRect(x0 + w - 14, -off + 3, 1, 1);              // crescent bite
+  }
+}
+
+// One set of stars for both views, fixed to the world: over the roofs, and down
+// the open garden past both floors, thinning out towards the ground. Kept sparse
+// and calm: most are steady, one in five dims for a moment every several seconds.
+function drawStars(ctx, now) {
+  const top = -(EXPANDED_VIEW_H - ROOM_H);
+  for (let row = 0, y = top + 2; y < 8; row++, y += 5) {
+    const gap = y < ROOF_Y ? 31 : y < 0 ? 33 : 41;
+    for (let x = 3 + (row * 19) % gap, i = 0; x < ROOM_W - 2; x += gap, i++) {
+      const sx = x + (i * 7 + row * 5) % 13, sy = y + (i * 2 + row) % 3;
+      const open = sy < ROOF_Y - 1 || (sx > HOME_W + 1 && sx < HOME_W + OUT_W - 2);
+      if (!open) continue;
+      const n = i * 3 + row * 2;
+      const dim = !mqReduce.matches && n % 5 === 0 && (now + n * 1700) % 7000 < 700;
+      ctx.fillStyle = dim ? "rgba(255,241,232,.3)" : n % 2 ? "rgba(255,241,232,.6)" : PAL.w;
+      ctx.fillRect(sx, sy, 1, 1);
+    }
   }
 }
 
@@ -4249,7 +4325,7 @@ export function petSync(busy) {
     if (!synced) engine.standAt(sitX(), 1);
     engine.onAgentStart();
   } else if (!busy && engine.agentRunning) {
-    engine.agentRunning = false; engine.workStart = null; engine.coffee = null;
+    engine.agentRunning = false; engine.workStart = null; engine.errand = null;
     engine.activeTools.clear();
     engine.outcome = "done"; engine.mailAt = 0;
     engine.homeReturnAt = Date.now() + 2500;

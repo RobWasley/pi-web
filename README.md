@@ -43,7 +43,8 @@ your sessions, your skills.
   slice of bread lives beside the composer — XP, levels and achievements; the room reacts to the
   session (context clutter, comfort tiers, compaction memory shelves, a todo whiteboard), naps are
   capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles, and
-  outings with the unlocked furniture and the garden — one `OUTINGS` table in `public/js/pet.js`), the
+  outings with the unlocked furniture and the garden — one `OUTINGS` table in `public/js/pet.js`), long
+  runs send him off for coffee, a snack, a file or a look at the servers (`ERRANDS`), the
   furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
 - **Chat link** (`public/js/chatlink.js`): his strip shows what Pi is doing and for how long, and
@@ -84,7 +85,7 @@ your sessions, your skills.
   cosmetics belong to the companion across sessions. Existing progression is preserved by a
   versioned localStorage migration (v1 → v2), and multi-tab guards keep stale tabs from
   overwriting newer progress
-- **Journal**: deterministic, template-generated entries from real events (coffee runs, naps,
+- **Journal**: deterministic, template-generated entries from real events (errands, naps,
   compactions, level-ups, achievements, first snowfall, decor changes, ambient events) — never an
   LLM, never conversation contents. Bounded at 60 entries, clearable without touching progression
 - **Real weather in the garden**: Open-Meteo current conditions, fetched browser-side and cached
