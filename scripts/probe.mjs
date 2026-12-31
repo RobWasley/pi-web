@@ -11,7 +11,12 @@
 //               achievements, clickable furniture, level-up pop-in
 //   weather   — seeded Open-Meteo readings rendered over the garden
 //               (rain streaks + puddles, snow flakes, frost sparkle, clear)
-//   hygiene   — no console errors, no mobile overflow
+//   evolution — display modes (compact/expanded/focus) + state preservation,
+//               lighting previews, weather×lighting combos, seasonal palette,
+//               ambient event scheduling, decor unlocks + painting, achievement
+//               persistence, journal retention, telemetry furniture + endpoint,
+//               multi-tab sync, personality, custom sprite round-trip
+//   hygiene   — mobile overflow (compact + expanded), pet studio, console
 //
 // Usage:  npm run probe            (node scripts/probe.mjs [--port N] [--keep])
 // Needs:  the agent-browser CLI on PATH (see the browser-check skill) and a
@@ -84,6 +89,11 @@ const SETUP = `
 (async () => {
   const m = await import('/js/pet.js');
   const g = await import('/js/game.js');
+  const env = await import('/js/env.js');
+  // Deterministic lighting for the pixel-probe sections: the day tint is a
+  // no-op (alpha 0), so colour counts don't drift with the wall clock. The
+  // lighting-specific checks set their own preview bands.
+  env.setLightPreview('day');
   const e = window.__bread;
   const c = document.getElementById('pet-canvas');
   const ctx = c.getContext('2d');
@@ -94,10 +104,13 @@ const SETUP = `
   return {art: c.width};
 })()`;
 
-async function loadPage(seed) {
+async function loadPage(seed, opts = {}) {
+  const mode = opts.mode || "compact";
+  const game = opts.game || JSON.stringify({ v: 1, xp: 2400 });
   ab("open", `http://localhost:${PORT}/`);
   await ev(`localStorage.setItem('piweb-pixel-mode','1'); localStorage.setItem('piweb-bread','1');
-    localStorage.setItem('piweb-game', JSON.stringify({v:1,xp:2400}));
+    localStorage.setItem('piweb-pet-mode', ${JSON.stringify(mode)});
+    localStorage.setItem('piweb-game', ${JSON.stringify(game)});
     ${seed ? `localStorage.setItem('piweb-weather', ${seed});` : "localStorage.removeItem('piweb-weather');"}
     'seeded'`);
   ab("eval", "location.reload(); 'r'");
@@ -195,8 +208,12 @@ try {
     e.xF = 80; await new Promise(r=>setTimeout(r,250));
     out.doorCross = count(90,5,2,17,'#3a3f47') === 33 && count(90,5,2,17,'#f6d8a4') === 0;
     park(30);
-    out.trees = count(132,2,4,1,'#4a6e35') === 4 && count(105,2,4,1,'#5d8a3c') === 4
-      && count(104,3,3,1,'#7aa854') === 3;
+    // Season-aware: the tree greens come from env.js's seasonal palette
+    // (summer/spring keep the original colours; autumn/winter tint them).
+    const env = await import('/js/env.js');
+    const SC = env.seasonColors();
+    out.trees = count(132,2,4,1,SC.far) === 4 && count(105,2,4,1,SC.canopy) === 4
+      && count(104,3,3,1,SC.canopyHi) === 3;
     m.setSessionStats({sessionId:'sh', contextUsage:{percent:0}, turns:0, compactions:1});
     await new Promise(r=>setTimeout(r,250)); const s1 = count(63,6,9,7,'#a45d25');
     m.setSessionStats({sessionId:'sh', contextUsage:{percent:0}, turns:0, compactions:3});
@@ -275,11 +292,239 @@ try {
     check(`weather: ${label}`, ok(w), JSON.stringify(w));
   }
 
+  // ---------- companion evolution (display modes, panel, environment,
+  // telemetry, persistence) — the v0.7+ layer ----------
+  await loadPage(null, { mode: "expanded" });
+
+  const migV = ev(`JSON.parse(localStorage.getItem('piweb-game')).v`);
+  check("migration: v1 progression state upgrades to v2 intact", migV === 2);
+
+  const evo = {};
+  Object.assign(evo, ev(`
+  (async () => {
+    const {e} = window.__p; const out = {};
+    // position + activity survive a mode change (focus suspends, expanded resumes)
+    window.__park(50);
+    e.act = {type:'pace', phase:'toA', targetA:38, targetB:62, home:50, until:Date.now()+30000};
+    const x0 = e.xF;
+    const pm = await import('/js/petmode.js');
+    pm.setPetMode('focus');
+    await new Promise(r=>setTimeout(r,250));
+    out.focusStopsEngine = e.timer === null;
+    pm.setPetMode('expanded');
+    await new Promise(r=>setTimeout(r,250));
+    out.posKept = e.xF === x0;
+    out.actKept = Boolean(e.act && e.act.type === 'pace');
+    out.engineResumed = Boolean(e.timer);
+    e.act = null;
+    // no duplicate animation timers: start() replaces, never stacks
+    e.start(); const t1 = e.timer;
+    e.start();
+    out.singleTimer = Boolean(t1) && t1 !== e.timer && Boolean(e.timer);
+    return out;
+  })()`));
+  check("modes: focus suspends the engine", evo.focusStopsEngine);
+  check("modes: position preserved across mode changes", evo.posKept);
+  check("modes: activity preserved across mode changes", evo.actKept);
+  check("modes: engine resumes on restore", evo.engineResumed);
+  check("modes: no duplicate animation timers", evo.singleTimer);
+
+  // lighting: night preview paints a dark sky band above the room; day differs
+  const light = ev(`
+  (async () => {
+    const {ctx, c} = window.__p; const out = {};
+    const env = await import('/js/env.js');
+    const sample = () => {
+      const d = ctx.getImageData(0, 0, c.width, 16).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { if (d[i+3] > 0) { r += d[i]; g += d[i+1]; b += d[i+2]; n++; } }
+      return n ? [Math.round(r/n), Math.round(g/n), Math.round(b/n), n] : null;
+    };
+    env.setLightPreview('night');
+    await new Promise(r=>setTimeout(r,350));
+    out.night = sample();
+    env.setLightPreview('day');
+    await new Promise(r=>setTimeout(r,350));
+    out.day = sample();
+    env.setLightPreview(null);
+    await new Promise(r=>setTimeout(r,200));
+    out.auto = env.getLightPreview();
+    return out;
+  })()`);
+  check("env: night sky band renders above the room", Boolean(light.night && light.night[3] > 100 && light.night[0] < light.day[0]));
+  check("env: day and night previews differ", Boolean(light.day && light.night && (light.day[2] !== light.night[2] || light.day[0] !== light.night[0])));
+  check("env: preview clears back to automatic", light.auto === null);
+
+  // weather + lighting combine: snow falls under a night sky
+  await loadPage(`JSON.stringify({ts: Date.now(), code: 73, temp: -1, wind: 5})`, { mode: "expanded" });
+  const combo = ev(`
+  (async () => {
+    const {count, ctx, c} = window.__p; window.__park(30);
+    const env = await import('/js/env.js');
+    env.setLightPreview('night');
+    await new Promise(r=>setTimeout(r,400));
+    const off = c.height - 22;   // sky extension: room coords sit this far down
+    const d = ctx.getImageData(0, 0, c.width, 16).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i+3] > 0 && d[i] < 60 && d[i+2] > 20 && d[i+2] < 90) dark++;
+    }
+    // flakes under the night tint are no longer pure white — count with tolerance
+    const [R,G,B] = [255,255,255];
+    const fd = ctx.getImageData(88, 10+off, 237, 10).data;
+    let flakes = 0;
+    for (let i = 0; i < fd.length; i += 4) {
+      if (fd[i+3] > 0 && Math.abs(fd[i]-R) < 45 && Math.abs(fd[i+1]-G) < 45 && Math.abs(fd[i+2]-B) < 45) flakes++;
+    }
+    env.setLightPreview(null);
+    return { dark, flakes };
+  })()`);
+  check("env: snow at night combines (flakes + dark sky)", combo.flakes > 0 && combo.dark > 50, JSON.stringify(combo));
+
+  // seasonal palette + deterministic event scheduling
+  const envTest = ev(`
+  (async () => {
+    const env = await import('/js/env.js');
+    const out = {};
+    out.season = ['spring','summer','autumn','winter'].includes(env.season());
+    const sc = env.seasonColors(env.season());
+    out.palette = Boolean(sc.canopy && sc.far && sc.grass);
+    out.bird = env.tickEvents(Date.now() + 400000, {weather:{code:0}, band:'day'}) === 'bird';
+    out.star = env.tickEvents(Date.now() + 500000, {weather:{code:0}, band:'night'}) === 'shootingStar';
+    return out;
+  })()`);
+  check("env: season + palette resolve", envTest.season && envTest.palette);
+  check("env: bird + shooting-star events fire on schedule", envTest.bird && envTest.star);
+
+  // decor: unlock via existing achievements, paint, persist
+  const dec = ev(`
+  (async () => {
+    const g = await import('/js/game.js');
+    const {count, c} = window.__p; window.__park(30);
+    await new Promise(r=>setTimeout(r,300));
+    const off = c.height - 22;   // expanded mode: room sits this far down the canvas
+    const before = count(41, 20+off, 14, 1, '#4a6e9c');
+    const bloomLocked = g.cosmeticUnlocked(g.COSMETICS.find(c=>c.id==='plant_bloom')); // no taskmaster in seed
+    g.setDecorSelected('rug','rug_blue');
+    await new Promise(r=>setTimeout(r,350));
+    const after = count(41, 20+off, 14, 1, '#4a6e9c');
+    return { before, after, sel: g.getDecorSelected().rug, bloomLocked };
+  })()`);
+  check("decor: achievement gate respected + blue rug paints", dec.before === 0 && dec.after > 0 && dec.sel === 'rug_blue' && dec.bloomLocked === false);
+
+  // achievements persist the moment they unlock (no waiting for the next save)
+  const achPersist = ev(`
+  (async () => {
+    const {m} = window.__p;
+    m.setSessionStats({sessionId:'persist-test', contextUsage:{percent:95}, turns:0, compactions:0});
+    await new Promise(r=>setTimeout(r,350));
+    const s = JSON.parse(localStorage.getItem('piweb-game'));
+    return Boolean(s.achievements && s.achievements.hoarder);
+  })()`);
+  check("achievements: session unlock persisted immediately", achPersist);
+
+  // journal: bounded retention + independent clear
+  const jr = ev(`
+  (async () => {
+    const j = await import('/js/journal.js');
+    for (let i = 0; i < 70; i++) j.addJournal('act', 'test entry ' + i, {minGapSec: 0});
+    const n = j.getJournal().length;
+    j.clearJournal();
+    return { n, after: j.getJournal().length };
+  })()`);
+  check("journal: bounded at 60 + clearable", jr.n === 60 && jr.after === 0);
+
+  // telemetry furniture: tapping the fan reports its zone
+  const fanTap = ev(`
+  (async () => {
+    const {c} = window.__p; window.__park(30);
+    let got = null;
+    const h = (e2) => { got = e2.detail.zone; };
+    window.addEventListener('piweb-furniture', h);
+    const r = c.getBoundingClientRect();
+    const ox = 88 + Math.max(88, c.width - 176);
+    const off = c.height - 22;   // sky extension offset in expanded mode
+    c.dispatchEvent(new PointerEvent('pointerdown', {clientX: r.left + (ox+3)*4, clientY: r.top + (16+off)*4, pointerId: 9, bubbles: true}));
+    window.removeEventListener('piweb-furniture', h);
+    return got;
+  })()`);
+  check("furniture: fan tap reports telemetry zone", fanTap === 'fan');
+
+  // multi-tab: a storage event from another tab syncs progression
+  const mt = ev(`
+  (async () => {
+    const g = await import('/js/game.js');
+    const before = g.getGameState().xp;
+    const fresh = {v:2, xp: before + 1000, msgs:0, tools:0, forks:0, exports:0, compacts:0, hints:0,
+      edits:0, todosDone:0, sprites:0, personalities:0, pixelMode:0, hintSources:[],
+      streak:{count:0,lastDay:null}, firstOfDayDay:null, achievements:{}, decor:{selected:{}}};
+    // A real cross-tab storage event arrives with localStorage already updated
+    localStorage.setItem('piweb-game', JSON.stringify(fresh));
+    window.dispatchEvent(new StorageEvent('storage', {key:'piweb-game', newValue: JSON.stringify(fresh)}));
+    await new Promise(r=>setTimeout(r,150));
+    return { before, after: g.getGameState().xp };
+  })()`);
+  check("multi-tab: storage event syncs progression", mt.after === mt.before + 1000);
+
+  // personality switching still applies cleanly
+  const pers = ev(`
+  (async () => {
+    const p = await import('/js/pet.js');
+    p.setPersonality('cheery');
+    await new Promise(r=>setTimeout(r,200));
+    const ok = window.__bread.personality.label === 'Cheery';
+    p.setPersonality('grumpy');
+    return ok;
+  })()`);
+  check("personality: switch applies + reverts", pers);
+
+  // custom sprite round-trip through localStorage
+  const sprite = ev(`
+  (async () => {
+    const p = await import('/js/pet.js');
+    const custom = JSON.parse(JSON.stringify(p.getDefaultBread()));
+    custom.colors[2] = '#123456';
+    p.setCustomBread(custom);
+    const reloaded = p.getCustomBread();
+    const ok = Boolean(reloaded && reloaded.colors[2] === '#123456');
+    p.clearCustomBread();
+    return ok;
+  })()`);
+  check("sprite: custom body saved + reloaded + cleared", sprite);
+
+  // telemetry endpoint: honest shape, never a 500
+  const tel = ev(`
+  (async () => {
+    const r = await fetch('/api/telemetry');
+    const j = await r.json();
+    return { ok: r.ok, keys: ['ts','gpus','cpuPct','mem','runs','mcp'].every(k => k in j), mcp: j.mcp };
+  })()`);
+  check("telemetry: endpoint responds with honest shape", tel.ok && tel.keys && tel.mcp === 'unknown');
+
   // ---------- hygiene ----------
   ab("set", "viewport", "390", "844");
   await sleep(800);
   const mob = ev("JSON.stringify({o: document.documentElement.scrollWidth > window.innerWidth + 1})");
   check("mobile: no horizontal overflow", !mob.o);
+  const mobExp = ev(`
+  (async () => {
+    const pm = await import('/js/petmode.js');
+    pm.setPetMode('expanded');
+    await new Promise(r=>setTimeout(r,400));
+    const ov1 = document.documentElement.scrollWidth > window.innerWidth + 1;
+    pm.setPetMode('compact');
+    await new Promise(r=>setTimeout(r,300));
+    const ov2 = document.documentElement.scrollWidth > window.innerWidth + 1;
+    return { ov1, ov2 };
+  })()`);
+  check("mobile: expanded mode fits + collapses clean", !mobExp.ov1 && !mobExp.ov2);
+
+  // pet studio still loads alongside the new modules
+  ab("open", `http://localhost:${PORT}/pet-studio.html`);
+  await sleep(1500);
+  const studio = ev(`JSON.stringify({canvas: !!document.querySelector('canvas')})`);
+  check("pet studio: loads with the new modules", studio.canvas);
+
   const errs = (ab("errors").stdout || "").split("\n").filter((l) => l.trim() && !/favicon/i.test(l));
   check("console: no errors", errs.length === 0, errs.slice(0, 3).join(" | "));
 } catch (err) {

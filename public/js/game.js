@@ -7,8 +7,10 @@
 // The engine runs silently regardless of pixel mode so toggling the mode
 // never resets progress; only presentation is mode-gated.
 
+import { addJournal } from "./journal.js";
+
 const GAME_KEY = "piweb-game";
-const GAME_VERSION = 1;
+const GAME_VERSION = 2;
 
 function defaults() {
   return {
@@ -20,37 +22,90 @@ function defaults() {
     streak: { count: 0, lastDay: null },
     firstOfDayDay: null,
     achievements: {}, // id -> ISO timestamp
+    // v2: cosmetic decor layer. Only the *selection* is stored — unlocks are
+    // derived from existing levels/achievements (cosmeticUnlocked), so an
+    // existing user automatically qualifies for everything they earned.
+    decor: { selected: {} },
+    resetAt: 0,        // multi-tab guard: a reset must not be undone by a stale tab
   };
 }
 
 let state = load();
 
+function hydrate(s) {
+  return {
+    ...defaults(), ...s,
+    streak: { ...defaults().streak, ...(s.streak || {}) },
+    decor: { selected: {}, ...(s.decor || {}) },
+  };
+}
+
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(GAME_KEY));
-    if (s && s.v === GAME_VERSION) {
-      return { ...defaults(), ...s, streak: { ...defaults().streak, ...(s.streak || {}) } };
+    if (s && s.v === 1) {
+      // v1 → v2 migration: add the decor layer. Progression is untouched —
+      // XP, level, counters, streak and achievements carry over as-is, and
+      // every cosmetic the user already qualifies for is available at once.
+      s.v = GAME_VERSION;
+      const migrated = hydrate(s);
+      try { localStorage.setItem(GAME_KEY, JSON.stringify(migrated)); } catch { /* persist on next save */ }
+      return migrated;
     }
+    if (s && s.v === GAME_VERSION) return hydrate(s);
   } catch { /* corrupt/unversioned state starts fresh */ }
   return defaults();
 }
 
 function save() {
-  try { localStorage.setItem(GAME_KEY, JSON.stringify(state)); } catch {}
+  try {
+    // Multi-tab guard: fold in anything another tab wrote since our last
+    // read — union achievements (two tabs seeing the same event must not
+    // lose one), take the higher XP unless a reset is newer, and honour a
+    // reset from another tab instead of resurrecting old progress.
+    let cur = null;
+    try { cur = JSON.parse(localStorage.getItem(GAME_KEY)); } catch { /* unreadable */ }
+    if (cur && cur.v === GAME_VERSION) {
+      if ((cur.resetAt || 0) > (state.resetAt || 0) && !state.resetAt) {
+        state = { ...defaults(), resetAt: cur.resetAt };
+      } else {
+        for (const [id, at] of Object.entries(cur.achievements || {})) {
+          if (!state.achievements[id]) state.achievements[id] = at;
+        }
+        if ((cur.xp || 0) > state.xp && !state.resetAt) state.xp = cur.xp;
+      }
+    }
+    localStorage.setItem(GAME_KEY, JSON.stringify(state));
+  } catch { /* full/blocked */ }
 }
 
 export function getGameState() { return state; }
 
-// T34: wipe everything the companion earned — xp/level, counters, streak and
-// achievements. The custom sprite, personality and the pixel-mode setting
-// live under their own localStorage keys and survive a reset.
+// T34: wipe everything the companion earned — xp/level, counters, streak,
+// achievements and decor selections. The custom sprite, personality and the
+// pixel-mode setting live under their own localStorage keys and survive a
+// reset. resetAt stamps the wipe so other tabs' stale saves can't undo it.
 export function resetGame() {
-  state = defaults();
+  state = { ...defaults(), resetAt: Date.now() };
   save();
   window.dispatchEvent(new CustomEvent("piweb-xp", {
     detail: { amount: 0, total: 0, level: 1, leveledUp: false },
   }));
 }
+
+// Another tab changed progression: follow it (stale-write protection — a tab
+// that reloads state on every storage event can't clobber newer progress).
+window.addEventListener("storage", (e) => {
+  if (e.key !== GAME_KEY) return;
+  const fresh = load();
+  if (fresh) {
+    state = fresh;
+    window.dispatchEvent(new CustomEvent("piweb-xp", {
+      detail: { amount: 0, total: state.xp, level: levelForXp(state.xp), leveledUp: false },
+    }));
+    window.dispatchEvent(new CustomEvent("piweb-decor", { detail: null }));
+  }
+});
 
 // ---- levels ----
 // req(n) = 60 + 40n XP to advance from level n to n+1, so the cumulative
@@ -85,6 +140,7 @@ function addXp(n) {
   const before = levelForXp(state.xp);
   state.xp += n;
   const level = levelForXp(state.xp);
+  if (level > before) addJournal("progress", `Reached level ${level} — ${rankName(level)}.`);
   window.dispatchEvent(new CustomEvent("piweb-xp", {
     detail: { amount: n, total: state.xp, level, leveledUp: level > before },
   }));
@@ -204,6 +260,8 @@ function checkAchievements(ctx = {}) {
     try { ok = a.when(state, ctx); } catch { ok = false; }
     if (ok) {
       state.achievements[a.id] = new Date().toISOString();
+      save(); // persist immediately — a crash or tab close must not lose an unlock
+      addJournal("progress", `Unlocked the “${a.name}” achievement.`);
       window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
     }
   }
@@ -227,9 +285,58 @@ export function gameSessionCheck(s) {
     if (ok) {
       state.achievements[a.id] = new Date().toISOString();
       save();
+      addJournal("progress", `Unlocked the “${a.name}” achievement.`);
       window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
     }
   }
 }
 
 export function getAchievements() { return ACH; }
+
+// ---- cosmetic unlocks (v2) ----
+// Permanent cosmetic rewards layered on the EXISTING progression: level and
+// achievement gates only — no currency, no purchases, no new mechanics.
+// Session comfort upgrades (mug, lamp glow, crew photo, windowsill plant) are
+// derived from the live session and stay where they are; these belong to the
+// user's companion across sessions. Unlocks are *derived*, never stored, so
+// existing users automatically qualify for everything they already earned.
+export const COSMETICS = [
+  { id: "rug_classic", slot: "rug", name: "Classic red rug", unlock: { level: 2 } },
+  { id: "rug_blue", slot: "rug", name: "Blue rug", unlock: { level: 3 } },
+  { id: "rug_pattern", slot: "rug", name: "Patterned rug", unlock: { achievement: "chatty" } },
+  { id: "lamp_classic", slot: "lamp", name: "Gold lamp", unlock: { level: 2 } },
+  { id: "lamp_green", slot: "lamp", name: "Banker's lamp", unlock: { achievement: "early_bird" } },
+  { id: "lamp_violet", slot: "lamp", name: "Violet lamp", unlock: { level: 6 } },
+  { id: "plant_classic", slot: "plant", name: "Leafy plant", unlock: { level: 3 } },
+  { id: "plant_bloom", slot: "plant", name: "Flowering pot", unlock: { achievement: "taskmaster" } },
+  { id: "plant_cactus", slot: "plant", name: "Cactus", unlock: { level: 5 } },
+  { id: "shelf_none", slot: "shelf", name: "Bare shelf", unlock: { level: 4 } },
+  { id: "shelf_globe", slot: "shelf", name: "Shelf globe", unlock: { achievement: "explorer" } },
+  { id: "shelf_cup", slot: "shelf", name: "Gold cup", unlock: { level: 8 } },
+  { id: "garden_none", slot: "garden", name: "No ornament", unlock: { level: 1 } },
+  { id: "garden_bath", slot: "garden", name: "Bird bath", unlock: { level: 7 } },
+  { id: "garden_lantern", slot: "garden", name: "Garden lantern", unlock: { achievement: "night_owl" } },
+  { id: "garden_chime", slot: "garden", name: "Doorway chime", unlock: { level: 9 } },
+  { id: "trophy_none", slot: "trophy", name: "No display", unlock: { level: 1 } },
+  { id: "trophy_shelf", slot: "trophy", name: "Trophy shelf", unlock: { achievement: "level_10" } },
+];
+
+export function cosmeticUnlocked(item, st = state) {
+  if (!item || !item.unlock) return true;
+  if (item.unlock.level != null && levelForXp(st.xp) < item.unlock.level) return false;
+  if (item.unlock.achievement && !st.achievements[item.unlock.achievement]) return false;
+  return true;
+}
+
+export function getDecorSelected() { return (state.decor && state.decor.selected) || {}; }
+
+export function setDecorSelected(slot, id) {
+  const item = COSMETICS.find((c) => c.id === id);
+  if (!item || item.slot !== slot || !cosmeticUnlocked(item)) return false;
+  if (!state.decor) state.decor = { selected: {} };
+  state.decor.selected[slot] = id;
+  save();
+  addJournal("decor", `Decorated the ${slot} with the ${item.name.toLowerCase()}.`);
+  window.dispatchEvent(new CustomEvent("piweb-decor", { detail: { slot, id } }));
+  return true;
+}

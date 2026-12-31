@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, CONFIG_PATH } from "./config.mjs";
+import { getTelemetry } from "./telemetry.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = process.env.WORKSPACE || homedir();
@@ -568,6 +569,18 @@ app.get("/api/health", async (_req, res) => {
     memory_mb: Math.round(process.memoryUsage().rss / 1048576),
     pi: version,
   });
+});
+
+// Read-only server telemetry for the companion's furniture (GPU/CPU/mem via
+// fixed queries, cached server-side; MCP health honestly "unknown"). Fails
+// soft: hardware problems yield null fields, never a 500 and never chat
+// disruption. See telemetry.mjs for the safety rules.
+app.get("/api/telemetry", async (_req, res) => {
+  try {
+    res.json(await getTelemetry(() => [...clients.values()].filter((c) => c.busy).length));
+  } catch {
+    res.json({ ts: Date.now(), gpus: null, cpuPct: null, mem: null, runs: null, mcp: "unknown", degraded: true });
+  }
 });
 
 // Serve local images (ComfyUI output, uploads, anything with an image extension).

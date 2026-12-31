@@ -43,6 +43,9 @@
 // monitor.
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
+import { getPetMode, setPetMode } from "./petmode.js";
+import { getLighting, seasonColors, season, isDarkHour, tickEvents, getEvent, noteSnow } from "./env.js";
+import { addJournal } from "./journal.js";
 
 // ---------- palette ----------
 const PAL = {
@@ -294,9 +297,10 @@ export const PRESETS = [
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
-import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, gameSessionCheck } from "./game.js";
+import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, gameSessionCheck, getDecorSelected } from "./game.js";
 import { getWeather, weatherKind, windLevel } from "./weather.js";
 import { isPixelMode } from "./pixel.js";
+import { getTelemetry, isTelemetryStale } from "./telemetry.js";
 
 export const BREAD_SPRITE_KEY = "piweb-bread-sprite";
 
@@ -539,7 +543,7 @@ function drawFloor(ctx) {
   const i = 6;
   const ox = officeX();
   ctx.fillStyle = PAL.W; ctx.fillRect(i, 21, HOME_W - i, 1);        // home: floorboards
-  ctx.fillStyle = PAL.G; ctx.fillRect(HOME_W, 21, OUT_W, 1);        // garden: grass
+  ctx.fillStyle = seasonColors().grass; ctx.fillRect(HOME_W, 21, OUT_W, 1); // garden: grass
   ctx.fillStyle = PAL.V; ctx.fillRect(ox, 21, ROOM_W - i - ox, 1);  // office: slate
 }
 
@@ -602,7 +606,7 @@ function drawDoorFront(ctx, cx) {
 // by day, stars twinkle and the moon shows at night. Background, so the pet
 // walks in front of it.
 function drawWallWindow(ctx, x, y, now) {
-  const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
+  const night = isDarkHour();
   ctx.fillStyle = night ? PAL.K : PAL.u;
   ctx.fillRect(x + 1, y + 1, 12, 8);
   if (night) {
@@ -634,7 +638,7 @@ function drawWindowFrame(ctx, x, y) {
 // Lv8 office window: the view upgrades to a city skyline — silhouetted
 // towers with lit windows blinking on and off
 function drawCityWindow(ctx, x, y, now) {
-  const night = new Date().getHours() < 6 || new Date().getHours() >= 18;
+  const night = isDarkHour();
   ctx.fillStyle = night ? PAL.K : PAL.u;
   ctx.fillRect(x + 1, y + 1, 12, 8);
   ctx.fillStyle = PAL.o;                                     // towers from the sill
@@ -672,14 +676,34 @@ function drawFishbowl(ctx, x, now) {
 }
 
 // Lv2 dressing: a rug on the home floor, a floor lamp beside the monitor.
+// Decor variants (game.js COSMETICS) restyle the same footprint — positions
+// and walkable space never move, so the behaviour engine is unaffected.
+const RUG_STYLES = {
+  rug_classic: { top: PAL.N, hem: PAL.M, pattern: null },
+  rug_blue: { top: "#4a6e9c", hem: "#37527a", pattern: null },
+  rug_pattern: { top: PAL.N, hem: PAL.M, pattern: "#d98e8a" },
+};
 function drawRug(ctx, split) {
+  const st = RUG_STYLES[getDecorSelected().rug] || RUG_STYLES.rug_classic;
   const x = Math.max(2, Math.floor(split * 0.55) - 7);
-  ctx.fillStyle = PAL.N; ctx.fillRect(x, 20, 14, 1);
-  ctx.fillStyle = PAL.M; ctx.fillRect(x, 21, 14, 1);
+  ctx.fillStyle = st.top; ctx.fillRect(x, 20, 14, 1);
+  if (st.pattern) { ctx.fillStyle = st.pattern; for (let i = 0; i < 14; i += 4) ctx.fillRect(x + i, 20, 2, 1); }
+  ctx.fillStyle = st.hem; ctx.fillRect(x, 21, 14, 1);
 }
+const LAMP_STYLES = {
+  lamp_classic: { shade: PAL.y, glow: PAL.y },
+  lamp_green: { shade: "#3f7a52", glow: "#9fe0b0" },
+  lamp_violet: { shade: "#8e6ab0", glow: "#c9aef0" },
+};
 function drawLamp(ctx, lvl) {
+  const st = LAMP_STYLES[getDecorSelected().lamp] || LAMP_STYLES.lamp_classic;
   const x = Math.max(2, stationX() - 20);
-  ctx.fillStyle = PAL.y;   ctx.fillRect(x, 10, 3, 2);     // shade (gold when ascended)
+  if (getLighting().lampsOn) {                    // lit from evening on
+    ctx.globalAlpha = 0.14; ctx.fillStyle = st.glow;
+    ctx.fillRect(x - 2, 8, 7, 7);
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = st.shade;   ctx.fillRect(x, 10, 3, 2);     // shade
   ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
   ctx.fillRect(x, 20, 3, 1);                              // base
 }
@@ -768,6 +792,68 @@ function drawWaterCooler(ctx, x, now) {
   ctx.fillStyle = PAL.o; ctx.fillRect(x - 1, 21, 6, 1);   // base on the floor
 }
 
+// ---------- telemetry furniture ----------
+// Two small permanent fixtures that reflect real server measurements (the
+// /api/telemetry endpoint — fixed queries, cached, fails soft). Nothing is
+// invented: when telemetry is missing or stale the fan rests and the net
+// light shows its dim "unknown" state.
+//
+// Desk fan (office corner): blade speed follows GPU heat with hysteresis —
+// levels re-evaluate at a 5s cadence and only spin down after 20s of cool,
+// so fluctuating readings can't flicker the animation.
+let fanLevel = 0, fanEvalAt = 0, fanLowAt = 0;
+function fanLevelNow() {
+  const t = getTelemetry();
+  if (!t || !Array.isArray(t.gpus) || !t.gpus.length) return 0;
+  const now = Date.now();
+  if (now - fanEvalAt < 5000) return fanLevel;
+  fanEvalAt = now;
+  let heat = 0;
+  for (const g of t.gpus) heat = Math.max(heat, g.utilPct ?? 0, Math.max(0, (g.tempC ?? 0) - 45) * 2);
+  if (heat >= 75) { fanLevel = 3; fanLowAt = 0; }
+  else if (heat >= 50) { fanLevel = Math.max(2, fanLevel); fanLowAt = 0; }
+  else if (heat >= 30) { fanLevel = Math.max(1, fanLevel); fanLowAt = 0; }
+  else {
+    if (!fanLowAt) fanLowAt = now;
+    if (now - fanLowAt > 20000) fanLevel = 0;
+  }
+  return fanLevel;
+}
+function drawDeskFan(ctx, now) {
+  const x = officeX() + 2;
+  const lvl = fanLevelNow();
+  ctx.fillStyle = PAL.g; ctx.fillRect(x + 1, 16, 1, 5);   // pole
+  ctx.fillRect(x, 21, 3, 1);                              // base
+  ctx.fillStyle = PAL.k; ctx.fillRect(x - 1, 12, 5, 4);   // cage
+  ctx.fillStyle = PAL.K; ctx.fillRect(x, 13, 3, 2);
+  if (lvl > 0) {
+    ctx.fillStyle = PAL.l;
+    const spin = mqReduce.matches ? 0 : Math.floor(now / (260 - lvl * 70)) % 2;
+    if (spin) { ctx.fillRect(x, 13, 3, 1); ctx.fillRect(x + 1, 12, 1, 3); }        // + phase
+    else {
+      ctx.fillRect(x, 12, 1, 1); ctx.fillRect(x + 2, 12, 1, 1);
+      ctx.fillRect(x, 14, 1, 1); ctx.fillRect(x + 2, 14, 1, 1);                     // × phase
+    }
+  }
+}
+
+// Network light (office wall): a tiny box whose LED reports the one thing the
+// SDK cannot measure — MCP connection health stays honestly "unknown" (dim
+// slow blink), and goes dark when telemetry is stale or unavailable. It never
+// shows a false "healthy".
+function drawNetLight(ctx) {
+  const x = officeX() + 19;
+  ctx.fillStyle = PAL.k; ctx.fillRect(x, 4, 4, 3);        // box
+  const t = getTelemetry();
+  const ok = t && !isTelemetryStale();
+  const blink = Math.floor(Date.now() / 1200) % 2 === 0;
+  if (!ok) ctx.fillStyle = "#3c3c46";                     // dark: no reading
+  else if (t.mcp === "up") ctx.fillStyle = PAL.s;         // (never reported today)
+  else if (t.mcp === "down") ctx.fillStyle = PAL.R;
+  else ctx.fillStyle = blink ? "#8a8a5a" : "#55555f";     // unknown: dim blink
+  ctx.fillRect(x + 1, 5, 2, 1);
+}
+
 // Lv8: fireplace (home) — brick surround, dark opening, a flame that leans
 // and flickers on the candle's old cadence
 const FIREPLACE = [
@@ -810,9 +896,67 @@ function drawPlant(ctx, x) {
   // a breeze leans the whole plant over (T35c)
   const wl = engine && !mqReduce.matches ? windLevel(getWeather()) : 0;
   const sway = wl >= 2 ? (Math.floor(Date.now() / 600) % 2 ? 1 : 0) : 0;
+  const sel = getDecorSelected().plant || "plant_classic";
+  if (sel === "plant_cactus") { drawGrid(ctx, CACTUS, PAL, x + sway, 15); return; }
   drawGrid(ctx, PLANT, PAL, x + sway, 13);
+  if (sel === "plant_bloom") {   // cosmetic variant: blooms on the same plant
+    ctx.fillStyle = PAL.R;
+    ctx.fillRect(x + sway + 1, 14, 1, 1); ctx.fillRect(x + sway + 4, 15, 1, 1); ctx.fillRect(x + sway + 2, 17, 1, 1);
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(x + sway + 5, 14, 1, 1);
+  }
 }
+// cosmetic plant variant (v2 decor): a small cactus in a terracotta pot
+const CACTUS = [
+  "..GG..",
+  ".GGGG.",
+  "G.GG.G",
+  "G.GG.G",
+  ".GGGG.",
+  "..cc..",
+  ".cccc.",
+];
 function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
+
+// Cosmetic wall shelf (v2 decor) on the home wall above the bed — a plank
+// with an optional globe or gold cup. Positions are fixed; nothing walkable
+// moves. Trophy shelf variant sits further left (drawTrophyShelf).
+function drawWallShelf(ctx) {
+  const x = 16;
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x, 8, 8, 1);    // plank
+  ctx.fillStyle = "#5a4632"; ctx.fillRect(x, 9, 8, 1);    // under-shade
+  const sel = getDecorSelected().shelf || "shelf_none";
+  if (sel === "shelf_globe") {
+    ctx.fillStyle = PAL.u; ctx.fillRect(x + 2, 5, 3, 3);
+    ctx.fillStyle = PAL.G; ctx.fillRect(x + 3, 6, 1, 1);  // a continent
+    ctx.fillStyle = PAL.w; ctx.fillRect(x + 2, 5, 1, 1);  // sheen
+    ctx.fillStyle = PAL.g; ctx.fillRect(x + 3, 8, 1, 0);  // (plank is the stand)
+  } else if (sel === "shelf_cup") {
+    ctx.fillStyle = PAL.y; ctx.fillRect(x + 3, 5, 3, 3);  // cup
+    ctx.fillStyle = PAL.B; ctx.fillRect(x + 3, 5, 3, 1);  // rim shade
+    ctx.fillStyle = PAL.y; ctx.fillRect(x + 6, 6, 1, 1);  // handle
+  }
+}
+
+// Trophy shelf (v2 decor, opt-in): a small wall shelf above the bed carrying
+// up to three unlocked achievement badges as 2x2 pixel medals. Reuses the
+// existing achievement state — never a second progression system.
+function drawTrophyShelf(ctx) {
+  const sel = getDecorSelected().trophy;
+  if (sel !== "trophy_shelf") return;
+  const st = getGameState();
+  const x = 5;
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x, 8, 9, 1);
+  ctx.fillStyle = "#5a4632"; ctx.fillRect(x, 9, 9, 1);
+  const unlocked = Object.keys(st.achievements || {});
+  const cols = [PAL.y, PAL.s, PAL.q];
+  for (let i = 0; i < Math.min(3, unlocked.length); i++) {
+    ctx.fillStyle = cols[i % 3];
+    ctx.fillRect(x + 1 + i * 3, 5, 2, 2);
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(x + 1 + i * 3, 5, 1, 1);
+  }
+}
 
 // Compaction memory shelves (T35b): every compaction this session earns a
 // little swept-up memory box on the shelves above the bookshelf — the room's
@@ -1164,12 +1308,11 @@ function gardenLayout(gw, now) {
   // T31 furniture slots, each in the gap its neighbours leave:
   //   patch — tree 2 ↔ pond (needs ≥ 100px) · bench — trees 3 ↔ 4 (≥ 118px)
   //   lamp  — tree 4 ↔ door (≥ 108px)
-  const h = new Date().getHours();
   const last = trees.length - 1;   // furniture anchors to the LAST two trees —
   // with the fifth tree (≥ 200px) the indices shift
   return {
     trees, pondX, pondW,
-    night: h < 6 || h >= 18,
+    night: isDarkHour(),
     patchX: Math.round((trees[1] + 10 + pondX) / 2) - 3,
     benchX: Math.round((trees[last - 1] + 10 + trees[last]) / 2) - 5,
     lampX: Math.round((trees[last] + 10 + gw - 5) / 2) - 1,
@@ -1181,16 +1324,17 @@ function drawTree(ctx, x, sway = 0) {
   // canvas down to the trunk, so the garden has some height to it.
   // T35g: background greens are muted — distance sinks them toward the dark
   // backdrop (atmospheric perspective); the foreground pair carries the
-  // full colour instead.
+  // full colour instead. Seasonal palettes (env.js) tint the same silhouettes.
+  const SC = seasonColors();
   ctx.fillStyle = "#5a4632"; ctx.fillRect(x + 5, 15, 2, 6);   // trunk (planted)
   const cx = x + sway;                                          // the canopy leans into the wind
-  ctx.fillStyle = "#4a6e35";
+  ctx.fillStyle = SC.far;
   ctx.fillRect(cx + 4, 2, 4, 1);
   ctx.fillRect(cx + 3, 3, 6, 1);
   ctx.fillRect(cx + 2, 4, 8, 2);
   ctx.fillRect(cx + 1, 6, 10, 6);
   ctx.fillRect(cx + 2, 12, 8, 3);
-  ctx.fillStyle = "#375226";
+  ctx.fillStyle = SC.farShade;
   ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1); // leaf shade
   ctx.fillRect(cx + 5, 12, 2, 1);
 }
@@ -1201,17 +1345,18 @@ function drawTree(ctx, x, sway = 0) {
 function drawTreeFront(ctx, x, sway = 0) {
   // T35g: the NEAR canopy carries the most presence — full greens with a
   // sun highlight on the crown; he passes behind it (drawn after the pet).
+  const SC = seasonColors();
   ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, 15, 2, 6);
   const cx = x + sway;
-  ctx.fillStyle = PAL.G;
+  ctx.fillStyle = SC.canopy;
   ctx.fillRect(cx + 4, 2, 4, 1);
   ctx.fillRect(cx + 3, 3, 6, 1);
   ctx.fillRect(cx + 2, 4, 8, 2);
   ctx.fillRect(cx + 1, 6, 10, 6);
   ctx.fillRect(cx + 2, 12, 8, 3);
-  ctx.fillStyle = "#7aa854";                                    // sun on the crown
+  ctx.fillStyle = SC.canopyHi;                                   // sun on the crown
   ctx.fillRect(cx + 3, 3, 3, 1); ctx.fillRect(cx + 2, 4, 2, 1);
-  ctx.fillStyle = PAL.D;
+  ctx.fillStyle = SC.canopyDark;
   ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1);
 }
 
@@ -1219,14 +1364,33 @@ function drawGarden(ctx, now, lvl) {
   const gx = HOME_W, gw = OUT_W;
   if (gw < 8) return;
   const L = gardenLayout(gw, now);
+  const SC = seasonColors();
   // grass blades on the strip (deterministic pseudo-random)
   for (let x = gx + 2; x < gx + gw - 1; x += 3) {
     const r = Math.abs(Math.sin(x * 12.9898) * 43758.5453) % 1;
-    if (r > 0.45) { ctx.fillStyle = PAL.D; ctx.fillRect(x, 20, 1, 1); }
+    if (r > 0.45) { ctx.fillStyle = SC.grassDark; ctx.fillRect(x, 20, 1, 1); }
   }
   // stone path along the walking line — he strolls over it between rooms
   ctx.fillStyle = "#b8b0a0";
   for (let x = gx + 3; x < gx + gw - 3; x += 5) ctx.fillRect(x, 21, 2, 1);
+  // seasonal layer (env.js): autumn litter and spring volunteers — extra
+  // scenery on top of the existing garden, never a replacement. The weather
+  // system stays authoritative for precipitation; this only tints scenery.
+  const seas = season();
+  if (seas === "autumn") {
+    ctx.fillStyle = "#b06a2a";
+    for (const f of [0.08, 0.24, 0.55, 0.72, 0.9]) ctx.fillRect(gx + Math.round(gw * f), 20, 1, 1);
+    ctx.fillStyle = "#d98e3a";
+    ctx.fillRect(gx + Math.round(gw * 0.4), 20, 1, 1);
+  }
+  if (seas === "spring") {
+    ctx.fillStyle = SC.grassDark;
+    ctx.fillRect(gx + 6, 20, 1, 1); ctx.fillRect(gx + gw - 8, 20, 1, 1);
+    ctx.fillRect(gx + Math.round(gw * 0.33), 20, 1, 1);
+    ctx.fillStyle = PAL.R; ctx.fillRect(gx + 6, 19, 1, 1);
+    ctx.fillStyle = PAL.y; ctx.fillRect(gx + gw - 8, 19, 1, 1);
+    ctx.fillStyle = PAL.v; ctx.fillRect(gx + Math.round(gw * 0.33), 19, 1, 1);
+  }
   // the trees — spread across the width (T29); canopies lean into the wind
   // (T35c); the two edge trees are foreground and draw over him later (T35d)
   const wl = mqReduce.matches ? 0 : windLevel(getWeather());
@@ -1347,6 +1511,34 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillStyle = PAL.w;
     ctx.fillRect(px + 2, 20, 1, 1); ctx.fillRect(px + pondW - 4, 20, 1, 1); // glints
   }
+  // cosmetic garden ornaments (v2 decor) — user-selected, default none.
+  // The birdbath lives on the home floor beside the fishbowl (the garden's
+  // ground line is fully committed at higher levels); the lantern stands in
+  // the tree-3 ↔ tree-4 gap; the chime hangs in the office doorway.
+  const decor = getDecorSelected();
+  if (decor.garden === "garden_bath") {
+    const bx = 38;
+    ctx.fillStyle = PAL.g; ctx.fillRect(bx + 1, 18, 2, 3);   // pedestal
+    ctx.fillStyle = "#8a929c"; ctx.fillRect(bx, 17, 4, 1);   // basin
+    ctx.fillStyle = PAL.u; ctx.fillRect(bx + 1, 17, 2, 1);   // water
+  }
+  if (decor.garden === "garden_lantern" && gw >= 8) {
+    const lx = gx + Math.round(gw * 0.66) - 2;
+    ctx.fillStyle = "#472a12"; ctx.fillRect(lx + 1, 12, 1, 9);  // post
+    const lit = getLighting().lampsOn;
+    ctx.fillStyle = PAL.o; ctx.fillRect(lx, 9, 3, 1);           // cap
+    ctx.fillStyle = lit ? PAL.y : "#6b6a5a"; ctx.fillRect(lx, 10, 3, 2); // glass
+    if (lit) { ctx.globalAlpha = 0.15; ctx.fillStyle = PAL.y; ctx.fillRect(lx - 2, 8, 7, 6); ctx.globalAlpha = 1; }
+  }
+  if (decor.garden === "garden_chime") {
+    const cx2 = officeX() - 5;   // hangs against the dark passage of the office door
+    const sway2 = (!mqReduce.matches && windLevel(getWeather()) >= 1) ? (Math.floor(Date.now() / 700) % 2 ? 1 : 0) : 0;
+    ctx.fillStyle = PAL.y; ctx.fillRect(cx2, 5, 5, 1);          // top bar
+    ctx.fillStyle = PAL.g;
+    ctx.fillRect(cx2 + sway2, 6, 1, 5);
+    ctx.fillRect(cx2 + 2 - sway2, 7, 1, 4);
+    ctx.fillRect(cx2 + 4, 6, 1, 5);
+  }
 }
 
 // level-gated dressing — Lv3-10 dressing tree, gated by level only: the rooms
@@ -1380,11 +1572,15 @@ function drawFurniture(ctx, now, coffee) {
   if (lvl >= 4) drawBookshelf(ctx, 63);
   if (lvl >= 4) drawMemoryBoxes(ctx, sessionCtx.compactions);
   if (lvl >= 8) drawFireplace(ctx, 72, now);
+  if (lvl >= 4) drawWallShelf(ctx);      // cosmetic wall shelf (v2 decor)
+  drawTrophyShelf(ctx);                  // opt-in trophy display (v2 decor)
   // office floor
   drawChairBack(ctx);
   if (lvl >= 2) drawLamp(ctx, lvl);
   if (lvl >= 3) drawSecondMonitor(ctx);
   if (lvl >= 6) drawWaterCooler(ctx, coffeeStandX() + 5, now);
+  drawDeskFan(ctx, now);                 // telemetry furniture: GPU heat
+  drawNetLight(ctx);                     // telemetry furniture: MCP health
 }
 
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
@@ -1412,6 +1608,12 @@ const GLINT_SPOTS = [[9,3],[12,4],[8,4],[11,5],[14,5]];
 // office-only collapse for narrow bands is gone — phones get the full room.
 const SCALE = 4;               // css px per art px
 const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
+// The diorama proper is 22 art px tall; Expanded mode shows extra sky above
+// it (compatible scenery, not a redesign — the rooms keep their coordinates).
+const ROOM_H = CANVAS_H;
+let VIEW_H = CANVAS_H;         // current canvas height in art px (mode-driven)
+const viewOffset = () => VIEW_H - ROOM_H;   // room is bottom-anchored in the view
+const EXPANDED_VIEW_H = 42;    // 168 css px @ SCALE 4 — body.pet-expanded #pet-canvas must match
 const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
 const HOME_W = 88;                   // home room width (fixed)
@@ -1626,6 +1828,21 @@ export function currentScene() {
   return engine ? engine.computeScene(Date.now()) : null;
 }
 
+// Activity summary for the management panel's World tab: scene, idle act,
+// room (home / garden / office) and run state — read-only.
+export function companionActivity() {
+  if (!engine) return null;
+  const now = Date.now();
+  const x = Math.round(engine.xF);
+  const room = x < HOME_W ? "home" : x < officeX() ? "garden" : "office";
+  return {
+    scene: engine.computeScene(now),
+    act: engine.act?.type || null,
+    room,
+    running: engine.agentRunning,
+  };
+}
+
 // Fork beat: he picks a box up and carries it out through the nearest door.
 export function petFork() {
   if (!engine || !companionActive()) return;
@@ -1732,6 +1949,15 @@ class BreadEngine {
     const now = Date.now();
     this.frame = (this.frame || 0) + 1;
 
+    // ambient world life (env.js): rare scheduled events + the first-snow
+    // note. Cheap; runs on the one existing tick — no second timer.
+    const startedEvent = tickEvents(now, { weather: getWeather(), band: getLighting().band });
+    if (startedEvent === "bird") addJournal("event", "A visitor stopped by the garden.");
+    else if (startedEvent === "shootingStar") addJournal("event", "A shooting star crossed the night sky.");
+    if (weatherKind(getWeather()) === "snow" && noteSnow(season())) {
+      addJournal("weather", "First snowfall of the season.");
+    }
+
     // expire timed reactions
     if (this.override && now >= this.override.until) this.override = null;
     if (this.hurry && now >= this.hurryUntil) this.hurry = false;
@@ -1831,6 +2057,7 @@ class BreadEngine {
         this.react("happy", 1600);
         this.emitBubble(pick(["*yawn*", "…ok, up.", "hm. about time."]));
         this.nextActAt = now + 1500;   // something to do, immediately
+        addJournal("act", "Took a well-earned nap.", { minGapSec: 900 });
       }
     } else if (this.napStartedAt) this.napStartedAt = 0;
 
@@ -1907,6 +2134,7 @@ class BreadEngine {
             || (!this.walking && Math.abs(this.xF - sitX()) <= 3)) {
           this.coffee = null; this.coffeeTaken = true;
           this.react("happy", 1600);   // ahh — content face; bubbles stay suppressed mid-run
+          addJournal("act", "Made coffee during a long working session.", { minGapSec: 900 });
         }
       }
     }
@@ -2359,7 +2587,10 @@ class BreadEngine {
   onCompactEnd(aborted) {
     if (this.override?.scene !== "tidy") return;
     this.override = null;
-    if (!aborted) this.react("happy", 1400);   // job done — content face
+    if (!aborted) {
+      this.react("happy", 1400);   // job done — content face
+      addJournal("session", "Helped tidy a cluttered workspace.", { minGapSec: 600 });
+    }
   }
   onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(this.personality.grumbles.smug)); }
 
@@ -2395,8 +2626,9 @@ function initDragToys() {
   const artXY = (e) => {
     const r = canvas.getBoundingClientRect();
     // T27: the view can show a window onto a wider room — add the camera
-    // offset so pointer coords land in room space
-    return [(e.clientX - r.left) / SCALE + CAM_X, (e.clientY - r.top) / SCALE];
+    // offset so pointer coords land in room space; the room is bottom-
+    // anchored, so subtract the sky extension from the vertical coord too
+    return [(e.clientX - r.left) / SCALE + CAM_X, (e.clientY - r.top) / SCALE - viewOffset()];
   };
   canvas.addEventListener("pointerdown", (e) => {
     if (!engine || !companionActive()) return;
@@ -2455,6 +2687,8 @@ function furnitureHitZone(ax, ay) {
   if (lvl >= 6 && inZ(52, 15, 61, 20)) return "tv";
   if (lvl >= 8 && inZ(72, 14, 82, 21)) return "fire";
   if (lvl >= 6 && inZ(ox + 21, 14, ox + 28, 21)) return "cooler";
+  if (inZ(ox + 1, 11, ox + 6, 21)) return "fan";     // telemetry furniture
+  if (inZ(ox + 18, 3, ox + 23, 8)) return "net";     // telemetry furniture
   return null;
 }
 function furnitureTap(ax, ay) {
@@ -2513,6 +2747,9 @@ function furnitureTap(ax, ay) {
       }
     }
   }
+  // The management panel (World tab) listens for taps so it can show what the
+  // object is reporting — existing click/drag behaviour is untouched.
+  window.dispatchEvent(new CustomEvent("piweb-furniture", { detail: { zone, ax, ay } }));
 }
 
 // ---------- rendering ----------
@@ -2544,6 +2781,10 @@ function syncStageWidth() {
   if (!stageEl || !canvas) return;
   const w = Math.max(CANVAS_W, Math.floor(stageEl.clientWidth / SCALE));
   if (w !== ART_W) { ART_W = w; canvas.width = ART_W; }
+  // display mode drives the view height: Expanded shows extra sky above the
+  // room (bottom-anchored); Compact and Focus keep the original 22px strip
+  const h = getPetMode() === "expanded" ? EXPANDED_VIEW_H : ROOM_H;
+  if (h !== VIEW_H) { VIEW_H = h; canvas.height = VIEW_H; }
   // T27: wide bands stretch the garden; narrow bands keep the rooms at full
   // size (OUT_MIN) and let the camera pan
   OUT_W = Math.max(OUT_MIN, ART_W - HOME_W - OFFICE_W);
@@ -2556,11 +2797,13 @@ function render() {
   if (!ctx || !engine) return;
   const now = Date.now();
   const scene = engine.computeScene(now);
-  ctx.clearRect(0, 0, ctx.canvas.width, CANVAS_H);
+  ctx.clearRect(0, 0, ctx.canvas.width, VIEW_H);
   // T27: the room draws in room coordinates; when it's wider than the view
-  // (narrow bands) the camera offset scrolls it
+  // (narrow bands) the camera offset scrolls it. The room is bottom-anchored:
+  // in Expanded mode the extra height above is sky (drawSkyExtension).
   ctx.save();
-  ctx.translate(-Math.round(CAM_X), 0);
+  ctx.translate(-Math.round(CAM_X), viewOffset());
+  drawSkyExtension(ctx, now);
   const furnCoffee = engine.coffee ?? (engine.act?.type === "coffeeBreak" ? engine.act : null);
   drawFurniture(ctx, now, furnCoffee); // the room first: floor, windows, dressing — he walks in front
   drawClutter(ctx, now);        // T36: a full context window messes the room up
@@ -2761,7 +3004,98 @@ function render() {
     ctx.fillRect(Math.round(z.x), Math.round(z.y), 1, 1);
     ctx.fillRect(Math.round(z.x) + 1, Math.round(z.y), 1, 1);
   }
+
+  // time-of-day wash (env.js) — source-atop tints only the pixels already
+  // drawn, so transparent stays transparent and the page chrome is untouched
+  const light = getLighting();
+  if (light.tint.a > 0) {
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.fillStyle = `rgba(${light.tint.r},${light.tint.g},${light.tint.b},${light.tint.a})`;
+    ctx.fillRect(Math.round(CAM_X), -viewOffset(), ART_W, VIEW_H);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  // rare ambient events (env.js): bird, shooting star, autumn leaves
+  drawAmbientEvents(ctx, now);
   ctx.restore();
+}
+
+// ---------- environment scenery (env.js) ----------
+// Extra sky above the room when Expanded mode makes the view taller than the
+// diorama: stepped pixel bands per time-of-day, stars and a moon at night.
+// Compact mode (view == room) draws nothing here — the strip is untouched.
+function drawSkyExtension(ctx, now) {
+  const off = viewOffset();
+  if (off <= 0) return;
+  const light = getLighting();
+  const x0 = Math.round(CAM_X), w = ART_W;
+  const SKY = {
+    morning: ["#3a4a6e", "#8a6a72", "#d99a62"],
+    day: ["#7aa8d0", "#9cc2e0"],
+    evening: ["#2e2444", "#7a4440", "#c9784a"],
+    night: ["#0a0e22", "#131a34"],
+  };
+  const cols = SKY[light.band];
+  const bh = Math.ceil(off / cols.length);
+  for (let i = 0; i < cols.length; i++) {
+    ctx.fillStyle = cols[i];
+    ctx.fillRect(x0, -off + i * bh, w, bh);
+  }
+  if (light.band === "night" || light.band === "evening") {
+    ctx.fillStyle = PAL.w;
+    for (const [sx, sy] of [[6, 3], [14, 6], [22, 2], [30, 7], [38, 4], [46, 6], [54, 2], [62, 5], [70, 3], [78, 7]]) {
+      if (sx < w - 2 && ((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(x0 + sx, -off + sy, 1, 1);
+    }
+    ctx.fillStyle = PAL.w;                                  // moon
+    ctx.fillRect(x0 + w - 14, -off + 3, 3, 3);
+    ctx.fillStyle = light.band === "night" ? "#131a34" : "#2e2444";
+    ctx.fillRect(x0 + w - 14, -off + 3, 1, 1);              // crescent bite
+  }
+}
+
+// The rare ambient events, drawn over the garden: a bird hops across on
+// daylight visits, a shooting star streaks the upper band at night, and
+// autumn lets a few leaves drift down. All scheduled + cooldown-gated in
+// env.js — this only renders whatever is currently active.
+function drawAmbientEvents(ctx, now) {
+  const gx = HOME_W, gw = OUT_W;
+  const reduce = mqReduce.matches;
+  const bird = getEvent("bird");
+  if (bird.until > now && gw >= 8) {
+    const p = Math.min(1, (now - bird.startAt) / bird.dur);
+    const bx = Math.round(gx + 2 + p * (gw - 8));
+    // reduced motion: the visitor stands still rather than hopping
+    const by = Math.round(19 - (reduce ? 0 : Math.abs(Math.sin(p * Math.PI * 6)) * 2));
+    ctx.fillStyle = "#3a3f47";
+    ctx.fillRect(bx, by, 3, 2);          // body
+    ctx.fillRect(bx + 2, by - 1, 2, 1);  // head
+    ctx.fillStyle = PAL.f;
+    ctx.fillRect(bx + 4, by - 1, 1, 1);  // beak
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(bx + 3, by - 1, 1, 1);  // eye
+  }
+  const star = getEvent("shootingStar");
+  if (star.until > now) {
+    const p = reduce ? 0.5 : (now - star.startAt) / star.dur;
+    const sx = Math.round(HOME_W + gw * 0.15 + p * gw * 0.6);
+    const sy = Math.round(-viewOffset() + 2 + p * 5);
+    ctx.fillStyle = PAL.w;
+    ctx.fillRect(sx, sy, 1, 1);
+    ctx.fillStyle = "rgba(255,255,255,.5)";
+    ctx.fillRect(sx - 1, sy - 1, 1, 1);
+    ctx.fillRect(sx - 2, sy - 2, 1, 1);
+  }
+  const leaves = getEvent("leafFall");
+  if (leaves.until > now && gw >= 8 && !reduce) {
+    const p = (now - leaves.startAt) / leaves.dur;
+    const cols = ["#b06a2a", "#d98e3a", "#8a5a28"];
+    for (let i = 0; i < 3; i++) {
+      const lx = gx + 6 + ((i * 37 + Math.floor(p * 30)) % Math.max(1, gw - 12));
+      const ly = 2 + ((p * 16 + i * 0.31) % 17);
+      ctx.fillStyle = cols[i % 3];
+      ctx.fillRect(Math.round(lx) + (Math.floor(p * 8 + i) % 2), Math.round(ly), 1, 1);
+    }
+  }
 }
 
 // what's on the monitor: the screen reflects whatever the bread is doing —
@@ -2903,6 +3237,7 @@ export function companionActive() {
 }
 function applyCompanion() {
   document.body.classList.toggle("bread-on", companionActive());
+  window.dispatchEvent(new CustomEvent("piweb-bread", { detail: companionActive() }));
 }
 export function setBreadEnabled(on) {
   try { localStorage.setItem(BREAD_KEY, on ? "1" : "0"); } catch {}
@@ -2931,6 +3266,15 @@ export function initPet() {
   bubbleEl = el("div", "pet-bubble");
   stageEl.appendChild(canvas);
   stageEl.appendChild(bubbleEl);
+  // discreet expand control (compact mode): grows the strip into the expanded
+  // world + management panel. Keyboard-accessible button, hidden when expanded.
+  const expandBtn = el("button", null, "⤢ expand");
+  expandBtn.id = "pet-expand-btn";
+  expandBtn.type = "button";
+  expandBtn.title = "Expand the companion world";
+  expandBtn.setAttribute("aria-label", "Expand companion world");
+  expandBtn.onclick = () => setPetMode("expanded");
+  stageEl.appendChild(expandBtn);
   row.appendChild(stageEl);
 
   // The stage band sits directly above #composer-row: the composer's top edge
@@ -2947,6 +3291,17 @@ export function initPet() {
   engine.start();
   render();
   window.__bread = engine; // dev/testing hook: drive scenes from the console
+
+  // Display mode (petmode.js): Expanded grows the view + management panel;
+  // Focus hides the diorama and suspends the engine — state, XP and position
+  // are untouched, and restoring is instant. One engine, one loop, always.
+  window.addEventListener("piweb-petmode", (e) => {
+    syncStageWidth();
+    if (!engine) return;
+    const m = e.detail || getPetMode();
+    if (m === "focus") engine.stop();
+    else { engine.start(); render(); }
+  });
 }
 
 /** Single entry point for SSE events (called from events.js handleEvent). */

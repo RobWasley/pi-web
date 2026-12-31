@@ -40,6 +40,39 @@ your sessions, your skills.
   capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles), the
   furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
+- **Companion display modes** (Settings → Appearance → Companion view, per browser):
+  - **Compact** (default) — the classic ~88px strip above the composer, with a discreet expand control
+  - **Expanded** — the strip grows into a taller world (extra sky above the rooms, same coordinates,
+    same single engine and character position) plus the management panel below it
+  - **Focus** — the diorama hides and the conventional busy-status line returns; the companion's
+    state, XP and position are preserved and the engine is suspended, so restoring is instant
+- **Companion management panel** (Expanded mode): **World** (current activity, room, time of day,
+  weather, season, a lighting preview, server health, and click-a-furniture details), **Decor**
+  (unlocked cosmetics: rugs, lamps, plants, shelf items, garden ornaments, trophy display),
+  **Trophies** (the existing level/rank/XP/achievement state — reused, never a second progression
+  system) and **Journal** (a bounded, clearable activity log). The sidebar level indicator opens
+  the panel directly
+- **Day/night & seasons**: time-of-day lighting on the companion canvas only (morning sunlight,
+  warm evenings, night tint, lamps and windows lighting up, moon and stars in the expanded sky),
+  seasonal garden tints (spring flowers, autumn leaves, winter greens) layered over the existing
+  artwork. The weather system stays authoritative for precipitation — season never makes it snow.
+  Rare ambient events (a garden bird, a shooting star, drifting autumn leaves) come with cooldowns
+- **Server telemetry** (read-only, `/api/telemetry`): GPU utilisation/temperature/memory via a
+  fixed `nvidia-smi` query, CPU and memory from `/proc`, and the number of active agent runs —
+  cached server-side (15s) so many browsers never trigger repeated hardware queries. Represented
+  in the world by a desk fan (spins with GPU heat, with hysteresis so it never flickers) and a
+  network light. **Limitations, by design**: MCP connection health is reported as *unknown* (the
+  SDK doesn't expose it), CPU is unknown until the second sample, and a machine without
+  nvidia-smi simply shows "unavailable" — nothing is ever invented. Telemetry failure never
+  interrupts chat or the companion
+- **Cosmetic unlocks**: permanent decorations gate on the levels and achievements you already
+  earn (no currency, no purchases, no new grind). Session comfort upgrades stay session-scoped;
+  cosmetics belong to the companion across sessions. Existing progression is preserved by a
+  versioned localStorage migration (v1 → v2), and multi-tab guards keep stale tabs from
+  overwriting newer progress
+- **Journal**: deterministic, template-generated entries from real events (coffee runs, naps,
+  compactions, level-ups, achievements, first snowfall, decor changes, ambient events) — never an
+  LLM, never conversation contents. Bounded at 60 entries, clearable without touching progression
 - **Real weather in the garden**: Open-Meteo current conditions, fetched browser-side and cached
   30 minutes — no key, silent offline. The place is yours to choose in Settings (geocoded on
   save; Gloucester by default): rain, snow, frost and wind dress the garden; the page backdrop is
@@ -102,10 +135,30 @@ Adjust the `ExecStart` node path if `node` isn't on systemd's PATH (see the comm
 
 ## Development
 
-- `npm run probe` — `scripts/probe.mjs` boots a throwaway server on a spare port, drives headless
-  Chrome through the companion's regression suite (weather rendering, sleep cycle, idle acts,
-  doorways, trees, memory shelves, achievements, clickable furniture) and exits non-zero on any
-  failure. Frontend-only changes need no server restart; the suite starts its own instance.
+- `npm run probe` — `scripts/probe.mjs` boots a throwaway server on a spare port (isolated agent
+  dir, disposable sessions — production sessions are never touched), drives headless Chrome
+  through the companion's regression suite and exits non-zero on any failure. The suite covers the
+  original mechanics (sleep cycle, idle acts, doorways, trees, memory shelves, achievements,
+  clickable furniture, level-up pop-in), weather rendering, the companion-evolution layer (display
+  modes and state preservation, lighting previews, weather×lighting combos, seasonal palette,
+  ambient events, decor unlocks, achievement persistence, journal retention, telemetry endpoint
+  and furniture taps, multi-tab sync, sprite round-trip), mobile overflow in both compact and
+  expanded modes, Pet Studio compatibility and console cleanliness. Deterministic where it can be:
+  seeded weather, pinned lighting preview, simulated clocks for event scheduling. Frontend-only
+  changes need no server restart; the suite starts its own instance.
+
+### Companion browser-local state
+
+Everything the companion adds is per-browser localStorage, versioned and migration-guarded:
+
+| Key | Contents |
+|---|---|
+| `piweb-game` | progression + achievements + decor selections (v2; v1 migrates on load) |
+| `piweb-pet-mode` | display mode: `compact` / `expanded` / `focus` |
+| `piweb-bread`, `piweb-bread-sprite`, `piweb-bread-personality` | companion on/off, custom body, personality |
+| `piweb-journal` | bounded activity journal (60 entries) |
+| `piweb-weather`, `piweb-weather-loc` | garden weather cache + chosen place |
+| `piweb-telemetry-cache` | last telemetry reading (offline fallback) |
 
 ## Configuration
 

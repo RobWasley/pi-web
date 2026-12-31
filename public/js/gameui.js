@@ -5,6 +5,9 @@ import { $, el } from "./dom.js";
 import { isPixelMode } from "./pixel.js";
 import { getGameState, xpProgress, rankName, getAchievements, flameGrid } from "./game.js";
 import { sndClick, sndLevelUp, sndAchievement, sndStreak } from "./sound.js";
+import { companionActive } from "./pet.js";
+import { setPetMode } from "./petmode.js";
+import { openPanelTab } from "./petpanel.js";
 
 let hud, hudFill, hudLabel, overlay, panel;
 let hudFlame, hudFlameCanvas, hudFlameCount, hudFlameTier = null;
@@ -33,7 +36,7 @@ function onXp(e) {
 
 // ---- badges: 8×8 char-art grids rendered to canvas (T9) ----
 const BADGE_PAL = { o: "#10121f", b: "#00e436", w: "#ffec27", p: "#ff77a8", c: "#29adff" };
-function drawBadge(grid, px) {
+export function drawBadge(grid, px) {
   const cv = document.createElement("canvas");
   cv.width = 8; cv.height = 8;
   cv.className = "game-badge";
@@ -141,7 +144,16 @@ function buildHud() {
   bar.appendChild(hudFill);
   hudLabel = el("span", "hud-label");
   hud.append(hudFlame, bar, hudLabel);
-  hud.onclick = () => { sndClick(); openGameModal(); };
+  hud.onclick = () => {
+    sndClick();
+    // The sidebar level indicator is the convenient door into the companion
+    // management experience (Expanded mode ▸ Trophies). With the companion
+    // off it falls back to the plain status sheet.
+    if (isPixelMode() && companionActive()) {
+      setPetMode("expanded");
+      openPanelTab("trophies");
+    } else openGameModal();
+  };
   const footer = $("#sidebar-footer");
   footer.insertBefore(hud, footer.firstChild);
 }

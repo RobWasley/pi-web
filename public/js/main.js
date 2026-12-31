@@ -21,6 +21,9 @@ import { viewerExit } from "./viewer.js";
 import { initMetrics, closeMetrics } from "./metrics.js";
 import { initSettings, closeSettings } from "./settings.js";
 import { initPet } from "./pet.js";
+import { initPetMode } from "./petmode.js";
+import { initTelemetry } from "./telemetry.js";
+import { initPetPanel } from "./petpanel.js";
 import { initPixel } from "./pixel.js";
 import { initGameUI, closeGameModal } from "./gameui.js";
 
@@ -75,7 +78,10 @@ function main() {
   initComposer();
   initMetrics();
   initSettings();
+  initPetMode(); // body.pet-* classes land before the companion builds itself
   initPet();
+  initTelemetry();
+  initPetPanel();
   initGameUI();
   initGlobalUI();
 

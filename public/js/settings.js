@@ -6,6 +6,7 @@ import { $, el } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
 import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
+import { getPetMode, setPetMode } from "./petmode.js";
 import { resetGame } from "./game.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
 import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
@@ -57,6 +58,15 @@ async function openSettings() {
     breadCb.onchange = () => setBreadEnabled(breadCb.checked);
     pixelOnly.appendChild(settingsRow("Companion", breadCb));
     pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
+    // Companion display mode: compact strip / expanded world + panel / focus
+    const modeSel = el("select");
+    for (const [v, label] of [["compact", "Compact strip"], ["expanded", "Expanded world"], ["focus", "Focus (hide)"]]) {
+      const o = el("option", null, label); o.value = v; modeSel.appendChild(o);
+    }
+    modeSel.value = getPetMode();
+    modeSel.onchange = () => setPetMode(modeSel.value);
+    pixelOnly.appendChild(settingsRow("Companion view", modeSel));
+    pixelOnly.appendChild(el("div", "set-note", "How much screen the diorama takes: the compact strip, the expanded world with its management panel, or focus mode — which hides the companion and restores the busy-status line while keeping all progress. Saved per browser."));
     // T35d: the garden's weather follows a place you choose (Open-Meteo,
     // geocoded on save; London until then)
     const locInput = el("input");
