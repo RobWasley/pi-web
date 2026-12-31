@@ -13,11 +13,9 @@ function refreshNotifyBtn() {
   b.setAttribute("aria-pressed", app.notifyEnabled ? "true" : "false");
 }
 
-export function runFinishedNotify() {
-  const title = $("#session-title").textContent || "Pi Web";
-  if (!("Notification" in window)) return;
+export function runFinishedNotify(title = $("#session-title").textContent || "Pi Web") {
   try {
-    if (Notification.permission === "granted") new Notification("Pi finished", { body: title });
+    if ("Notification" in window && Notification.permission === "granted") new Notification("Pi finished", { body: title });
   } catch { /* non-fatal */ }
   if (!document.hidden) return;
   document.title = "✓ Pi finished";

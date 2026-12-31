@@ -132,7 +132,7 @@ async function openSettings() {
     mcp.appendChild(note);
     const wrap = el("div", "set-mcp-list");
     const all = s.mcp.available ?? [];
-    const selected = s.mcp.servers.length ? new Set(s.mcp.servers) : new Set(all); // empty config = all
+    const selected = new Set(s.mcp.selected ?? all); // null = all of them
     for (const name of all) {
       const l = el("label", "set-mcp-item");
       const cb = el("input"); cb.type = "checkbox"; cb.checked = selected.has(name); cb.dataset.server = name;
@@ -143,6 +143,14 @@ async function openSettings() {
     if (!all.length) wrap.appendChild(el("div", "set-note", "No servers in mcp.json"));
     mcp.appendChild(wrap);
     body.appendChild(mcp);
+
+    // --- access ---
+    const access = settingsSection("Access");
+    const hosts = el("input"); hosts.id = "set-hosts"; hosts.placeholder = "e.g. pi.example.net";
+    hosts.value = s.server.allowedHosts.join(", ");
+    access.appendChild(settingsRow("Extra addresses", hosts));
+    access.appendChild(el("div", "set-note", "IP addresses and local names always work. If you reach Pi Web by another name, such as through a proxy, list it here (commas between names). Anything else is refused, so other websites can't use your browser to reach Pi."));
+    body.appendChild(access);
 
     // --- service actions ---
     const svc = settingsSection("Service");
@@ -166,6 +174,8 @@ async function openSettings() {
       reloadBtn.disabled = restartBtn.disabled = false;
     };
     restartBtn.onclick = async () => {
+      const running = (await api("/api/health").catch(() => null))?.running ?? 0;
+      if (running && !confirm(`${running} run${running === 1 ? " is" : "s are"} still going and will be stopped.\n\nRestart anyway?`)) return;
       reloadBtn.disabled = restartBtn.disabled = true;
       try {
         await api("/api/restart", { method: "POST" });
@@ -226,6 +236,7 @@ async function saveSettings() {
     if (Object.keys(aliases).length) body.hints = { aliases };
     body.defaults = { model: $("#set-default-model").value, thinkingLevel: $("#set-default-thinking").value };
     body.uploads = { imageCapMB: Number($("#set-image-cap").value) || 2 };
+    body.server = { allowedHosts: $("#set-hosts").value.split(/[\s,]+/).filter(Boolean) };
     body.mcp = { servers: [...$("#settings-body").querySelectorAll(".set-mcp-item input:checked")].map((cb) => cb.dataset.server) };
     const resp = await api("/api/settings", {
       method: "POST", headers: { "Content-Type": "application/json" },

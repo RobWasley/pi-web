@@ -5,6 +5,8 @@
   "main": "server.mjs",
   "scripts": {
     "start": "node server.mjs",
+    "test": "node scripts/chat-test.mjs && node scripts/probe.mjs",
+    "test:chat": "node scripts/chat-test.mjs",
     "probe": "node scripts/probe.mjs"
   },
   "engines": {

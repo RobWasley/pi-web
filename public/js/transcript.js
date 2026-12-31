@@ -80,6 +80,7 @@ function renderBlock(container, block) {
     d.appendChild(ts);
     addBlockExpand(d);
     const body = el("div", "body");
+    body.dataset.call = block.id;
     body.appendChild(el("div", "details-args", args.length > 1500 ? args.slice(0, 1500) + "…" : args));
     if (result) {
       const text = (result.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n");
@@ -87,7 +88,8 @@ function renderBlock(container, block) {
       div.innerHTML = linkifyImagePaths(escapeHtml(result.isError ? "ERROR:\n" + text : text));
       body.appendChild(div);
     } else {
-      body.appendChild(el("div", null, "(no result recorded)"));
+      // joined mid-run: it's still going, and events.js fills this in
+      body.appendChild(app.state?.busy && !app.viewerMode ? el("div", "result running", "running") : el("div", null, "(no result recorded)"));
     }
     d.appendChild(body);
     container.appendChild(d);
@@ -347,6 +349,9 @@ export function addErrorWithRetry(msg) {
 export async function syncUserEntryIds() {
   try {
     const st = await api("/api/state");
+    // The run added messages this page only drew. Keep our copy current: export,
+    // cancelling an edit and tool results all read from it.
+    if (app.state && st.sessionId === app.state.sessionId && !st.busy) app.state.messages = st.messages;
     const users = st.messages.filter((m) => m.role === "user");
     const wraps = [...messagesEl.querySelectorAll(".msg.user")];
     if (wraps.length !== users.length) return;

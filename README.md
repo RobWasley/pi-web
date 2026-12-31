@@ -11,7 +11,12 @@ your sessions, your skills.
 
 - **Per-client sessions**: every browser gets its own active session — phone and laptop don't
   fight over one conversation. Tabs of the same browser share a session (like ChatGPT tabs).
-  Sessions are created lazily, so booting the server opens no session files
+  Sessions are created lazily, so booting the server opens no session files, and each browser gets
+  its own session back after a restart
+- **Background runs**: switch to another session or start a new chat and the run carries on. The
+  sidebar marks it running, then done or failed, and a note offers to take you back to it
+- **Pick it up on another device**: opening a session that another browser has open asks first, then
+  moves it over live, run and all. A session file is never open twice, which is what corrupts them
 - **Chat** with streaming responses, syntax-highlighted markdown (highlight.js), collapsible
   thinking blocks and tool calls, copy-as-Markdown on replies
 - **Sessions**: sidebar list with date grouping (Today / Yesterday / Earlier), full-transcript
@@ -94,13 +99,15 @@ your sessions, your skills.
   (requires the bundled codemode extension, which is wired on by default); the ⚙ settings page
   selects which servers each session loads
 - **Settings page**: ⚙ in the topbar edits `~/.pi/agent/piweb.yaml` — Telegram, model/thinking
-  defaults, MCP selection, upload caps — plus service Reload/Restart buttons
+  defaults, MCP selection, upload caps, extra addresses — plus service Reload/Restart buttons
 - **Mobile-friendly**: collapsible sidebar, scroll affordances
 
 ## Telegram bridge (optional)
 
 pi-web includes a Telegram bridge in-tree — enable it in **Settings → Telegram** with your bot
-token and your Telegram user id (`allowedUserId`; without it the bridge ignores everyone). One
+token and your Telegram user id (`allowedUserId`;
+leave it at 0 and the bridge pairs with
+the **first** person to message the bot, so set it). One
 service then serves both the web UI and Telegram:
 
 - Chat with Pi from Telegram; bridge sessions live under a separate `sessions/telegram/` dir and
@@ -144,6 +151,13 @@ Adjust the `ExecStart` node path if `node` isn't on systemd's PATH (see the comm
 
 ## Development
 
+`server.mjs` is the HTTP API, `live.mjs` owns open sessions (one file, one live session, handed
+between clients), `guard.mjs` decides who may call, `config.mjs` is `piweb.yaml`. `npm test` runs
+both suites:
+
+- `npm run test:chat` — `scripts/chat-test.mjs` runs a throwaway server against a fake model on
+  localhost, so real runs go end to end with no tokens spent: sending, tools, edit, fork, rename,
+  delete, background runs, moving sessions between devices, unsafe replies, request checks, settings
 - `npm run probe` — `scripts/probe.mjs` boots a throwaway server on a spare port (isolated agent
   dir, disposable sessions — production sessions are never touched), drives headless Chrome
   through the companion's regression suite and exits non-zero on any failure. The suite covers the
@@ -187,6 +201,14 @@ surface (pi's tools, including bash, plus whatever MCP servers you have configur
 for a trusted LAN, exactly like sitting at the machine's terminal.
 
 **Never expose it to the internet** without putting proper authentication and TLS in front of it.
+
+What it does protect against is your own browser being used against you:
+
+- requests sent by pages on other websites are refused
+- it only answers to IP addresses, local names (`pi`, `pi.local`, `.lan`, `.home.arpa`, `.ts.net` …)
+  and names you list. **Behind a proxy with its own domain?** Add it under Settings → Access, or as
+  `server.allowedHosts` in `piweb.yaml`
+- replies are sanitised (DOMPurify) and a Content-Security-Policy stops any script that isn't ours
 
 ## Notes
 

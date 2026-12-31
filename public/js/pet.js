@@ -4256,3 +4256,10 @@ export function petSync(busy) {
   }
   synced = true;
 }
+
+// Another session finished in the background: post for him.
+export function petPost() {
+  if (!engine || !companionActive()) return;
+  engine.wake();
+  engine.emitBubble(pick(["post's here.", "letter for you.", "that other one's done."]));
+}

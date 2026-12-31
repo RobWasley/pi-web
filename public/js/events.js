@@ -16,6 +16,10 @@ import { applyState } from "./apply.js";
 import { todoEvent, hideTodosOnSettle } from "./todos.js";
 import { gameTurnSettled, gameToolDone } from "./game.js";
 import { petEvent } from "./pet.js";
+import { setActivity, backgroundDone } from "./activity.js";
+import { toast } from "./toast.js";
+import { currentTitle } from "./chips.js";
+import { renderSidebar } from "./sidebar.js";
 
 function startLiveAssistant() {
   app.live = {
@@ -36,6 +40,20 @@ function ensureTextEl() {
   }
   return app.live.textEl;
 }
+
+// Opened a session mid-reply: draw what's been written so far, then the live
+// events carry on from there.
+export function resumeLive(partial) {
+  if (!partial) return;
+  startLiveAssistant();
+  const text = (partial.content ?? []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  if (!text) return;
+  const t = ensureTextEl();
+  t.dataset.buf = text;
+  renderMarkdown(t, text);
+}
+
+const toolBody = (id) => app.live?.toolEls?.[id] ?? messagesEl.querySelector(`[data-call="${CSS.escape(id)}"]`);
 
 // With tail on, pin every open block's scroll container to its newest output
 // (see applyTailScroll); d0Open = the block's details element is open
@@ -141,7 +159,7 @@ export function handleEvent(ev) {   // exported for the regression suite
       break;
     }
     case "tool_execution_update": {
-      const body = app.live?.toolEls?.[ev.toolCallId];
+      const body = toolBody(ev.toolCallId);
       if (!body) break;
       const r = body.querySelector(".result");
       if (r && ev.partialResult !== undefined) {
@@ -156,7 +174,7 @@ export function handleEvent(ev) {   // exported for the regression suite
     case "tool_execution_end": {
       todoEvent(ev); // todo tool also feeds the sticky widget above the composer
       gameToolDone(); // gamification: +XP per completed tool call
-      const body = app.live?.toolEls?.[ev.toolCallId];
+      const body = toolBody(ev.toolCallId);
       if (!body) break;
       body.querySelectorAll(".running").forEach((n) => n.classList.remove("running"));
       const r = body.querySelector(".result");
@@ -202,7 +220,15 @@ export function handleEvent(ev) {   // exported for the regression suite
 }
 
 // ---------- SSE ----------
+// Tells the server this page is awake, so a sleeping device doesn't keep a
+// session to itself. If the server had let go of us, catch up.
+async function ping() {
+  try { if (!(await api("/api/ping", { method: "POST" })).ok) applyState(await api("/api/state")); } catch { /* offline */ }
+}
+
 export function connectSSE() {
+  setInterval(ping, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) ping(); });
   const es = new EventSource(`/api/events?cid=${encodeURIComponent(clientId)}`);
   let opened = false;
   es.onopen = () => {
@@ -213,12 +239,20 @@ export function connectSSE() {
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "event") handleEvent(msg.event);
+    else if (msg.type === "activity") setActivity(msg.activity);
+    else if (msg.type === "background") backgroundDone(msg);
+    else if (msg.type === "sessions" && app.state) {
+      app.state.sessions = msg.sessions;
+      app.state.sessionName = msg.sessionName;
+      if (!app.viewerMode) { renderSidebar(); $("#session-title").textContent = currentTitle(); }
+    }
     else if (msg.type === "switched") {
       if (msg.state?.sessionId !== app.state?.sessionId) app.compactionNote = null; // real session switch
       app.live = null;
       app.queuedPrompts = []; // the new session's queue is unknown; drop the local mirror
       renderQueue();
       applyState(msg.state);
+      if (msg.notice) toast(msg.notice, { ms: 15000 });
       // Edit & resend: server branches the tree, then carries the new user text
       if (msg.branchUser) {
         addMessage("user", [{ type: "text", text: msg.branchUser }], { ts: new Date().toISOString() });

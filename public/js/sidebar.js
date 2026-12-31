@@ -5,6 +5,8 @@ import { $, el, svgIcon, sessionListEl } from "./dom.js";
 import { app } from "./store.js";
 import { api } from "./api.js";
 import { openViewer, viewerExit } from "./viewer.js";
+import { openSession } from "./activity.js";
+import { toast } from "./toast.js";
 import { currentScene } from "./pet.js";
 
 let sessionFilter = "";
@@ -60,6 +62,13 @@ function setSceneGlyph(span, scene) {
 function setFreshGlyph(span, s) {
   span.className = "sess-glyph";
   span.textContent = "";
+  const { running, finished } = app.state.activity ?? {};
+  if (running?.includes(s.id)) { span.classList.add("sg-run"); span.textContent = "●"; span.title = "Running in the background"; return; }
+  if (finished?.[s.id]) {
+    const bad = finished[s.id] === "error";
+    span.classList.add(bad ? "sg-bad" : "sg-done"); span.textContent = bad ? "✗" : "✓";
+    span.title = bad ? "Hit an error while you were elsewhere" : "Finished while you were elsewhere"; return;
+  }
   const dt = s.modified ? Date.now() - new Date(s.modified).getTime() : Infinity;
   if (dt < 3600e3) { span.classList.add("sg-fresh"); span.textContent = "●"; span.title = "Active recently"; }
   else if (dt < 86400e3) { span.classList.add("sg-old"); span.textContent = "●"; span.title = "Active earlier today"; }
@@ -127,10 +136,13 @@ export function renderSidebar() {
       ren.onclick = async (ev) => {
         ev.stopPropagation();
         const name = prompt("Session name:", s.name || s.firstMessage || "");
-        if (name?.trim()) await api("/api/sessions/rename", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name }),
-        });
+        if (!name?.trim()) return;
+        try {
+          await api("/api/sessions/rename", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: s.id, name }),
+          });
+        } catch (err) { toast(`Rename failed: ${err.message}`, { kind: "error" }); }
       };
       const del = el("button");
       del.title = "Delete";
@@ -145,7 +157,7 @@ export function renderSidebar() {
           // Held open by another client (a tab on a phone/other browser). Offer a
           // force delete: the server tears that holder's session down first.
           if (err.body?.conflict === "holder" && confirm(
-            `${err.message} (${err.body.holder?.busy ? "running" : "connected"}).\n\nForce delete anyway? That client loses the session and its in-flight run.`)) {
+            `${err.message} .\n\nDelete it anyway?${err.body.holder?.busy ? " Its run will be stopped." : ""}`)) {
             try {
               await api(`/api/sessions/${s.id}?force=1`, { method: "DELETE" });
             } catch (err2) { alert(`Delete failed: ${err2.message}`); }
@@ -159,11 +171,7 @@ export function renderSidebar() {
     item.appendChild(actions);
     item.onclick = () => {
       if (isLiveBridge) { openViewer(s); return; } // read-only view, no second session object
-      viewerExit(); // leaving a read-only view back into normal mode
-      api("/api/sessions/open", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: s.path }),
-      });
+      if (s.id !== app.state.sessionId || app.viewerMode) openSession(s.path);
       if (innerWidth <= 700) setSidebar(true); // mobile: tuck sidebar away after picking
     };
     sessionListEl.appendChild(item);
@@ -210,7 +218,10 @@ export function initSidebar() {
 
   $("#tab-web").onclick = () => setSidebarTab("web");
   $("#tab-telegram").onclick = () => setSidebarTab("telegram");
-  $("#new-chat").onclick = () => { viewerExit(); api("/api/sessions/new", { method: "POST" }); };
+  $("#new-chat").onclick = () => {
+    viewerExit();
+    api("/api/sessions/new", { method: "POST" }).catch((e) => toast(`New chat failed: ${e.message}`, { kind: "error" }));
+  };
   $("#sidebar-toggle").onclick = () => setSidebar(!document.body.classList.contains("sidebar-hidden"));
   $("#sidebar-close").onclick = () => setSidebar(true);
 

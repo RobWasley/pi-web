@@ -115,7 +115,7 @@ function confetti() {
 
 function onAchievement(e) {
   const a = getAchievements().find((x) => x.id === e.detail.id);
-  if (!a) return;
+  if (!a || !isPixelMode()) return;   // progress still counts, quietly
   showToast("ACHIEVEMENT UNLOCKED", `${a.name} — ${a.desc}`, "ach", a.grid);
   if (a.id.startsWith("streak_")) { confetti(); sndStreak(); }
   else sndAchievement();

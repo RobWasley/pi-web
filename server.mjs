@@ -1,15 +1,17 @@
 // Pi Web — LAN-only ChatGPT-style front end for Pi (pi-coding-agent SDK, in-process)
-// Spec: vault projects/pi-web.md. Deliberately boring: Node 22 + Express 5, no build step.
+// Deliberately boring: Express 5, no build step. live.mjs = open sessions, guard.mjs = who may call.
 import express from "express";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync, statSync, readdirSync } from "node:fs";
-import { join, basename, dirname } from "node:path";
+import { join, basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
-import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, CONFIG_PATH } from "./config.mjs";
+import { getCfg, saveCfg, sanitizeForApi, writeTelegramSidecar, setSdkDir, mcpSelection, CONFIG_PATH } from "./config.mjs";
+import { guard, hostAllowed } from "./guard.mjs";
+import { LiveSession, allLive, liveFor, inTurn, claimChildren } from "./live.mjs";
 import { getTelemetry } from "./telemetry.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -57,8 +59,9 @@ try {
 // extension instead (additionalExtensionPaths; the SDK's loader handles the TS
 // file and its @sinclair/typebox / @mariozechner/* virtual modules).
 function makeMcpExtension() {
-  const selected = getCfg().mcp.servers ?? [];
-  if (!selected.length || !loadMcpConfigFn) return sdk.createMcpExtension();
+  const selected = mcpSelection(getCfg());                 // null = every server
+  if (!selected) return sdk.createMcpExtension();
+  if (!loadMcpConfigFn) { console.warn("pi-web: can't filter MCP servers with this pi version; loading none"); return null; }
   const allowed = new Set(selected);
   return sdk.createMcpExtension({
     loadConfig: (ctx) => {
@@ -80,7 +83,7 @@ async function makeSession(sessionManager, opts = {}) {
             sdk.createCodemodeExtension({ mode: "on" }),
             makeMcpExtension(),
             createHintExtension(),
-          ],
+          ].filter(Boolean),
         }),
   });
   await resourceLoader.reload();
@@ -199,11 +202,20 @@ const SESSIONS_ROOT = join(AGENT_DIR, "sessions");
 const OPEN_LEDGER_PATH = join(AGENT_DIR, "piweb-open.json");
 function writeOpenLedger() {
   const out = {};
-  for (const [cid, e] of clients) {
-    if (e.bridge || !e.session?.sessionFile) continue;
-    out[e.session.sessionFile] = cid;
-  }
+  for (const l of allLive()) if (l.path && !l.client?.bridge) out[l.path] = l.owner;
   try { writeFileSync(OPEN_LEDGER_PATH, JSON.stringify(out, null, 2)); } catch { /* best effort */ }
+}
+
+// The session each browser last had open, so it gets the same one back after an
+// idle spell or a restart instead of whichever happens to be newest.
+const LAST_PATH = join(AGENT_DIR, "piweb-last.json");
+let lastOpen = {};
+try { lastOpen = JSON.parse(readFileSync(LAST_PATH, "utf8")) ?? {}; } catch { /* first run */ }
+function rememberOpen(cid, path) {
+  if (!path || lastOpen[cid] === path) return;
+  delete lastOpen[cid];                                    // re-insert as the newest
+  lastOpen = Object.fromEntries([...Object.entries(lastOpen), [cid, path]].slice(-50));
+  try { writeFileSync(LAST_PATH, JSON.stringify(lastOpen, null, 2)); } catch { /* best effort */ }
 }
 
 // --- Telegram bridge (in-tree extension) ------------------------------------
@@ -225,23 +237,19 @@ async function startBridge() {
   const cfg = getCfg();
   if (bridgeEntry || !cfg.telegram.enabled || !String(cfg.telegram.botToken ?? "").trim()) return;
   writeTelegramSidecar(cfg);
-  const e = { session: null, unsubscribe: null, busy: false, sse: new Set(), lastSeen: Date.now(), gen: 0, genAt: Date.now(), bridge: true };
+  const e = newClient(BRIDGE_CID, { bridge: true });
   clients.set(BRIDGE_CID, e);
-  cidByEntry.set(e, BRIDGE_CID);
   try {
     // Continue the bridge's most recent session (empty dir → fresh file, which
     // is the clean-slate behaviour); custom sessionDir keeps telegram sessions
     // out of the default workspace list.
     const mgr = SessionManager.continueRecent(WORKSPACE, TELEGRAM_SESSION_DIR);
-    e.session = await makeSession(mgr, { bridge: true });
-    bindSession(e);
+    await showNew(e, () => mgr, { bridge: true });
     bridgeEntry = e;
     console.log(`pi-web: telegram bridge started (${e.session.sessionFile})`);
   } catch (err) {
     console.error(`pi-web: telegram bridge failed to start: ${err?.stack?.split("\n")[0] ?? err}`);
-    e.unsubscribe?.();
-    Promise.resolve(e.session?.dispose()).catch(() => {});
-    cidByEntry.delete(e);
+    await e.live?.close();
     clients.delete(BRIDGE_CID);
   }
 }
@@ -252,24 +260,22 @@ async function startBridge() {
 // auto-connects a fresh poller. Two concurrent getUpdates pollers on one bot
 // token would 409-conflict, so the old poller must be stopped before the new
 // session is created.
+async function quietBridge(session, reason) {
+  try { await session?.abort(); } catch { /* nothing to abort */ }
+  try {
+    const runner = session?.extensionRunner;
+    if (runner?.hasHandlers?.("session_shutdown")) await runner.emit({ type: "session_shutdown", reason });
+  } catch { /* best effort */ }
+}
 async function bridgeSwap(mgrFactory) {
   const e = bridgeEntry;
   if (!e) throw new Error("bridge entry missing");
-  const old = e.session;
-  try { await old?.abort(); } catch { /* nothing to abort */ }
-  try {
-    const runner = old?.extensionRunner;
-    if (runner?.hasHandlers?.("session_shutdown")) {
-      await runner.emit({ type: "session_shutdown", reason: "new" });
-    }
-  } catch { /* best effort */ }
-  const s = await makeSession(mgrFactory(), { bridge: true });
-  e.session = s;
-  e.busy = false;
-  bindSession(e);
-  Promise.resolve(old?.dispose()).catch(() => {}); // dispose may return undefined (PiNG lesson)
-  broadcast(e, { type: "switched", state: await statePayload(s, false) });
-  console.log(`pi-web: telegram bridge session replaced (${s.sessionFile})`);
+  await quietBridge(e.session, "new");
+  const before = e.live;
+  await showNew(e, mgrFactory, { bridge: true });
+  before?.close();
+  broadcast(e, { type: "switched", state: await statePayload(e) });
+  console.log(`pi-web: telegram bridge session replaced (${e.live.path})`);
   return { cancelled: false };
 }
 
@@ -277,20 +283,25 @@ async function stopBridge() {
   const e = bridgeEntry;
   if (!e) return;
   bridgeEntry = null;
-  e.unsubscribe?.();
-  await Promise.resolve(e.session?.dispose()).catch(() => {});
-  cidByEntry.delete(e);
+  await quietBridge(e.session, "quit");   // a poller left running would throw once its session is gone
+  await e.live?.close();
   clients.delete(BRIDGE_CID);
   console.log("pi-web: telegram bridge stopped");
 }
 
-// --- per-client sessions ----------------------------------------------------
-// Every browser gets its own AgentSession, identified by an X-Client-Id header
-// (or ?cid= for SSE). The client generates a UUID into localStorage — shared
-// across tabs of the same browser, so tabs share a session like ChatGPT tabs;
-// separate devices get separate sessions. Sessions are created lazily on first
-// request, so booting the server opens no session files at all.
-const clients = new Map(); // cid -> { session, unsubscribe, busy, sse:Set, lastSeen, gen, genAt }
+// --- clients ------------------------------------------------------------------
+// Every browser is one client, identified by an X-Client-Id header (or ?cid= for
+// SSE). The client generates the id into localStorage, shared across tabs of the
+// same browser, so tabs share a session; separate devices get separate ones. A
+// client shows exactly one LiveSession (live.mjs) and may own others that are
+// still running in the background. Sessions open lazily on first request, so
+// booting the server opens no session files at all.
+const clients = new Map(); // cid -> client
+const newClient = (cid, extra) => ({
+  cid, live: null, sse: new Set(), lastSeen: Date.now(), ready: null, ...extra,
+  get session() { return this.live?.session ?? null; },
+  get busy() { return this.live?.busy ?? false; },
+});
 
 const cidOf = (req) => {
   const raw = req.headers["x-client-id"] || req.query.cid || "default";
@@ -303,26 +314,147 @@ function broadcast(e, obj) {
     try { res.write(line); } catch { /* client gone; reaped on close */ }
   }
 }
+const broadcastAll = (make) => { for (const e of clients.values()) if (e.sse.size) broadcast(e, make(e)); };
 
-// Session files currently held by a live client session. Two clients must not
-// auto-open the same file: concurrent writers on session JSONL are the
-// documented data-loss hazard (vault projects/pi-web.md, 2026-12-09).
-function openSessionPaths() {
-  const paths = new Set();
-  for (const e of clients.values()) if (e.session) paths.add(e.session.sessionFile);
-  return paths;
+// Pages ping once a minute while awake. A phone that went to sleep leaves its
+// connection looking open for ages, so the ping is what counts as "there".
+const AWAKE_MS = 3 * 60 * 1000;
+const isThere = (e) => e.sse.size > 0 && Date.now() - e.lastSeen < AWAKE_MS;
+
+// Runs that ended while their owner was looking at something else: cid -> id -> status
+const unread = new Map();
+const activityFor = (e) => ({
+  running: allLive().filter((l) => l.busy && l.session).map((l) => l.session.sessionId),
+  finished: Object.fromEntries(unread.get(e.cid) ?? []),
+});
+const announceActivity = () => broadcastAll((e) => ({ type: "activity", activity: activityFor(e) }));
+
+function onSessionEvent(live, event) {
+  if (live.client) broadcast(live.client, { type: "event", event: slim(event) });
+  if (event.type === "agent_start") announceActivity();
+  if (event.type === "agent_settled") {
+    announceActivity();
+    settleBackground(live);
+  }
+}
+// a beat, in case it is picked up or prompted again in the same breath
+const settleBackground = (live) => { if (!live.client) setTimeout(() => inTurn(() => finishBackground(live)), 200); };
+
+// The SDK repeats the whole message so far with every token, and the whole
+// transcript at the end of a run. The page only needs what's new.
+function slim(event) {
+  if (event.type === "message_update") {
+    const { type, contentIndex, delta } = event.assistantMessageEvent ?? {};
+    return { type: event.type, assistantMessageEvent: { type, contentIndex, delta } };
+  }
+  if (event.type === "agent_end" || event.type === "turn_end") return { type: event.type };
+  return event;
 }
 
-// First session for a newly seen client: the newest session, but only when
-// (a) it wasn't written in the last GUARD_SEC (likely an active TUI) and
-// (b) no other live client already holds it. Otherwise start fresh.
-async function initialSessionManager() {
-  // 60s, not 30: a TUI user thinking between prompts produces idle gaps over
-  // 30s (observed 2026-12-09 — a test client auto-opened a live terminal
-  // session during such a gap). Best-effort either way: pi has no session
-  // lock to check; the sidebar remains the safe way to open an old session.
+// Start a run and see it through, whoever is watching by the time it ends.
+function startPrompt(live, text, opts) {
+  const run = live.prompt(text, opts);
+  run.catch((err) => {
+    console.error(`pi-web: [${live.owner.slice(0, 8)}] prompt run failed: ${err?.stack?.split("\n")[0] ?? err}`);
+    if (live.client) broadcast(live.client, { type: "error", message: String(err) });
+  }).finally(() => settleBackground(live));
+  return run;
+}
+
+async function finishBackground(live) {
+  if (live.client || live.active || live.closed) return;
+  const { sessionId: id } = live.session, path = live.path, status = live.failed ? "error" : "done";
+  const name = live.session.sessionManager.getSessionName() || firstUserText(live.session);
+  await live.close();
+  writeOpenLedger();
+  if (!unread.has(live.owner)) unread.set(live.owner, new Map());
+  unread.get(live.owner).set(id, status);
+  console.log(`pi-web: background run finished (${status}) ${path}`);
+  const e = clients.get(live.owner);
+  if (e) broadcast(e, { type: "background", id, path, name, status, ms: Date.now() - (live.runStartedAt ?? Date.now()) });
+  announceActivity();
+}
+
+function firstUserText(s) {
+  const c = s.messages.find((m) => m.role === "user")?.content;
+  const text = typeof c === "string" ? c : (c ?? []).find((x) => x.type === "text")?.text;
+  return (text ?? "").slice(0, 120) || "Untitled session";
+}
+
+// Put a client in front of a live session.
+function show(e, live) {
+  live.client = e;
+  live.owner = e.cid;
+  e.live = live;
+  if (e.bridge) return;
+  if (live.session) unread.get(e.cid)?.delete(live.session.sessionId);
+  rememberOpen(e.cid, live.path);
+  writeOpenLedger();
+}
+
+async function showNew(e, mgrFactory, opts) {
+  claimChildren();                       // before a newer session could be blamed for them
+  const live = new LiveSession(e.cid);
+  try { live.bind(await makeSession(mgrFactory(), opts), onSessionEvent); }
+  catch (err) { await live.close(); throw err; }
+  show(e, live);
+  return live;
+}
+
+// Whatever this client was showing: leave it running, or close it.
+async function leave(live) {
+  if (!live || live.closed) return;
+  live.client = null;
+  if (live.active) { console.log(`pi-web: run carries on in the background ${live.path}`); return; }
+  await live.close();
+}
+
+async function announceSwitch(e, extra) {
+  broadcast(e, { type: "switched", state: await statePayload(e), ...extra });
+  announceActivity();
+}
+
+// Switch a client to a new session. Callers hold inTurn().
+async function switchToNew(e, mgrFactory, extra) {
+  const before = e.live;
+  await showNew(e, mgrFactory);
+  if (before !== e.live) await leave(before);
+  writeOpenLedger();
+  await announceSwitch(e, extra);
+}
+
+const heldError = (h) => Object.assign(new Error("session is open in another client"), {
+  status: 409, body: { conflict: "holder", holder: { connected: isThere(h.client), busy: h.busy } } });
+
+// Switch a client to a session file, taking over the live session if there is one.
+async function switchToPath(e, path, { force = false } = {}) {
+  if (e.live?.path === path) return announceSwitch(e);
+  const held = liveFor(path);
+  if (!held) return switchToNew(e, () => SessionManager.open(path));
+  const from = held.client;
+  if (from && isThere(from) && !force) throw heldError(held);
+  const before = e.live;
+  show(e, held);
+  if (from) {
+    from.live = null;
+    if (from.sse.size) await switchToNew(from, () => SessionManager.create(WORKSPACE), { notice: "This session was opened on another device, so here's a new one." });
+    else clients.delete(from.cid);
+  }
+  await leave(before);
+  writeOpenLedger();
+  await announceSwitch(e);
+}
+
+// First session for a client: the one it had last time, else the newest, but only
+// when no one else holds it and (for the newest) it wasn't written in the last
+// GUARD_SEC, which suggests a terminal is using it. Otherwise start fresh.
+async function initialSessionManager(cid) {
+  // 60s, not 30: someone in the terminal thinking between prompts leaves gaps over
+  // 30s (observed 2026-12-09). Best effort: pi has no session lock to check.
   const GUARD_SEC = 60;
   try {
+    const last = lastOpen[cid];
+    if (last && existsSync(last) && !liveFor(last)) return SessionManager.open(last);
     const infos = await SessionManager.list(WORKSPACE);
     const newest = infos.reduce((a, b) => (!a || new Date(b.modified) > new Date(a.modified) ? b : a), null);
     const ageSec = newest ? (Date.now() - new Date(newest.modified).getTime()) / 1000 : Infinity;
@@ -330,62 +462,41 @@ async function initialSessionManager() {
       console.log(`pi-web: newest session was written ${Math.round(ageSec)}s ago (active TUI?) — starting fresh`);
       return SessionManager.create(WORKSPACE);
     }
-    if (newest && openSessionPaths().has(newest.path)) {
-      console.log("pi-web: newest session already open in another live client — starting fresh");
-      return SessionManager.create(WORKSPACE);
-    }
-    if (newest) return SessionManager.open(newest.path);
+    if (newest && !liveFor(newest.path)) return SessionManager.open(newest.path);
   } catch { /* fall through */ }
-  return SessionManager.continueRecent(WORKSPACE);
-}
-
-function bindSession(e) {
-  e.unsubscribe?.();
-  const s = e.session;
-  e.unsubscribe = s.subscribe((event) => {
-    if (event.type === "agent_start") e.busy = true;
-    if (event.type === "agent_settled") e.busy = false;
-    broadcast(e, { type: "event", event });
-  });
+  return SessionManager.create(WORKSPACE);
 }
 
 async function getEntry(cid) {
-  if (cid === BRIDGE_CID) {
-    const err = new Error("reserved client id");
-    err.status = 403;
-    throw err;
-  }
+  if (cid === BRIDGE_CID) throw Object.assign(new Error("reserved client id"), { status: 403 });
   let e = clients.get(cid);
-  if (e) { e.lastSeen = Date.now(); return e; }
-  // gen/genAt mark this client's current session generation — the MCP child
-  // reaper uses them to attribute spawned processes to a session (see below)
-  e = { session: null, unsubscribe: null, busy: false, sse: new Set(), lastSeen: Date.now(), gen: 0, genAt: Date.now() };
-  clients.set(cid, e);
-  cidByEntry.set(e, cid);
-  e.session = await makeSession(await initialSessionManager());
-  bindSession(e);
-  writeOpenLedger();
-  console.log(`pi-web: client ${cid.slice(0, 8)} → ${e.session.sessionFile}`);
+  if (!e) {
+    e = newClient(cid);
+    clients.set(cid, e);
+    // everyone asking meanwhile waits for the same session
+    e.ready = inTurn(async () => {
+      const own = allLive().find((l) => !l.client && l.owner === cid && l.path === lastOpen[cid]);
+      if (own) { show(e, own); return; }                   // came back to a run still going
+      const mgr = await initialSessionManager(cid);
+      await showNew(e, () => mgr);
+      console.log(`pi-web: client ${cid.slice(0, 8)} → ${e.live.path}`);
+    });
+    e.ready.catch(() => { if (clients.get(cid) === e) clients.delete(cid); });
+  }
+  e.lastSeen = Date.now();
+  await e.ready;
   return e;
 }
 
-// Replace a client's session. The generation is stamped BEFORE makeSession so
-// MCP children spawned for the new session carry started >= genAt, while the
-// old session's children (started earlier) can be identified and reaped.
-async function swapTo(e, mgrFactory) {
-  e.gen++;
-  e.genAt = Date.now();
-  const s = await makeSession(mgrFactory());
-  const old = e.session;
-  e.session = s;
-  e.busy = false;
-  bindSession(e);
-  // Kill the previous generation's MCP children (started before this swap);
-  // the new session's children spawn after genAt and are spared.
-  reapChildrenOf(e, (o) => o.started < e.genAt - 5000);
-  Promise.resolve(old?.dispose()).catch(() => {}); // dispose may return undefined (PiNG lesson)
-  writeOpenLedger();
-  broadcast(e, { type: "switched", state: await statePayload(s, false) });
+const sendError = (res, err) => {
+  if (!res.headersSent) res.status(err.status ?? 500).json({ error: err.status ? err.message : String(err), ...err.body });
+};
+
+// A session path from a client: resolved, and really inside the sessions folder.
+function sessionPath(p) {
+  if (typeof p !== "string") return null;
+  const full = resolve(p);
+  return full.startsWith(SESSIONS_ROOT + sep) && full.endsWith(".jsonl") ? full : null;
 }
 
 function truncate(text, n = RESULT_TRUNCATE) {
@@ -470,7 +581,8 @@ function userInfo(s) {
   return out;
 }
 
-async function statePayload(s, busyFlag) {
+async function statePayload(e) {
+  const s = e.session;
   const uinfo = s ? userInfo(s) : [];
   let ui = 0;
   const cfg = getCfg();
@@ -481,7 +593,9 @@ async function statePayload(s, busyFlag) {
     telegram: { enabled: !!cfg.telegram.enabled, bridgePath: bridgeSessionPath() },
     model: s?.model ? { id: s.model.id, name: s.model.name, provider: s.model.provider } : null,
     thinkingLevel: s?.thinkingLevel ?? null,
-    busy: busyFlag,
+    busy: e.busy,
+    activity: activityFor(e),
+    partial: e.live?.partial ? serMessage(e.live.partial) : null,   // joining mid-reply
     messages: (s?.messages ?? []).map((m) => {
       const out = serMessage(m);
       if (m.role === "user") {
@@ -497,6 +611,8 @@ async function statePayload(s, busyFlag) {
 
 // --- HTTP ---
 const app = express();
+app.disable("x-powered-by");
+app.use(guard(() => getCfg().server.allowedHosts));
 app.use(express.json({ limit: "80mb" }));
 app.use(express.static(join(__dirname, "public")));
 
@@ -511,8 +627,8 @@ app.get(["/pet-editor.html", "/pet-demo.html"], (req, res) =>
 app.get("/api/state", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
-    res.json(await statePayload(e.session, e.busy));
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    res.json(await statePayload(e));
+  } catch (e) { sendError(res, e); }
 });
 
 app.get("/api/stats", async (req, res) => {
@@ -539,7 +655,7 @@ app.get("/api/stats", async (req, res) => {
       sessionId: s.sessionId,
       sessions: await sessionList(),
     });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // Health snapshot for the Homepage dashboard widget (LAN-only app, no auth —
@@ -563,7 +679,7 @@ app.get("/api/health", async (_req, res) => {
     uptime,
     uptime_seconds: up,
     sessions,
-    running: [...clients.values()].filter((c) => c.busy).length,
+    running: allLive().filter((l) => l.busy).length,
     model: cfg.defaults?.model ?? "",
     telegram: bridgeEntry ? "up" : cfg.telegram?.enabled ? "down" : "off",
     memory_mb: Math.round(process.memoryUsage().rss / 1048576),
@@ -577,7 +693,7 @@ app.get("/api/health", async (_req, res) => {
 // disruption. See telemetry.mjs for the safety rules.
 app.get("/api/telemetry", async (_req, res) => {
   try {
-    res.json(await getTelemetry(() => [...clients.values()].filter((c) => c.busy).length));
+    res.json(await getTelemetry(() => allLive().filter((l) => l.busy).length));
   } catch {
     res.json({ ts: Date.now(), gpus: null, cpuPct: null, mem: null, runs: null, mcp: "unknown", degraded: true });
   }
@@ -611,97 +727,93 @@ app.get("/api/events", async (req, res) => {
   });
   res.write("retry: 2000\n\n");
   e.sse.add(res);
-  e.lastSeen = Date.now();
   req.on("close", () => e.sse.delete(res));
+});
+
+// Awake pages call this once a minute (see isThere)
+app.post("/api/ping", (req, res) => {
+  const e = clients.get(cidOf(req));
+  if (e) e.lastSeen = Date.now();
+  res.json({ ok: !!e });
 });
 
 app.post("/api/sessions/new", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
-    await swapTo(e, () => SessionManager.create(WORKSPACE));
+    await inTurn(() => switchToNew(e, () => SessionManager.create(WORKSPACE)));
     res.json({ ok: true });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 app.post("/api/sessions/open", async (req, res) => {
   try {
-    const { path } = req.body ?? {};
-    if (typeof path !== "string" || !path.startsWith(SESSIONS_ROOT) || !path.endsWith(".jsonl")) {
-      return res.status(400).json({ error: "path not an allowed session file" });
-    }
-    if (!existsSync(path)) return res.status(404).json({ error: "session file missing" });
-    if (bridgeSessionPath() && path === bridgeSessionPath()) {
+    const path = sessionPath(req.body?.path);
+    if (!path) return res.status(400).json({ error: "path not an allowed session file" });
+    const e = await getEntry(cidOf(req));
+    if (!liveFor(path) && !existsSync(path)) return res.status(404).json({ error: "session file missing" });
+    if (path === bridgeSessionPath()) {
       return res.status(409).json({ error: "the live Telegram bridge session can't be opened here" });
     }
-    const e = await getEntry(cidOf(req));
-    await swapTo(e, () => SessionManager.open(path));
+    await inTurn(() => switchToPath(e, path, { force: req.body.force === true }));
     res.json({ ok: true });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
+// Rename any session in the list; with no id, the one this client has open.
 app.post("/api/sessions/rename", async (req, res) => {
   try {
-    const { name } = req.body ?? {};
+    const { name, id } = req.body ?? {};
     if (typeof name !== "string" || !name.trim() || name.length > 120) {
       return res.status(400).json({ error: "name must be 1-120 chars" });
     }
     const e = await getEntry(cidOf(req));
-    e.session.sessionManager.appendSessionInfo(name.trim());
+    await inTurn(async () => {
+      const live = id === undefined ? e.live : allLive().find((l) => l.session?.sessionId === id);
+      if (live) return live.session.sessionManager.appendSessionInfo(name.trim());
+      const info = (await sessionList()).find((i) => i.id === id);
+      if (!info) throw Object.assign(new Error("session not found"), { status: 404 });
+      SessionManager.open(info.path).appendSessionInfo(name.trim());
+    });
     res.json({ ok: true });
-    statePayload(e.session, e.busy).then((st) => broadcast(e, { type: "switched", state: st }));
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    const sessions = await sessionList();
+    broadcastAll((c) => ({ type: "sessions", sessions, sessionName: c.session?.sessionManager.getSessionName() ?? null }));
+  } catch (e) { sendError(res, e); }
 });
 
 app.delete("/api/sessions/:id", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
-    const infos = [
-      ...await SessionManager.list(WORKSPACE),
-      ...await SessionManager.list(WORKSPACE, TELEGRAM_SESSION_DIR).catch(() => []),
-    ];
-    const info = infos.find((i) => i.id === req.params.id);
-    if (!info) return res.status(404).json({ error: "session not found" });
-    // The live bridge session is untouchable — reaping its holder would kill
-    // the bridge, and unlinking the file would orphan its writes.
-    if (bridgeEntry && info.path === bridgeEntry.session.sessionFile) {
-      return res.status(409).json({ error: "the live Telegram bridge session can't be deleted" });
-    }
-    // Refuse while an actually-connected client holds the file open: unlinking
-    // it would orphan their writes into an unlinked inode (data loss, same
-    // family as the TUI concurrency hazard). A holder with no SSE connections
-    // and no run is a disconnected leftover the idle reaper would collect
-    // anyway — reap it on demand instead of blocking the delete for 10 min.
-    // `?force=1` overrides that refusal: the holder is torn down first (abort +
-    // dispose + MCP children) so nothing writes into the unlinked inode. Use it
-    // when a stale tab (phone, sleepy browser) holds a session you want gone.
     const force = req.query.force === "1" || req.query.force === "true";
-    const myCid = cidOf(req);
-    const holders = [...clients.entries()].filter(([cid, ce]) => cid !== myCid && ce.session?.sessionFile === info.path);
-    for (const [holderCid, he] of holders) {
-      if (!force && (he.sse.size > 0 || he.busy)) {
-        return res.status(409).json({
-          error: "session is open in another client",
-          conflict: "holder",
-          holder: { cid: holderCid, connected: he.sse.size > 0, busy: !!he.busy },
-        });
+    await inTurn(async () => {
+      const info = (await sessionList()).find((i) => i.id === req.params.id);
+      if (!info) throw Object.assign(new Error("session not found"), { status: 404 });
+      if (info.path === bridgeSessionPath()) {
+        throw Object.assign(new Error("the live Telegram bridge session can't be deleted"), { status: 409 });
       }
-      console.log(`pi-web: reaping ${force && (he.sse.size > 0 || he.busy) ? "forced" : "disconnected"} holder ${holderCid.slice(0, 8)} to honour delete`);
-      if (he.busy) { try { await he.session?.abort?.(); } catch {} }
-      he.unsubscribe?.();
-      reapChildrenOf(he, () => true);
-      Promise.resolve(he.session?.dispose()).catch(() => {});
-      cidByEntry.delete(he);
-      clients.delete(holderCid);
+      // Whoever has it open is moved off first: unlinking a file that is still
+      // being written would lose those writes. Ask before doing that to someone
+      // who is there, or to a run in progress; `?force=1` is the answer "yes".
+      const live = liveFor(info.path);
+      const holder = live?.client;
+      if (live && holder !== e && !force && (live.active || (holder && isThere(holder)))) {
+        throw Object.assign(new Error(holder ? "session is open in another client" : "session is still running in the background"), {
+          status: 409, body: { conflict: "holder", holder: { connected: !!holder && isThere(holder), busy: live.busy } } });
+      }
+      if (live) {
+        if (holder) holder.live = null;
+        await live.close({ abort: true });
+      }
+      unlinkSync(info.path);
+      unread.get(e.cid)?.delete(info.id);
+      if (holder?.sse.size || holder === e) {
+        await switchToNew(holder, () => SessionManager.create(WORKSPACE), holder === e ? {} : { notice: "That session was deleted on another device." });
+      } else if (holder) clients.delete(holder.cid);
       writeOpenLedger();
-    }
-    if (e.session && info.path === e.session.sessionFile) {
-      await swapTo(e, () => SessionManager.create(WORKSPACE));
-    }
-    unlinkSync(info.path);
-    writeOpenLedger();
-    broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
+    });
     res.json({ ok: true });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    const sessions = await sessionList();
+    broadcastAll((c) => ({ type: "sessions", sessions, sessionName: c.session?.sessionManager.getSessionName() ?? null }));
+  } catch (e) { sendError(res, e); }
 });
 
 app.post("/api/prompt", async (req, res) => {
@@ -724,14 +836,9 @@ app.post("/api/prompt", async (req, res) => {
     // in journalctl instead of only going to the SSE stream.
     const imgs = Array.isArray(images) ? images.length : 0;
     console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt accepted (${text.length} chars${imgs ? `, ${imgs} image(s)` : ""}${wasBusy ? (opts.streamingBehavior === "steer" ? ", steering" : ", queued") : ""})`);
-    const s = e.session;
-    s.prompt(text, opts)
-      .then(() => console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt run finished`))
-      .catch((err) => {
-        console.error(`pi-web: [${cidOf(req).slice(0, 8)}] prompt run failed: ${err?.stack?.split("\n")[0] ?? err}`);
-        broadcast(e, { type: "error", message: String(err) });
-      });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    startPrompt(e.live, text, opts)
+      .then(() => console.log(`pi-web: [${cidOf(req).slice(0, 8)}] prompt run finished`), () => {});
+  } catch (e) { sendError(res, e); }
 });
 
 app.post("/api/stop", async (req, res) => {
@@ -739,7 +846,7 @@ app.post("/api/stop", async (req, res) => {
     const e = await getEntry(cidOf(req));
     res.json({ ok: true });
     Promise.resolve(e.session?.abort()).catch(() => {});
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- manual compaction (the /compact equivalent; button appears when ctx >= 60%) ---
@@ -754,8 +861,8 @@ app.post("/api/compact", async (req, res) => {
       estimatedTokensAfter: result?.estimatedTokensAfter ?? null,
     });
     // Compaction changes the visible projection — push the new state out
-    broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    await announceSwitch(e);
+  } catch (e) { sendError(res, e); }
 });
 
 // --- hot reload (the /reload equivalent): extensions, skills, prompt templates,
@@ -768,8 +875,8 @@ app.post("/api/reload", async (req, res) => {
     await e.session.reload();
     res.json({ ok: true });
     console.log(`pi-web: [${cidOf(req).slice(0, 8)}] session reloaded via web UI`);
-    broadcast(e, { type: "switched", state: await statePayload(e.session, e.busy) });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    await announceSwitch(e);
+  } catch (e) { sendError(res, e); }
 });
 
 // --- service restart (systemd user unit pi-web.service): respond first, then
@@ -802,7 +909,7 @@ app.get("/api/models", async (req, res) => {
       current: e.session?.model ? { provider: e.session.model.provider, id: e.session.model.id } : null,
       thinkingLevel: e.session?.thinkingLevel ?? null,
     });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 app.post("/api/model", async (req, res) => {
@@ -813,7 +920,7 @@ app.post("/api/model", async (req, res) => {
     if (!model) return res.status(400).json({ error: "unknown model" });
     await e.session.setModel(model); // session-only; pass {persist:true} to make it the global default
     res.json({ ok: true, model: { provider, id, name: model.name || id } });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- thinking level (clamped to the model's capabilities by the SDK) ---
@@ -824,7 +931,7 @@ app.post("/api/thinking", async (req, res) => {
     const e = await getEntry(cidOf(req));
     e.session.setThinkingLevel(level);
     res.json({ ok: true, level: e.session.thinkingLevel ?? null });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- full-transcript session search (name + first message + everything ever said) ---
@@ -843,7 +950,7 @@ app.get("/api/sessions/search", async (req, res) => {
         (i.allMessagesText || "").toLowerCase().includes(q))
       .map((i) => i.id);
     res.json({ ids: ids.slice(0, 100) });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- fork from here: new session file with the path from root to just before
@@ -858,15 +965,11 @@ app.post("/api/sessions/fork", async (req, res) => {
     if (!entry || entry.type !== "message" || entry.message?.role !== "user") {
       return res.status(400).json({ error: "not a user message in this session" });
     }
-    let forkedPath = entry.parentId ? e.session.sessionManager.createBranchedSession(entry.parentId) : undefined;
-    if (!forkedPath) {
-      // First message of the session: a fresh session is the fork
-      forkedPath = SessionManager.create(WORKSPACE).getSessionFile();
-    }
-    if (!forkedPath) return res.status(500).json({ error: "failed to create forked session" });
-    await swapTo(e, () => SessionManager.open(forkedPath));
-    res.json({ ok: true, path: forkedPath });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    const forkedPath = entry.parentId ? e.session.sessionManager.createBranchedSession(entry.parentId) : undefined;
+    // First message of the session: a fresh session is the fork
+    await inTurn(() => switchToNew(e, () => forkedPath ? SessionManager.open(forkedPath) : SessionManager.create(WORKSPACE)));
+    res.json({ ok: true, path: e.live.path });
+  } catch (e) { sendError(res, e); }
 });
 
 // --- edit & resend: navigate the tree back to a user message, then prompt again.
@@ -885,9 +988,9 @@ app.post("/api/edit-resend", async (req, res) => {
     await e.session.navigateTree(entryId); // leaf moves to the entry's parent; next prompt branches
     const s = e.session;
     res.json({ ok: true });
-    broadcast(e, { type: "switched", state: await statePayload(s, e.busy), branchUser: text });
-    s.prompt(text).catch((err) => broadcast(e, { type: "error", message: String(err) }));
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+    await announceSwitch(e, { branchUser: text });
+    startPrompt(e.live, text);
+  } catch (e) { sendError(res, e); }
 });
 
 // --- settings (piweb.yaml via the settings page) -----------------------------
@@ -895,7 +998,8 @@ app.get("/api/settings", (_req, res) => {
   const cfg = getCfg();
   res.json({
     ...sanitizeForApi(cfg),
-    mcp: { servers: [...(cfg.mcp?.servers ?? [])], available: mcpServerNames() },
+    mcp: { selected: mcpSelection(cfg), available: mcpServerNames() },   // null = all of them
+    server: { allowedHosts: [...cfg.server.allowedHosts], host: _req.headers.host ?? "" },
     telegram: { ...sanitizeForApi(cfg).telegram, bridgeRunning: !!bridgeEntry },
     paths: { config: CONFIG_PATH },
   });
@@ -940,6 +1044,15 @@ app.post("/api/settings", async (req, res) => {
     if (Array.isArray(body.mcp?.servers)) {
       const avail = new Set(mcpServerNames());
       next.mcp.servers = body.mcp.servers.map(String).filter((s) => avail.has(s));
+      // everything ticked means "all", so servers added later are included too
+      next.mcp.mode = next.mcp.servers.length === avail.size ? "all" : "selected";
+    }
+    if (Array.isArray(body.server?.allowedHosts)) {
+      next.server.allowedHosts = [...new Set(body.server.allowedHosts.map((h) => String(h).trim().toLowerCase()))]
+        .filter((h) => /^[a-z0-9.-]{1,253}$/.test(h)).slice(0, 20);
+      // never lock out the address this very change was made from
+      const here = String(req.headers.host).replace(/:\d+$/, "").toLowerCase();
+      if (!hostAllowed(here, next.server.allowedHosts)) next.server.allowedHosts.push(here);
     }
     const saved = saveCfg(next);
     writeTelegramSidecar(saved); // keep the sidecar (retention etc.) in sync
@@ -955,7 +1068,7 @@ app.post("/api/settings", async (req, res) => {
       settings: sanitizeForApi(saved),
       telegram: { enabled: saved.telegram.enabled, bridgeRunning: !!bridgeEntry },
     });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- read-only session view (the live Telegram bridge session, or anything else) ---
@@ -964,10 +1077,8 @@ app.post("/api/settings", async (req, res) => {
 // impossible by construction; the client polls this endpoint to follow along.
 app.get("/api/sessions/view", async (req, res) => {
   try {
-    const p = typeof req.query.path === "string" ? req.query.path : "";
-    if (!p.startsWith(SESSIONS_ROOT) || !p.endsWith(".jsonl")) {
-      return res.status(400).json({ error: "path not an allowed session file" });
-    }
+    const p = sessionPath(req.query.path);
+    if (!p) return res.status(400).json({ error: "path not an allowed session file" });
     if (!existsSync(p)) return res.status(404).json({ error: "session file missing" });
     const entries = parseSessionEntries(readFileSync(p, "utf8"));
     const projection = buildSessionProjection(entries);
@@ -982,7 +1093,7 @@ app.get("/api/sessions/view", async (req, res) => {
       readOnly: true,
       messages: projection.messages.map(serMessage),
     });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
 // --- metrics: token usage aggregated across all sessions ----------------------
@@ -1135,101 +1246,32 @@ app.post("/api/upload", (req, res) => {
     const path = join(UPLOAD_DIR, `${Date.now()}-${randomUUID().slice(0, 8)}-${safe}`);
     writeFileSync(path, buf);
     res.json({ ok: true, path, mimeType: mimeType || "application/octet-stream", size: buf.length });
-  } catch (e) { res.status(e.status ?? 500).json({ error: String(e) }); }
+  } catch (e) { sendError(res, e); }
 });
 
-// --- MCP child reaper (attributed) ------------------------------------------
-// Each SDK session binds its own MCP extension; session_start spawns stdio
-// servers (docsearch_mcp.py) and session.dispose() does NOT reap them (71
-// orphans / ~800MB on 2026-12-09 with the old single-session server). With
-// per-client sessions a "keep the newest N" heuristic would kill LIVE
-// clients' servers, so children are attributed instead: each unattributed
-// child belongs to the most recently started session generation, and a
-// client's children are killed when that generation is swapped or the client
-// is reaped. The sweep is a backstop for strays nobody claims.
-const REAP_GRACE_MS = 3 * 60 * 1000;   // generation grace: never touch young children
-const STRAY_MAX_AGE_MS = 30 * 60 * 1000; // unattributed strays die after 30 min
-const childOwner = new Map(); // pid -> { cid, gen, started }
+// --- housekeeping -------------------------------------------------------------
+setInterval(claimChildren, 60 * 1000).unref();
+// keeps proxies from timing the stream out, and finds connections that have died
+setInterval(() => {
+  for (const e of clients.values()) for (const res of e.sse) { try { res.write(": ping\n\n"); } catch { /* reaped on close */ } }
+}, 25 * 1000).unref();
 
-function mcpChildPids() {
-  const out = [];
-  for (const entry of readdirSync("/proc")) {
-    if (!/^\d+$/.test(entry)) continue;
-    try {
-      const stat = readFileSync(`/proc/${entry}/stat`, "utf8");
-      // ppid is field 2, but comm can contain spaces/parens — parse after the last ')'
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-      if (ppid !== process.pid) continue;
-      if (!readFileSync(`/proc/${entry}/cmdline`, "utf8").includes("docsearch_mcp.py")) continue;
-      out.push({ pid: Number(entry), started: statSync(`/proc/${entry}`).mtimeMs });
-    } catch { /* process gone mid-scan */ }
-  }
-  return out.sort((a, b) => b.started - a.started);
-}
-
-function attributeChildren() {
-  const now = Date.now();
-  for (const k of mcpChildPids()) {
-    if (childOwner.has(k.pid)) continue;
-    // Most recently started generation at or before the child's spawn (+60s
-    // slack: MCP servers spawn in the background, sometimes seconds late).
-    let best = null;
-    for (const [cid, e] of clients) {
-      if (e.genAt <= k.started + 60_000 && (!best || e.genAt > best.genAt)) best = { cid, gen: e.gen, genAt: e.genAt };
-    }
-    if (best) childOwner.set(k.pid, { cid: best.cid, gen: best.gen, started: k.started });
-    else if (now - k.started > STRAY_MAX_AGE_MS) { // unclaimable and old: stray
-      try { process.kill(k.pid, "SIGTERM"); console.log(`pi-web: reaped stray MCP child ${k.pid}`); } catch {}
-      childOwner.delete(k.pid);
-    }
-  }
-}
-
-// Kill (and untrack) this client's MCP children matching pred — used on
-// generation swap (previous generation only) and on client reap (all).
-function reapChildrenOf(e, pred) {
-  for (const [pid, o] of childOwner) {
-    if (o.cid !== clientCidOf(e) || !pred(o, e)) continue;
-    try { process.kill(pid, "SIGTERM"); console.log(`pi-web: reaped MCP child ${pid} of disposed session`); } catch {}
-    childOwner.delete(pid);
-  }
-}
-// Reverse map entry→cid for reapChildrenOf (entries don't store their own cid)
-const cidByEntry = new Map();
-function clientCidOf(e) { return cidByEntry.get(e) ?? "?"; }
-
-function sweepMcp() {
-  attributeChildren();
-  // Belt and braces: owned children whose client entry vanished
-  for (const [pid, o] of childOwner) {
-    if (!clients.has(o.cid)) {
-      try { process.kill(pid, "SIGTERM"); console.log(`pi-web: reaped orphaned MCP child ${pid}`); } catch {}
-      childOwner.delete(pid);
-    }
-  }
-}
-setInterval(sweepMcp, 60 * 1000).unref();
-
-// --- idle client reaper ------------------------------------------------------
-// A client with no SSE connections, not busy, and silent for IDLE_MS gets its
-// session disposed (memory + MCP children). Reconnecting with the same client
-// id lazily rebuilds the entry; the session file is untouched on disk.
+// A client that has gone quiet gives its session back (memory, MCP children, and
+// so other devices can have it). Its next request picks up where it left off.
 const IDLE_MS = 10 * 60 * 1000;
 setInterval(() => {
-  const now = Date.now();
-  for (const [cid, e] of clients) {
-    if (e.bridge) continue; // the bridge is resident by design
-    if (e.sse.size === 0 && !e.busy && now - e.lastSeen > IDLE_MS) {
-      console.log(`pi-web: reaping idle client ${cid.slice(0, 8)}`);
-      e.unsubscribe?.();
-      reapChildrenOf(e, () => true);
-      Promise.resolve(e.session?.dispose()).catch(() => {});
-      cidByEntry.delete(e);
-      clients.delete(cid);
-      writeOpenLedger();
-    }
+  for (const e of clients.values()) {
+    if (e.bridge || e.live?.active || Date.now() - e.lastSeen < IDLE_MS) continue; // the bridge is resident by design
+    console.log(`pi-web: reaping idle client ${e.cid.slice(0, 8)}`);
+    clients.delete(e.cid);
+    for (const res of e.sse) res.end();                    // an awake page reconnects by itself
+    if (e.live) e.live.close().then(writeOpenLedger);
   }
 }, 2 * 60 * 1000).unref();
+
+// Extensions and MCP servers run in this process: one loose promise in any of them
+// must not take down everybody's runs.
+process.on("unhandledRejection", (err) => console.error(`pi-web: unhandled rejection: ${err?.stack ?? err}`));
 
 app.listen(PORT, () => {
   console.log(`pi-web listening on :${PORT}, workspace=${WORKSPACE}, sdk=pi@${version} (sessions are per-client, created lazily)`);

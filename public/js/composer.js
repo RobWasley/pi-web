@@ -133,7 +133,7 @@ function runCommand(cmd, arg) {
   switch (cmd) {
     case "/new":
       viewerExit();
-      api("/api/sessions/new", { method: "POST" }).catch((e) => alert(`New session failed: ${e.message}`));
+      api("/api/sessions/new", { method: "POST" }).catch((e) => showNotice(`New session failed: ${e.message}`));
       break;
     case "/compact":
       if (app.isBusy) { showNotice("Pi is busy — /compact waits for the run to finish"); break; }

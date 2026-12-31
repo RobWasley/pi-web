@@ -31,7 +31,11 @@ const DEFAULTS = {
     imageCapMB: 2,           // inline image data cap in the transcript payload
   },
   mcp: {
-    servers: [],             // empty = every server in mcp.json
+    mode: "",                // "all" | "selected"; empty (older files) = selected if any are listed
+    servers: [],
+  },
+  server: {
+    allowedHosts: [],        // extra names pi-web may be opened by, e.g. behind a proxy (guard.mjs)
   },
 };
 
@@ -115,6 +119,12 @@ export function writeTelegramSidecar(cfg) {
   if (typeof prev.lastUpdateId === "number") out.lastUpdateId = prev.lastUpdateId;
   writeFileSync(SIDECAR_PATH, JSON.stringify(out, null, 2) + "\n", { mode: 0o600 });
   return out;
+}
+
+/** The MCP servers web sessions load: null = all of them, else the list (which may be empty). */
+export function mcpSelection(cfg) {
+  const { mode, servers } = cfg.mcp;
+  return mode === "all" || (mode !== "selected" && !servers.length) ? null : servers;
 }
 
 /** API-safe view of the config (never returns the token itself). */

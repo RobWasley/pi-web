@@ -1,11 +1,19 @@
 // Markdown rendering: marked + vendored highlight.js, image-path linkification,
-// and per-code-block copy buttons. `marked`/`hljs` are globals loaded by
+// and per-code-block copy buttons. `marked`/`DOMPurify`/`hljs` are globals loaded by
 // index.html before this module runs.
 import { el, svgIcon, copyText } from "./dom.js";
 
 export function initMarkdown() {
   marked.setOptions({ breaks: true, gfm: true });
+  // broken image paths hide themselves (error events don't bubble: capture)
+  document.addEventListener("error", (e) => { if (e.target.matches?.("img.inline-img")) e.target.style.display = "none"; }, true);
 }
+
+// Replies can quote anything, including hostile web pages, and this page can run
+// commands: nothing from a reply reaches the DOM without going through here. ids
+// and names are dropped so a reply can't stand in for the app's own elements.
+const PURIFY = { FORBID_TAGS: ["style", "form", "button", "textarea", "select", "iframe", "svg", "math"], FORBID_ATTR: ["id", "name", "style"], ALLOW_DATA_ATTR: false };
+export function safeHtml(html) { return DOMPurify.sanitize(html, PURIFY); }
 
 // Turn absolute image paths in text into inline thumbnails (ComfyUI output,
 // uploads, etc.). Unknown/broken paths hide themselves via onerror.
@@ -14,13 +22,13 @@ export function linkifyImagePaths(html) {
     /(^|[^\w"'=])(\/(?:mnt|home|tmp|var)\/[^\s<>"']+\.(?:png|jpe?g|webp|gif))/gi,
     (_m, pre, p) => {
       const enc = encodeURIComponent(p);
-      return `${pre}<a href="/img?path=${enc}" target="_blank" rel="noopener"><img class="inline-img" src="/img?path=${enc}" loading="lazy" onerror="this.style.display='none'"></a>`;
+      return `${pre}<a href="/img?path=${enc}" target="_blank" rel="noopener"><img class="inline-img" src="/img?path=${enc}" loading="lazy"></a>`;
     },
   );
 }
 
 export function renderMarkdown(target, text) {
-  target.innerHTML = linkifyImagePaths(marked.parse(text || ""));
+  target.innerHTML = safeHtml(linkifyImagePaths(marked.parse(text || "")));
   // Chat links open in a new tab — navigating away loses the chat view.
   target.querySelectorAll("a[href]").forEach((a) => {
     a.target = "_blank";
