@@ -751,10 +751,17 @@ body.pixel-mode #pet-expand-btn { font-family: var(--font-head); font-size: 10px
    Lives inside #pet-row under the stage; CSS-gated so Compact and Focus
    pay nothing for it. Its refresh timer is mode-gated in JS. */
 #pet-panel { display: none; }
-body.pet-expanded #pet-panel {
+body.pet-expanded.pet-panel-open #pet-panel {
   display: block; margin-top: 4px; padding-top: 4px;
   border-top: 1px solid var(--border);
 }
+#pet-panel-btn {
+  display: none; align-self: flex-start; margin-top: 2px;
+  background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+  font: inherit; font-size: 11px; padding: 2px 8px; cursor: pointer; border-radius: 3px;
+}
+#pet-panel-btn:hover, #pet-panel-btn:focus-visible { color: var(--text); border-color: var(--text-dim); }
+body.pet-expanded #pet-panel-btn { display: inline-block; }
 .panel-tabs { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .panel-tab, .panel-collapse, .panel-journal-clear {
   background: transparent; border: 1px solid var(--border); color: var(--text-dim);

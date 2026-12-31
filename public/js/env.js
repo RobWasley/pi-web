@@ -1,4 +1,4 @@
-// Environment layer — time of day, season, lighting and the rare ambient
+// Environment layer — time of day, season and the rare ambient
 // events, all derived from the browser's local clock and the existing weather
 // reading. Pure state + math: pet.js reads it while rendering; nothing here
 // touches the DOM.
@@ -7,15 +7,11 @@
 //   - The weather system stays authoritative for precipitation: season only
 //     tints scenery and adds compatible layers (it never makes it snow
 //     because it is December).
-//   - Lighting applies to the companion canvas only — never the page chrome.
 //   - Events are rare, scheduled, and cooldown-gated; no AI involved.
-//   - A preview override (World panel / Pet Studio) can force a time band;
-//     clearing it returns to automatic tracking.
 
 // ---- time of day ----
 // Bands (local hours): early morning 5–8, day 8–17, evening 17–20, night the
-// rest. The existing "night" definition used by windows/fireflies (h<6 ||
-// h>=18) is kept as `litNight` so current behaviour is preserved exactly.
+// rest.
 export function timeBand(h = new Date().getHours()) {
   if (h >= 5 && h < 8) return "morning";
   if (h >= 8 && h < 17) return "day";
@@ -23,21 +19,10 @@ export function timeBand(h = new Date().getHours()) {
   return "night";
 }
 
-// Preview override: null = automatic. Set from the World panel / studio.
-let previewBand = null; // "morning" | "day" | "evening" | "night"
-export function setLightPreview(band) {
-  previewBand = MODES_VALID.has(band) ? band : null;
-  window.dispatchEvent(new CustomEvent("piweb-env"));
-}
-export function getLightPreview() { return previewBand; }
-const MODES_VALID = new Set(["morning", "day", "evening", "night"]);
-
-// Hour to use for band/sky purposes (preview maps the band to a nominal hour)
-const BAND_HOUR = { morning: 6.5, day: 12, evening: 18.5, night: 23 };
-export function envHour() {
-  if (previewBand) return BAND_HOUR[previewBand];
-  return new Date().getHours();
-}
+// The dynamic day/night lighting layer (preview override, ambient tints,
+// band-driven skies) was removed on Rob's request (2026-12-31, again): the
+// diorama keeps the original FIXED night backdrop. timeBand() survives only
+// as real-clock information (World panel text, event gating in tickEvents).
 
 // ---- season (UK months) ----
 export function season(d = new Date()) {
@@ -49,38 +34,6 @@ export function season(d = new Date()) {
 }
 const SEASON_MONTHS = { spring: [2, 3, 4], summer: [5, 6, 7], autumn: [8, 9, 10], winter: [11, 0, 1] };
 export function seasonName(s) { return s; }
-
-// The existing "dark hours" definition used by windows, fireflies and the
-// garden lamp (h<6 || h>=18) — preserved exactly so current behaviour is
-// unchanged; preview mode maps night→dark, everything else→light.
-export function isDarkHour(d = new Date()) {
-  if (previewBand) return previewBand === "night";
-  const h = d.getHours();
-  return h < 6 || h >= 18;
-}
-
-// ---- lighting ----
-// Ambient tint painted over the canvas (room space) after the scene draws.
-// Kept subtle — pixel art reads best with a wash, not a filter. alpha values
-// are deliberately low; the night tint is the strongest but still gentle.
-const TINTS = {
-  morning: { r: 255, g: 214, b: 150, a: 0.05 },  // low golden sunlight
-  day:     { r: 255, g: 255, b: 255, a: 0.0 },   // untouched
-  evening: { r: 255, g: 160, b: 90,  a: 0.07 },  // warm dusk
-  night:   { r: 20,  g: 30,  b: 70,  a: 0.16 },  // cool darkness
-};
-
-export function getLighting() {
-  const band = previewBand || timeBand();
-  return {
-    band,
-    night: band === "night" || band === "evening",
-    // lamps/windows light from evening on (existing behaviour: h<6||h>=18)
-    lampsOn: band === "night" || band === "evening" || envHour() < 6,
-    tint: TINTS[band],
-    preview: Boolean(previewBand),
-  };
-}
 
 // ---- seasonal scenery palette ----
 // Compatible variations on the existing greens/browns — same silhouettes,

@@ -14,7 +14,12 @@
 const MODE_KEY = "piweb-pet-mode";
 export const MODES = ["compact", "expanded", "focus"];
 
+// The pet studio picks its own view without changing the app's saved one.
+let local = null;
+export function useLocalPetMode(mode) { local = mode; }
+
 export function getPetMode() {
+  if (local) return local;
   try {
     const m = localStorage.getItem(MODE_KEY);
     return MODES.includes(m) ? m : "compact";
@@ -23,7 +28,8 @@ export function getPetMode() {
 
 export function setPetMode(mode) {
   if (!MODES.includes(mode)) return;
-  try { localStorage.setItem(MODE_KEY, mode); } catch { /* full/blocked */ }
+  if (local) local = mode;
+  else try { localStorage.setItem(MODE_KEY, mode); } catch { /* full/blocked */ }
   applyPetMode();
   window.dispatchEvent(new CustomEvent("piweb-petmode", { detail: mode }));
 }

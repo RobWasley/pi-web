@@ -59,7 +59,11 @@
   /* ---- live pane ---- */
   /* the pet band is normally hidden outside pixel mode + the companion
      tickbox — the studio always shows it */
-  #pet-row { display: flex !important; max-width: none; height: 88px; }
+  #pet-row { display: flex !important; max-width: none; }
+  /* one-floor view: a window onto the house that follows him about; the
+     whole-house view uses the full width */
+  body.pet-compact #pet-row { max-width: 960px; }
+  #pet-expand-btn { display: none; }     /* the view buttons do this here */
   #composer { display: none; }
   #scene-readout {
     font-family: var(--font-mono); font-size: 13px; opacity: .7;
@@ -127,6 +131,10 @@
   <!-- T30: the scene runs the whole width of the screen at the top —
        initPet() hangs the pet band off #composer-wrap; the composer stays hidden -->
   <div id="composer-wrap" class="scene-band"><div id="composer-row"><div id="composer"></div></div></div>
+  <div class="grp" id="view-grp">
+    <button class="sbtn" data-view="compact">follow him (one floor)</button>
+    <button class="sbtn" data-view="expanded">whole house</button>
+  </div>
   <div id="scene-readout">scene: —</div>
 
   <div class="studio">
@@ -180,22 +188,48 @@
         <button class="sbtn" id="btn-yawn">🥱 yawn</button>
       </div>
 
+      <div class="grp" id="act-grp">
+        <div class="grp-label">things he does</div>
+        <button class="sbtn" data-act="coffeeBreak">☕ coffee</button>
+        <button class="sbtn" data-act="feedFish">🐟 feed the fish</button>
+        <button class="sbtn" data-act="tendPlants">🪴 tend the plant</button>
+        <button class="sbtn" data-act="windowWatch">🪟 window</button>
+        <button class="sbtn" data-act="doodle">🖍 whiteboard</button>
+        <button class="sbtn" data-act="pace">pace</button>
+        <button class="sbtn" data-act="flop">flop</button>
+        <button class="sbtn" data-act="stretch">stretch</button>
+      </div>
+
+      <div class="grp" id="room-grp">
+        <div class="grp-label">send him to</div>
+        <button class="sbtn" data-room="living">living room</button>
+        <button class="sbtn" data-room="bedroom">bedroom</button>
+        <button class="sbtn" data-room="garden">garden</button>
+        <button class="sbtn" data-room="break">break room</button>
+        <button class="sbtn" data-room="office">office</button>
+      </div>
+
+      <div class="grp" id="wx-grp">
+        <div class="grp-label">weather (preview only)</div>
+        <button class="sbtn on" data-wx="">real</button>
+        <button class="sbtn" data-wx="clear">clear</button>
+        <button class="sbtn" data-wx="rain">rain</button>
+        <button class="sbtn" data-wx="snow">snow</button>
+        <button class="sbtn" data-wx="frost">frost</button>
+      </div>
+
       <div class="grp" id="lvl-grp">
-        <div class="grp-label">game level — which dressing shows (furniture unlocks; in-memory only, reload resets)</div>
-        <button class="sbtn" data-lvl="1">Lv1</button>
-        <button class="sbtn" data-lvl="2">Lv2 rug+lamp+veggies</button>
-        <button class="sbtn" data-lvl="3">Lv3 plant+monitor+flowers</button>
-        <button class="sbtn" data-lvl="4">Lv4 shelf+board+bench</button>
-        <button class="sbtn" data-lvl="5">Lv5 birdhouse</button>
-        <button class="sbtn" data-lvl="6">Lv6 TV+cooler+garden lamp</button>
-        <button class="sbtn" data-lvl="7">Lv7 pond</button>
-        <button class="sbtn" data-lvl="8">Lv8 fireplace+city</button>
-        <button class="sbtn" data-lvl="10">Lv10 ascended</button>
+        <div class="grp-label">level — which furniture is in (preview only, your real level is safe)</div>
+      </div>
+      <div class="note" id="lvl-note"></div>
+
+      <div class="grp" id="decor-grp">
+        <div class="grp-label">try on decor (preview only — place it for real in the app's Decor tab)</div>
       </div>
 
       <div class="grp">
         <div class="grp-label">everything, in order</div>
-        <button class="sbtn" id="btn-cycle">🎬 cycle all (~30s)</button>
+        <button class="sbtn" id="btn-cycle">🎬 cycle all (~1 min)</button>
       </div>
 
       <div class="note">
@@ -249,7 +283,7 @@
         <input type="file" id="ed-file" accept=".json,application/json">
       </div>
       <div class="note">
-        Saves in this browser only — the room on the left (and any open app
+        Saves in this browser only — the house at the top (and any open app
         tab) wears it immediately. The reactive face, monitor, room and
         garnish work on whatever you draw.
       </div>
@@ -263,14 +297,29 @@
       BREAD_W, BREAD_H, getDefaultBread, PRESETS, PERSONALITIES,
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
-      getCamX, initPet,
+      getCamX, initPet, getAnchors, getLayout, companionActivity,
     } from "./js/pet.js";
-    import { getGameState } from "./js/game.js";
+    import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
+    import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
+    import { previewWeather } from "./js/weather.js";
 
     // The pet band is built by initPet() inside the full-width scene band at
     // the top of the page (T30) — nothing to move.
+    // The studio has its own view setting: the app's saved one is untouched.
+    useLocalPetMode("compact");
+    initPetMode();
     initPet();
     const b = window.__bread;
+
+    // one button of a group stays lit
+    const radio = (sel, attr, fn, initial) => {
+      const btns = [...document.querySelectorAll(`${sel} [data-${attr}]`)];
+      const light = (v) => btns.forEach((x) => x.classList.toggle("on", x.dataset[attr] === String(v)));
+      for (const x of btns) x.onclick = () => { light(x.dataset[attr]); fn(x.dataset[attr]); };
+      if (initial !== undefined) light(initial);
+    };
+    radio("#view-grp", "view", setPetMode, getPetMode());
+    radio("#wx-grp", "wx", (k) => previewWeather(k || null));
 
     // ---------- personality picker ----------
     const persSel = document.getElementById("sel-personality");
@@ -322,8 +371,29 @@
     document.getElementById("btn-glint").onclick = () => { b.nextGlintAt = Date.now(); };
     document.getElementById("btn-surprised").onclick = () => b.onModelSelect();
     document.getElementById("btn-tidy").onclick = () => b.onCompact();
-    document.getElementById("btn-sleep").onclick = () => { b.lastActivityAt = Date.now() - 46_000; };
-    document.getElementById("btn-wake").onclick = () => { b.lastActivityAt = Date.now(); };
+    // off to bed now, whatever he was up to and however recently he napped
+    const goSleep = () => {
+      clearTimeout(toolTimer);
+      b.activeTools.clear(); b.agentRunning = false; b.coffee = null; b.act = null; b.override = null;
+      b.homeReturnAt = 0; b.lastStreamAt = 0; b.lastWakeAt = 0; b.lastActivityAt = Date.now() - 95_000;
+    };
+    document.getElementById("btn-sleep").onclick = goSleep;
+    document.getElementById("btn-wake").onclick = () => b.wake();
+
+    // idle business on demand — a run in progress is settled first
+    const idleNow = () => {
+      clearTimeout(toolTimer);
+      if (b.agentRunning) b.onAgentSettled();
+      b.wake(); b.homeReturnAt = 0; b.override = null; b.coffee = null; b.act = null;
+    };
+    for (const btn of document.querySelectorAll("#act-grp [data-act]"))
+      btn.onclick = () => { idleNow(); b.startAct(Date.now(), btn.dataset.act); };
+    const ROOMS = {
+      living: (A) => [A.rug, 0], bedroom: (A) => [A.wardrobe, 1], break: (A) => [A.board, 0], office: (A) => [A.arcade, 1],
+      garden: (A) => [(getLayout().HOME_W + A.ox - BREAD_W) / 2, 0],
+    };
+    for (const btn of document.querySelectorAll("#room-grp [data-room]"))
+      btn.onclick = () => { idleNow(); b.goTo(...ROOMS[btn.dataset.room](getAnchors())); };
 
     // idle tics — wink/yawn faces are gated on the personality that owns
     // them, so the studio enables the flag in-tab; nothing is persisted.
@@ -341,11 +411,33 @@
     document.getElementById("btn-wink").onclick = () => forceTic("wink", 1400, 9000);
     document.getElementById("btn-yawn").onclick = () => forceTic("yawn", 1600, 10000);
 
-    // level picker — jump XP in memory only (level is derived, never stored);
-    // a reload restores the real progression
-    const LVL_XP = { 1: 0, 2: 100, 3: 240, 4: 420, 5: 640, 6: 900, 7: 1200, 8: 1540, 10: 2340 };
-    for (const btn of document.querySelectorAll("#lvl-grp [data-lvl]")) {
-      btn.onclick = () => { getGameState().xp = LVL_XP[Number(btn.dataset.lvl)] ?? 0; };
+    // level picker — built from the same unlock table the house is drawn from
+    const lvlGrp = document.getElementById("lvl-grp"), lvlNote = document.getElementById("lvl-note");
+    const top = Math.max(...FURNITURE.map((f) => f.level));
+    for (let n = 1; n <= top; n++) {
+      const bt = document.createElement("button");
+      bt.className = "sbtn"; bt.dataset.lvl = n; bt.textContent = `Lv${n}`;
+      lvlGrp.appendChild(bt);
+    }
+    const adds = (n) => {
+      const names = FURNITURE.filter((f) => f.level === n).map((f) => f.name.toLowerCase());
+      lvlNote.textContent = names.length ? `Lv${n} adds: ${names.join(", ")}` : `Lv${n}: just the basics`;
+    };
+    radio("#lvl-grp", "lvl", (n) => { previewLevel(Number(n)); adds(Number(n)); }, Math.min(top, currentLevel()));
+    adds(Math.min(top, currentLevel()));
+
+    // decor try-on: every slot, locked or not
+    const decorGrp = document.getElementById("decor-grp");
+    for (const [slot, label] of Object.entries(DECOR_SLOTS)) {
+      const row = document.createElement("label");
+      row.className = "pers-row";
+      const pick = document.createElement("select");
+      pick.dataset.slot = slot;
+      for (const c of COSMETICS.filter((x) => x.slot === slot)) pick.add(new Option(c.name, c.id));
+      pick.value = getDecorSelected()[slot] || pick.options[0].value;
+      pick.onchange = () => previewDecor(slot, pick.value);
+      row.append(label, pick);
+      decorGrp.appendChild(row);
     }
 
     // full auto tour: run → every tool screen → talking → error → settle
@@ -359,7 +451,9 @@
       b.activeTools.clear(); b.override = null;
       b.agentRunning = false; b.lastActivityAt = Date.now();
       await wait(700);
-      await step(() => b.onAgentStart(), 1500);
+      const until = async (ok, max) => { for (let t = 0; t < max && alive() && !ok(); t += 200) await wait(200); };
+      await step(() => b.onAgentStart(), 300);
+      await until(() => b.sitting, 20000);        // the desk is upstairs — let him get there
       for (const t of ["bash", "edit", "read", "write", "grep", "mcp__crw__web_fetch", "frobnicate_3000"]) {
         await step(() => startTool(t, 2000), 2300);
       }
@@ -367,8 +461,10 @@
       await step(() => { b.onToolStart("demo", "bash", {}); b.onToolEnd("demo", true); }, 2300);
       await step(() => b.onAgentSettled(), 1900);
       await step(() => b.poke(), 1900);
-      await step(() => { b.lastActivityAt = Date.now() - 46_000; }, 3600);
-      if (alive()) b.lastActivityAt = Date.now();
+      await step(goSleep, 300);
+      await until(() => b.inBed, 40000);
+      await step(() => {}, 3600);
+      if (alive()) b.wake();
     };
 
     // live readout — what the engine thinks it's doing
@@ -377,7 +473,7 @@
       document.getElementById("scene-readout").textContent =
         `scene: ${b.computeScene(Date.now())}` +
         (kind ? ` · tool: ${kind}` : "") +
-        ` · zone: ${b.zone}` +
+        ` · ${companionActivity().room}` +
         (getCamX() > 0.5 ? ` · cam: ${Math.round(getCamX())}` : "");
     }, 250);
 

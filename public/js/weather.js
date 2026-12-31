@@ -10,7 +10,16 @@ const TTL = 30 * 60 * 1000;
 let cache = null;
 try { cache = JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch { /* corrupted — refetch */ }
 
-export function getWeather() { return cache; }
+// The studio can hang any weather outside; null goes back to the real thing.
+// Page-local: never cached, never stored.
+const SAMPLES = {
+  clear: { code: 2, temp: 12, wind: 4 }, rain: { code: 61, temp: 7, wind: 20 },
+  snow: { code: 73, temp: -1, wind: 5 }, frost: { code: 0, temp: 1, wind: 3 },
+};
+let sample = null;
+export function previewWeather(kind) { sample = SAMPLES[kind] || null; }
+
+export function getWeather() { return sample || cache; }
 
 let loc = DEFAULT_LOC;
 try { const l = JSON.parse(localStorage.getItem(LS_LOC) || "null"); if (l && l.lat != null) loc = l; } catch { /* corrupted — default */ }

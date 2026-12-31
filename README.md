@@ -41,22 +41,22 @@ your sessions, your skills.
   furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
 - **Companion display modes** (Settings → Appearance → Companion view, per browser):
-  - **Compact** (default) — the classic ~88px strip above the composer, with a discreet expand control
-  - **Expanded** — the strip grows into a taller world (extra sky above the rooms, same coordinates,
-    same single engine and character position) plus the management panel below it
+  - **Compact** (default) — the classic ~88px strip above the composer, one floor tall: its camera
+    follows him up and down the spiral stairs. Has a discreet expand control
+  - **Expanded** — the whole house at once: living room and bedroom, break room and office, with
+    the garden between them, plus the management panel (hidden until you open it)
   - **Focus** — the diorama hides and the conventional busy-status line returns; the companion's
     state, XP and position are preserved and the engine is suspended, so restoring is instant
 - **Companion management panel** (Expanded mode): **World** (current activity, room, time of day,
-  weather, season, a lighting preview, server health, and click-a-furniture details), **Decor**
-  (unlocked cosmetics: rugs, lamps, plants, shelf items, garden ornaments, trophy display),
+  weather, season, server health, and click-a-furniture details), **Decor** (unlocked cosmetics
+  for every room, plus the furniture still to come),
   **Trophies** (the existing level/rank/XP/achievement state — reused, never a second progression
   system) and **Journal** (a bounded, clearable activity log). The sidebar level indicator opens
   the panel directly
-- **Day/night & seasons**: time-of-day lighting on the companion canvas only (morning sunlight,
-  warm evenings, night tint, lamps and windows lighting up, moon and stars in the expanded sky),
-  seasonal garden tints (spring flowers, autumn leaves, winter greens) layered over the existing
-  artwork. The weather system stays authoritative for precipitation — season never makes it snow.
-  Rare ambient events (a garden bird, a shooting star, drifting autumn leaves) come with cooldowns
+- **Night sky & seasons**: the world keeps a fixed night backdrop, with seasonal garden tints
+  (spring flowers, autumn leaves, winter greens) layered over the artwork. The weather system
+  stays authoritative for precipitation — season never makes it snow. Rare ambient events (a
+  garden bird, a shooting star, drifting autumn leaves) come with cooldowns
 - **Server telemetry** (read-only, `/api/telemetry`): GPU utilisation/temperature/memory via a
   fixed `nvidia-smi` query, CPU and memory from `/proc`, and the number of active agent runs —
   cached server-side (15s) so many browsers never trigger repeated hardware queries. Represented
@@ -65,8 +65,10 @@ your sessions, your skills.
   SDK doesn't expose it), CPU is unknown until the second sample, and a machine without
   nvidia-smi simply shows "unavailable" — nothing is ever invented. Telemetry failure never
   interrupts chat or the companion
-- **Cosmetic unlocks**: permanent decorations gate on the levels and achievements you already
-  earn (no currency, no purchases, no new grind). Session comfort upgrades stay session-scoped;
+- **Unlocks**: levels 2–12 furnish the house (`FURNITURE` in `public/js/game.js` is the one table
+  behind the drawing, the level-up effects and the Decor tab), and decorations gate on the levels
+  and achievements you already earn (no currency, no purchases, no new grind). Session comfort
+  upgrades stay session-scoped;
   cosmetics belong to the companion across sessions. Existing progression is preserved by a
   versioned localStorage migration (v1 → v2), and multi-tab guards keep stale tabs from
   overwriting newer progress
@@ -75,8 +77,8 @@ your sessions, your skills.
   LLM, never conversation contents. Bounded at 60 entries, clearable without touching progression
 - **Real weather in the garden**: Open-Meteo current conditions, fetched browser-side and cached
   30 minutes — no key, silent offline. The place is yours to choose in Settings (geocoded on
-  save; Gloucester by default): rain, snow, frost and wind dress the garden; the page backdrop is
-  deliberately left alone
+  save; Gloucester by default): rain and snow fall on everything outdoors, roofs included, and
+  frost and wind dress the garden; the page backdrop is deliberately left alone
 - **Export**: ⬇ in the topbar saves the transcript as Markdown
 - **@source hints**: type `@docs` (manuals/docsearch) or `@web` (live web/crw) in a message —
   or any raw `mcp.json` server name, e.g. `@ha-mcp` — and the run gets a source-priority steer
@@ -140,11 +142,11 @@ Adjust the `ExecStart` node path if `node` isn't on systemd's PATH (see the comm
   through the companion's regression suite and exits non-zero on any failure. The suite covers the
   original mechanics (sleep cycle, idle acts, doorways, trees, memory shelves, achievements,
   clickable furniture, level-up pop-in), weather rendering, the companion-evolution layer (display
-  modes and state preservation, lighting previews, weather×lighting combos, seasonal palette,
+  modes and state preservation, moving between floors, outdoor-only rain, furniture unlocks, seasonal palette,
   ambient events, decor unlocks, achievement persistence, journal retention, telemetry endpoint
   and furniture taps, multi-tab sync, sprite round-trip), mobile overflow in both compact and
   expanded modes, Pet Studio compatibility and console cleanliness. Deterministic where it can be:
-  seeded weather, pinned lighting preview, simulated clocks for event scheduling. Frontend-only
+  seeded weather, simulated clocks for event scheduling. Frontend-only
   changes need no server restart; the suite starts its own instance.
 
 ### Companion browser-local state

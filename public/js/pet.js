@@ -44,7 +44,7 @@
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
 import { getPetMode, setPetMode } from "./petmode.js";
-import { getLighting, seasonColors, season, isDarkHour, tickEvents, getEvent, noteSnow } from "./env.js";
+import { seasonColors, season, timeBand, tickEvents, getEvent, noteSnow } from "./env.js";
 import { addJournal } from "./journal.js";
 
 // ---------- palette ----------
@@ -293,11 +293,11 @@ export const PRESETS = [
 ];
 
 // ---------- custom bodies (the pet editor) ----------
-// pet-editor.html draws a body on an 18x16 grid and saves it here; the pet
+// pet-studio.html draws a body on an 18x16 grid and saves it here; the pet
 // then draws that instead of the generated bread, so the companion can be
 // anything at all. Grid values: 0 = transparent, 1..N index into colors.
 // Validated hard on load — corrupt or stale storage falls back to the bread.
-import { gamePersonalitySwitch, gameSpriteSaved, getGameState, levelForXp, gameSessionCheck, getDecorSelected } from "./game.js";
+import { gamePersonalitySwitch, gameSpriteSaved, getGameState, currentLevel, gameSessionCheck, getDecorSelected, FURNITURE, furnitureOwned } from "./game.js";
 import { getWeather, weatherKind, windLevel } from "./weather.js";
 import { isPixelMode } from "./pixel.js";
 import { getTelemetry, isTelemetryStale } from "./telemetry.js";
@@ -364,16 +364,16 @@ export function getCamX() { return CAM_X; }
 // Layout + furniture anchors, exported for the regression suite (probe.mjs)
 // so its pixel probes read the same numbers the renderer uses.
 export function getLayout() {
-  return { HOME_W, OFFICE_W, OUT_MIN, OUT_W, ART_W, ROOM_W, SCALE, ROOM_H, VIEW_H, BREAD_W, BREAD_H, LOFT_RISE, LOFT_SLAB_Y, STAIR_RUN, HOME_STAIR_X, loftVisible: loftVisible() };
+  return { HOME_W, OFFICE_W, OUT_MIN, OUT_W, ART_W, ROOM_W, SCALE, ROOM_H, VIEW_H, BREAD_W, BREAD_H, LOFT_RISE, LOFT_SLAB_Y, ROOF_Y, viewOffset: viewOffset() };
 }
 export function getAnchors() {
-  const ox = officeX();
   return {
-    ox, bed: BED_X, fish: FISH_X, plant: PLANT_X, tv: TV_X, shelf: SHELF_X,
-    fire: FIRE_X, homeWin: HOME_WIN_X, officeWin: ox + 36, station: stationX(),
-    coffee: coffeeX(), wallShelf: WALL_SHELF_X, trophy: TROPHY_X,
-    homeStairBottom: HOME_STAIR_X + 1, homeStairTop: homeStairTop(),
-    officeStairBottom: officeStairBottom(), officeStairTop: officeStairTop(),
+    ox: officeX(), bed: BED_X, fish: FISH_X, plant: PLANT_X, tv: TV_X, shelf: SHELF_X, rug: RUG_X,
+    fire: FIRE_X, homeWin: HOME_WIN_X, officeWin: officeWinX(), station: stationX(), sit: sitX(),
+    coffee: coffeeX(), coffeeStand: coffeeStandX(), cooler: coolerX(), fan: fanX(), board: boardX(),
+    wardrobe: WARDROBE_X, rack: rackX(), arcade: arcadeX(),
+    homePole: homePoleX(), officePole: officePoleX(), homeStair: stairFor(0), officeStair: stairFor(ROOM_W),
+    loftLeft: loftLeft(), loftRight: loftRight(),
   };
 }
 export function getGardenLayout() { return gardenLayout(OUT_W, 0); }
@@ -575,9 +575,13 @@ function drawFloor(ctx) {
 // fade is stepped in bands, which suits pixel art anyway.
 function drawRoomBackdrop(ctx) {
   const ox = officeX();
+  // Expanded: one wash spanning both storeys. Compact: it fades in from the top
+  // of whichever floor is showing, so the strip never has a hard upper edge.
   const paint = (x0, w, rgb, maxA) => {
-    for (let y = 0; y <= 20; y++) {
-      const tv = Math.min(1, y / 13);                  // ramps in over the wall zone
+    const top = isExpanded() ? ROOF_Y + 2 : -viewOffset();
+    const ramp = isExpanded() ? 24 : 13;
+    for (let y = top; y <= 20; y++) {
+      const tv = Math.min(1, (y - top) / ramp);         // ramps over both floors
       const av = maxA * tv * tv * (3 - 2 * tv);        // smoothstep — soft start
       if (av <= 0.015) continue;
       ctx.fillStyle = `rgba(${rgb}, ${(av * 0.3).toFixed(3)})`;
@@ -619,27 +623,15 @@ function drawDoorFront(ctx, cx) {
   ctx.fillRect(x + 8, 13, 1, 1);       // knob
 }
 
-// a wall window, 14x10: the sky follows the box's clock — clouds drift
-// by day, stars twinkle and the moon shows at night. Background, so the pet
-// walks in front of it.
-function drawWallWindow(ctx, x, y, now) {
-  const night = isDarkHour();
-  ctx.fillStyle = night ? PAL.K : PAL.u;
+// a wall window, 14x10, onto the fixed night sky: twinkling stars and the
+// moon. Background, so the pet walks in front of it.
+function drawWallWindow(ctx, x, y) {
+  ctx.fillStyle = PAL.K;
   ctx.fillRect(x + 1, y + 1, 12, 8);
-  if (night) {
-    ctx.fillStyle = PAL.w;
-    for (const [sx, sy] of [[2, 1], [4, 2], [9, 1], [11, 3], [3, 6], [8, 7], [10, 6], [5, 4]])
-      if (((engine?.frame || 0) + sx) % 16 < 12) ctx.fillRect(x + sx, y + sy, 1, 1);
-    ctx.fillRect(x + 10, y + 1, 2, 2);                       // moon
-  } else {
-    ctx.fillStyle = PAL.w;
-    const c1 = 1 + (Math.floor(now / 600) % 9);
-    ctx.fillRect(x + c1, y + 2, 3, 1);
-    ctx.fillRect(x + c1 + 1, y + 1, 1, 1);
-    const c2 = 12 - (Math.floor(now / 700) % 9);
-    ctx.fillRect(x + c2 - 2, y + 6, 3, 1);
-    ctx.fillRect(x + c2 - 1, y + 5, 1, 1);
-  }
+  ctx.fillStyle = PAL.w;
+  for (const [sx, sy] of [[2, 1], [4, 2], [9, 1], [11, 3], [3, 6], [8, 7], [10, 6], [5, 4]])
+    if (((engine?.frame || 0) + sx) % 16 < 12) ctx.fillRect(x + sx, y + sy, 1, 1);
+  ctx.fillRect(x + 10, y + 1, 2, 2);                       // moon
   drawWindowFrame(ctx, x, y);
 }
 
@@ -654,9 +646,8 @@ function drawWindowFrame(ctx, x, y) {
 
 // Lv8 office window: the view upgrades to a city skyline — silhouetted
 // towers with lit windows blinking on and off
-function drawCityWindow(ctx, x, y, now) {
-  const night = isDarkHour();
-  ctx.fillStyle = night ? PAL.K : PAL.u;
+function drawCityWindow(ctx, x, y) {
+  ctx.fillStyle = PAL.K;
   ctx.fillRect(x + 1, y + 1, 12, 8);
   ctx.fillStyle = PAL.o;                                     // towers from the sill
   const heights = [4, 6, 3, 5];
@@ -700,9 +691,9 @@ const RUG_STYLES = {
   rug_blue: { top: "#4a6e9c", hem: "#37527a", pattern: null },
   rug_pattern: { top: PAL.N, hem: PAL.M, pattern: "#d98e8a" },
 };
-function drawRug(ctx, split) {
+function drawRug(ctx) {
   const st = RUG_STYLES[getDecorSelected().rug] || RUG_STYLES.rug_classic;
-  const x = Math.max(2, Math.floor(split * 0.55) - 7);
+  const x = RUG_X;
   ctx.fillStyle = st.top; ctx.fillRect(x, 20, 14, 1);
   if (st.pattern) { ctx.fillStyle = st.pattern; for (let i = 0; i < 14; i += 4) ctx.fillRect(x + i, 20, 2, 1); }
   ctx.fillStyle = st.hem; ctx.fillRect(x, 21, 14, 1);
@@ -712,14 +703,12 @@ const LAMP_STYLES = {
   lamp_green: { shade: "#3f7a52", glow: "#9fe0b0" },
   lamp_violet: { shade: "#8e6ab0", glow: "#c9aef0" },
 };
-function drawLamp(ctx, lvl) {
+function drawLamp(ctx) {
   const st = LAMP_STYLES[getDecorSelected().lamp] || LAMP_STYLES.lamp_classic;
   const x = Math.max(2, stationX() - 20);
-  if (getLighting().lampsOn) {                    // lit from evening on
-    ctx.globalAlpha = 0.14; ctx.fillStyle = st.glow;
-    ctx.fillRect(x - 2, 8, 7, 7);
-    ctx.globalAlpha = 1;
-  }
+  ctx.globalAlpha = 0.14; ctx.fillStyle = st.glow;   // always lit: it's always night
+  ctx.fillRect(x - 2, 8, 7, 7);
+  ctx.globalAlpha = 1;
   ctx.fillStyle = st.shade;   ctx.fillRect(x, 10, 3, 2);     // shade
   ctx.fillStyle = PAL.g;   ctx.fillRect(x + 1, 12, 1, 8); // pole
   ctx.fillRect(x, 20, 3, 1);                              // base
@@ -837,7 +826,7 @@ function fanLevelNow() {
   return fanLevel;
 }
 function drawDeskFan(ctx, now) {
-  const x = officeX() + 2;
+  const x = fanX();
   const lvl = fanLevelNow();
   ctx.fillStyle = PAL.g; ctx.fillRect(x + 1, 16, 1, 5);   // pole
   ctx.fillRect(x, 21, 3, 1);                              // base
@@ -859,7 +848,7 @@ function drawDeskFan(ctx, now) {
 // slow blink), and goes dark when telemetry is stale or unavailable. It never
 // shows a false "healthy".
 function drawNetLight(ctx) {
-  const x = officeX() + 19;
+  const x = netX();
   ctx.fillStyle = PAL.k; ctx.fillRect(x, 4, 4, 3);        // box
   const t = getTelemetry();
   const ok = t && !isTelemetryStale();
@@ -935,9 +924,8 @@ const CACTUS = [
 ];
 function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
 
-// Cosmetic wall shelf (v2 decor) on the home wall above the bed — a plank
-// with an optional globe or gold cup. Positions are fixed; nothing walkable
-// moves. Trophy shelf variant sits further left (drawTrophyShelf).
+// Cosmetic wall shelf (v2 decor) on the bedroom wall — a plank
+// with an optional globe or gold cup.
 function drawWallShelf(ctx) {
   const x = WALL_SHELF_X;
   ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x, 8, 8, 1);    // plank
@@ -947,7 +935,6 @@ function drawWallShelf(ctx) {
     ctx.fillStyle = PAL.u; ctx.fillRect(x + 2, 5, 3, 3);
     ctx.fillStyle = PAL.G; ctx.fillRect(x + 3, 6, 1, 1);  // a continent
     ctx.fillStyle = PAL.w; ctx.fillRect(x + 2, 5, 1, 1);  // sheen
-    ctx.fillStyle = PAL.g; ctx.fillRect(x + 3, 8, 1, 0);  // (plank is the stand)
   } else if (sel === "shelf_cup") {
     ctx.fillStyle = PAL.y; ctx.fillRect(x + 3, 5, 3, 3);  // cup
     ctx.fillStyle = PAL.B; ctx.fillRect(x + 3, 5, 3, 1);  // rim shade
@@ -994,7 +981,7 @@ function drawMemoryBoxes(ctx, n, bx = SHELF_X) {
 }
 
 // ---------- weather over the garden (T35c) ----------
-// The garden lives in the real British weather: rain streaks and puddles,
+// Everything outdoors lives in the real British weather: rain streaks and puddles,
 // snow drift and dusting, frost sparkle on clear cold mornings, canopies
 // that lean into a gust. The rooms stay dry — he watches it all from the
 // window. Data: js/weather.js (Open-Meteo, cached 30 min, silent offline).
@@ -1005,6 +992,18 @@ function drawWeather(ctx, now) {
   if (gw < 8) return;
   const frame = engine?.frame || 0;
   const reduce = mqReduce.matches;
+  // Outdoors is the garden at any height, plus the sky above the roofs. Drops
+  // are spread over the whole world (low-discrepancy, so no stripes or clumps)
+  // and only drawn where it's actually outside and on screen.
+  const top = -(EXPANDED_VIEW_H - ROOM_H), H = 22 - top;
+  const outside = (x, y) => y < ROOF_Y || (x >= gx && x < gx + gw);
+  const fall = (n, speed, drift, h) => {
+    for (let i = 0; i < n; i++) {
+      const x = Math.floor((((i * 0.618034) % 1) * ROOM_W + drift(i)) % ROOM_W);
+      const y = top + Math.floor((((i * 0.754878) % 1) * H + frame * speed) % H);
+      if (y >= -viewOffset() - 1 && outside(x, y + h - 1)) ctx.fillRect(x, y, 1, h);
+    }
+  };
 
   if (kind === "rain") {
     // puddles on the ground line, with an occasional glint
@@ -1015,26 +1014,23 @@ function drawWeather(ctx, now) {
       if (!reduce && (frame + i * 5) % 6 < 2) { ctx.fillStyle = PAL.w; ctx.fillRect(px + 1, 20, 1, 1); }
     });
     if (!reduce) {
-      // streaks fall with a slant, drifting right as they go
-      ctx.fillStyle = "#9ecbff";
-      for (let i = 0; i < 16; i++) {
-        const sx = gx + ((i * 53 + Math.floor(frame / 3)) % gw);
-        const sy = ((frame * 2 + i * 29) % 26) - 2;
-        ctx.fillRect(sx, sy, 1, 2);
+      ctx.fillStyle = "#9ecbff";       // streaks, drifting right as they fall
+      fall(Math.round(ROOM_W * H / 145), 2, () => frame / 3, 2);
+      // splashes where it lands on the roofs
+      for (let i = 0; i < 10; i++) {
+        const x = (i * 71 + Math.floor(frame / 3) * 37) % ROOM_W;
+        if (!(x >= gx && x < gx + gw)) ctx.fillRect(x, ROOF_Y - 1, 1, 1);
       }
     }
   } else if (kind === "snow") {
-    // dusting on the ground line + slow drifting flakes
+    // dusting on the ground line and the roofs + slow drifting flakes
     ctx.fillStyle = "rgba(240,246,252,.8)";
     for (let x = gx + 1; x < gx + gw - 1; x += 3) ctx.fillRect(x, 20, 1, 1);
+    ctx.fillRect(1, ROOF_Y - 1, HOME_W - 2, 1);
+    ctx.fillRect(officeX() + 1, ROOF_Y - 1, OFFICE_W - 2, 1);
     if (!reduce) {
       ctx.fillStyle = PAL.w;
-      for (let i = 0; i < 12; i++) {
-        const wob = Math.round(Math.sin(frame / 20 + i) * 2);
-        const sx = gx + (((i * 41 + wob) % gw) + gw) % gw;
-        const sy = ((frame + i * 17) % 26) - 2;
-        ctx.fillRect(sx, sy, 1, 1);
-      }
+      fall(Math.round(ROOM_W * H / 190), 1, (i) => ROOM_W + Math.sin(frame / 20 + i) * 2, 1);
     }
   } else if (kind === "frost") {
     // sparkle on the cold ground — clear, sub-freezing mornings
@@ -1068,7 +1064,7 @@ function drawSecondMonitor(ctx) {
 
 // Lv10 (Ascended): a gold-framed side screen left of the desk
 function drawSideScreen(ctx) {
-  const x = stationX() - 12, y = 2;
+  const x = stationX() - 12, y = 3;
   ctx.fillStyle = PAL.y;
   ctx.fillRect(x, y, 8, 1); ctx.fillRect(x, y + 3, 8, 1);
   ctx.fillRect(x, y, 1, 4); ctx.fillRect(x + 7, y, 1, 4);
@@ -1090,15 +1086,16 @@ function drawClutter(ctx, now) {
   if (!stage) return;
   const ox = officeX();
   const gx = HOME_W, gw = OUT_W;
-  // papers fanned on the office floor by the whiteboard
+  // papers fanned on the floor under the whiteboard
+  const px = boardX() + 1;
   ctx.fillStyle = "#e8e2d6";
-  ctx.fillRect(ox + 26, 19, 3, 1);
-  ctx.fillRect(ox + 28, 20, 3, 1);
+  ctx.fillRect(px, 19, 3, 1);
+  ctx.fillRect(px + 2, 20, 3, 1);
   ctx.fillStyle = "#cfc8ba";
-  ctx.fillRect(ox + 27, 19, 1, 1);
+  ctx.fillRect(px + 1, 19, 1, 1);
   // the tipped mug — spilled, still standing there
-  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(ox + 44, 19, 2, 2);
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(ox + 42, 20, 2, 1);
+  ctx.fillStyle = "#e8e2d6"; ctx.fillRect(px + 10, 19, 2, 2);
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(px + 8, 20, 2, 1);
   if (stage >= 2) {
     // litter along the garden path
     ctx.fillStyle = PAL.g;
@@ -1114,8 +1111,8 @@ function drawClutter(ctx, now) {
     drawCardBox(ctx, HOME_W + 5, 17, 5, 4);
     // papers under the chair
     ctx.fillStyle = "#e8e2d6";
-    ctx.fillRect(stationX() - 8, 19, 3, 1);
-    ctx.fillRect(stationX() - 5, 20, 2, 1);
+    ctx.fillRect(stationX() - 8, 19 - LOFT_RISE, 3, 1);
+    ctx.fillRect(stationX() - 5, 20 - LOFT_RISE, 2, 1);
   }
 }
 
@@ -1132,35 +1129,37 @@ function drawCardBox(ctx, x, y, w, h) {
 function drawDeskComfort(ctx, now) {
   const turns = sessionCtx.turns;
   if (!turns) return;
-  const ox = officeX();
   if (turns >= 3) {
     // his mug, on the machine's counter
-    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(ox + 18, 14, 2, 1);   // coffee
-    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(ox + 18, 15, 2, 1);   // cup
+    const mx = coffeeStandX();
+    ctx.fillStyle = "#6b4a2f"; ctx.fillRect(mx, 14, 2, 1);   // coffee
+    ctx.fillStyle = "#e8e2d6"; ctx.fillRect(mx, 15, 2, 1);   // cup
     if (engine?.agentRunning && !mqReduce.matches) {              // steam while he works
       ctx.fillStyle = "#c9d2da";
       const sy = 12 - (Math.floor(now / 300) % 3);
-      ctx.fillRect(ox + 18 + (Math.floor(now / 600) % 2), sy, 1, 1);
+      ctx.fillRect(mx + (Math.floor(now / 600) % 2), sy, 1, 1);
     }
   }
   if (turns >= 12) {
     // warm glow around the desk lamp — he's settled in
     const lx = Math.max(2, stationX() - 20);
     ctx.fillStyle = "rgba(255, 209, 102, 0.10)";
-    ctx.fillRect(lx - 2, 8, 7, 6);
+    ctx.fillRect(lx - 2, 8 - LOFT_RISE, 7, 6);
   }
   if (turns >= 30) {
-    // the crew photo — two pixel heads in a frame
-    ctx.fillStyle = PAL.c; ctx.fillRect(ox + 51, 2, 4, 4);
-    ctx.fillStyle = PAL.u; ctx.fillRect(ox + 52, 3, 2, 2);
-    ctx.fillStyle = PAL.b; ctx.fillRect(ox + 52, 3, 1, 1);
-    ctx.fillStyle = PAL.f; ctx.fillRect(ox + 53, 4, 1, 1);
+    // the crew photo by the desk — two pixel heads in a frame
+    const fx = stationX() - 21, fy = 4 - LOFT_RISE;
+    ctx.fillStyle = PAL.c; ctx.fillRect(fx, fy, 4, 4);
+    ctx.fillStyle = PAL.u; ctx.fillRect(fx + 1, fy + 1, 2, 2);
+    ctx.fillStyle = PAL.b; ctx.fillRect(fx + 1, fy + 1, 1, 1);
+    ctx.fillStyle = PAL.f; ctx.fillRect(fx + 2, fy + 2, 1, 1);
   }
   if (turns >= 60) {
     // the windowsill plant, in front of the office window
-    ctx.fillStyle = PAL.c; ctx.fillRect(ox + 41, 8, 3, 2);
-    ctx.fillStyle = PAL.G; ctx.fillRect(ox + 42, 6, 1, 2);
-    ctx.fillRect(ox + 41, 6, 1, 1); ctx.fillRect(ox + 43, 6, 1, 1);
+    const sx = officeWinX() + 5;
+    ctx.fillStyle = PAL.c; ctx.fillRect(sx, 8, 3, 2);
+    ctx.fillStyle = PAL.G; ctx.fillRect(sx + 1, 6, 1, 2);
+    ctx.fillRect(sx, 6, 1, 1); ctx.fillRect(sx + 2, 6, 1, 1);
   }
 }
 
@@ -1169,11 +1168,10 @@ function drawDeskComfort(ctx, now) {
 // the todo tool land on it with empty checkboxes, an all-done list earns a big
 // green check. No list → the board keeps its marker scribbles.
 function drawWhiteboard(ctx, now) {
-  const ox = officeX();
-  drawPoster(ctx, ox + 24, 1);           // the board itself
+  drawPoster(ctx, boardX(), 1);          // the board itself
   const todos = sessionCtx.todos;
   if (!todos) return;
-  const bx = ox + 25;                    // board interior
+  const bx = boardX() + 1;               // board interior
   const pending = todos.filter((t) => !t.done);
   if (!pending.length) {                 // all done: a big green check
     ctx.fillStyle = PAL.s;
@@ -1233,7 +1231,7 @@ function drawStringLights(ctx, split) {
   for (let x = 3; x < split - 3; x += 4, i++) {
     if (!mqReduce.matches && ((engine?.frame || 0) + x * 3) % 9 === 0) continue;
     ctx.fillStyle = cols[i % cols.length];
-    ctx.fillRect(x, 2, 1, 1);
+    ctx.fillRect(x, 0, 1, 1);
   }
 }
 
@@ -1251,7 +1249,21 @@ const BED = [
   "ccc...............cc",
   "ccc...............cc",
 ];
-function drawBed(ctx, x) { drawGrid(ctx, BED, PAL, x, 16); }
+const BLANKETS = {
+  bed_classic: [PAL.N, PAL.M],
+  bed_blue: ["#4a6e9c", "#37527a"],
+  bed_moss: ["#5d7a4a", "#465e38"],
+  bed_star: ["#3d3a6b", "#2c2a50"],
+};
+const blanket = () => BLANKETS[getDecorSelected().bed] || BLANKETS.bed_classic;
+function drawBed(ctx) {
+  const [N, M] = blanket();
+  drawGrid(ctx, BED, { ...PAL, N, M }, BED_X, 16);
+  if (getDecorSelected().bed === "bed_star") {
+    ctx.fillStyle = PAL.y;
+    for (const [sx, sy] of [[5, 18], [9, 19], [12, 18], [16, 19]]) ctx.fillRect(BED_X + sx, sy, 1, 1);
+  }
+}
 // The bed front (T26): drawn AFTER the body so the bed's bottom is solid.
 // He ducks in — head and shoulders above the blanket (T25's full cover was
 // rejected: Rob liked the duck) — and a wooden base beam closes the bed off
@@ -1259,13 +1271,13 @@ function drawBed(ctx, x) { drawGrid(ctx, BED, PAL, x, 16); }
 // ("ccc...............cc") and it draws before the body, so without this the
 // lower body showed through the transparent middle.
 function drawBedFront(ctx) {
-  const bx = bedX();
+  const [N, M] = blanket();
   // blanket fold across his middle
-  ctx.fillStyle = PAL.N; ctx.fillRect(bx + 2, 18, 18, 1);
-  ctx.fillStyle = PAL.M; ctx.fillRect(bx + 2, 19, 18, 1);
+  ctx.fillStyle = N; ctx.fillRect(BED_X + 2, 18, 18, 1);
+  ctx.fillStyle = M; ctx.fillRect(BED_X + 2, 19, 18, 1);
   // wooden base: solid beam down to the floor — no transparency to peek through
-  ctx.fillStyle = PAL.c; ctx.fillRect(bx, 20, 20, 1);
-  ctx.fillStyle = PAL.o; ctx.fillRect(bx, 21, 20, 1);
+  ctx.fillStyle = PAL.c; ctx.fillRect(BED_X, 20, 20, 1);
+  ctx.fillStyle = PAL.o; ctx.fillRect(BED_X, 21, 20, 1);
 }
 
 // the office chair: everything draws before the pet (T23 — the seat used to
@@ -1282,8 +1294,6 @@ function drawChairBack(ctx) {
 
 // coffee machine on a side counter by the office door (T23): a permanent
 // fixture — long runs earn a coffee break. brewing=true while he's at it.
-const coffeeX = () => officeX() + 8;
-const coffeeStandX = () => coffeeX() + 10;
 function drawCoffeeMachine(ctx, now, brewing) {
   const x = coffeeX();
   ctx.fillStyle = "#8a5a33"; ctx.fillRect(x - 2, 16, 14, 2);      // counter top
@@ -1309,8 +1319,7 @@ function drawCoffeeMachine(ctx, now, brewing) {
 
 // ---------- the garden (T27b) ----------
 // Between the two doors: grass, a stone path, a tree, and its own patch of
-// sky — clouds drift by day, stars twinkle and fireflies blink at night, on
-// the same clock the wall windows follow. Level-gated dressing (flowers,
+// night sky with fireflies. Level-gated dressing (flowers,
 // birdhouse, pond) hangs off drawGardenDressing once unlocked.
 // Garden layout (T29/T31): positions are fractions of the garden width, so the
 // composition spreads itself at any width — four trees at the default 88px,
@@ -1329,7 +1338,6 @@ function gardenLayout(gw, now) {
   // with the fifth tree (≥ 200px) the indices shift
   return {
     trees, pondX, pondW,
-    night: isDarkHour(),
     patchX: Math.round((trees[1] + 10 + pondX) / 2) - 3,
     benchX: Math.round((trees[last - 1] + 10 + trees[last]) / 2) - 5,
     lampX: Math.round((trees[last] + 10 + gw - 5) / 2) - 1,
@@ -1343,17 +1351,21 @@ function drawTree(ctx, x, sway = 0) {
   // backdrop (atmospheric perspective); the foreground pair carries the
   // full colour instead. Seasonal palettes (env.js) tint the same silhouettes.
   const SC = seasonColors();
-  ctx.fillStyle = "#5a4632"; ctx.fillRect(x + 5, 15, 2, 6);   // trunk (planted)
+  // Expanded mode lets the garden reach the new height: the whole canopy
+  // rides up 8px on a taller trunk. Compact keeps the original silhouette.
+  const tall = isExpanded();
+  const dy = tall ? -8 : 0;
+  ctx.fillStyle = "#5a4632"; ctx.fillRect(x + 5, tall ? 7 : 15, 2, tall ? 14 : 6);   // trunk
   const cx = x + sway;                                          // the canopy leans into the wind
   ctx.fillStyle = SC.far;
-  ctx.fillRect(cx + 4, 2, 4, 1);
-  ctx.fillRect(cx + 3, 3, 6, 1);
-  ctx.fillRect(cx + 2, 4, 8, 2);
-  ctx.fillRect(cx + 1, 6, 10, 6);
-  ctx.fillRect(cx + 2, 12, 8, 3);
+  ctx.fillRect(cx + 4, 2 + dy, 4, 1);
+  ctx.fillRect(cx + 3, 3 + dy, 6, 1);
+  ctx.fillRect(cx + 2, 4 + dy, 8, 2);
+  ctx.fillRect(cx + 1, 6 + dy, 10, 6);
+  ctx.fillRect(cx + 2, 12 + dy, 8, 3);
   ctx.fillStyle = SC.farShade;
-  ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1); // leaf shade
-  ctx.fillRect(cx + 5, 12, 2, 1);
+  ctx.fillRect(cx + 3, 8 + dy, 2, 1); ctx.fillRect(cx + 7, 5 + dy, 2, 1); // leaf shade
+  ctx.fillRect(cx + 5, 12 + dy, 2, 1);
 }
 
 // A foreground tree (T35d): the same silhouette in darker greens, drawn over
@@ -1363,21 +1375,23 @@ function drawTreeFront(ctx, x, sway = 0) {
   // T35g: the NEAR canopy carries the most presence — full greens with a
   // sun highlight on the crown; he passes behind it (drawn after the pet).
   const SC = seasonColors();
-  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, 15, 2, 6);
+  const tall = isExpanded();
+  const dy = tall ? -8 : 0;
+  ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x + 5, tall ? 7 : 15, 2, tall ? 14 : 6);
   const cx = x + sway;
   ctx.fillStyle = SC.canopy;
-  ctx.fillRect(cx + 4, 2, 4, 1);
-  ctx.fillRect(cx + 3, 3, 6, 1);
-  ctx.fillRect(cx + 2, 4, 8, 2);
-  ctx.fillRect(cx + 1, 6, 10, 6);
-  ctx.fillRect(cx + 2, 12, 8, 3);
+  ctx.fillRect(cx + 4, 2 + dy, 4, 1);
+  ctx.fillRect(cx + 3, 3 + dy, 6, 1);
+  ctx.fillRect(cx + 2, 4 + dy, 8, 2);
+  ctx.fillRect(cx + 1, 6 + dy, 10, 6);
+  ctx.fillRect(cx + 2, 12 + dy, 8, 3);
   ctx.fillStyle = SC.canopyHi;                                   // sun on the crown
-  ctx.fillRect(cx + 3, 3, 3, 1); ctx.fillRect(cx + 2, 4, 2, 1);
+  ctx.fillRect(cx + 3, 3 + dy, 3, 1); ctx.fillRect(cx + 2, 4 + dy, 2, 1);
   ctx.fillStyle = SC.canopyDark;
-  ctx.fillRect(cx + 3, 8, 2, 1); ctx.fillRect(cx + 7, 5, 2, 1);
+  ctx.fillRect(cx + 3, 8 + dy, 2, 1); ctx.fillRect(cx + 7, 5 + dy, 2, 1);
 }
 
-function drawGarden(ctx, now, lvl) {
+function drawGarden(ctx, now) {
   const gx = HOME_W, gw = OUT_W;
   if (gw < 8) return;
   const L = gardenLayout(gw, now);
@@ -1417,46 +1431,22 @@ function drawGarden(ctx, now, lvl) {
     const sway = wl >= 2 ? (Math.floor(now / (wl >= 3 ? 450 : 600) + t) % 2 ? 1 : 0) : 0;
     drawTree(ctx, gx + t, sway);
   }
-  drawGardenDressing(ctx, gx, gw, L, now, lvl);
-  if (!L.night) {
-    // clouds drifting across (two, half a period out of phase)
-    ctx.fillStyle = PAL.w;
-    const span = gw + 10;
-    const cx = gx - 5 + (mqReduce.matches ? span * 0.3 : (now / 500) % span);
-    ctx.fillRect(cx, 4, 5, 1); ctx.fillRect(cx + 1, 3, 3, 1);
-    const cx2 = gx - 5 + (mqReduce.matches ? span * 0.7 : (now / 700 + span / 2) % span);
-    ctx.fillRect(cx2, 7, 4, 1); ctx.fillRect(cx2 + 1, 6, 2, 1);
-    drawButterflies(ctx, gx, gw, L, now);
-  } else {
-    // stars over the garden
+  drawGardenDressing(ctx, gx, gw, L);
+  // stars over the garden — expanded has the whole sky for that (drawSkyExtension)
+  if (!isExpanded()) {
     ctx.fillStyle = PAL.w;
     for (const [sx, sy] of [[4, 2], [10, 5], [16, 3], [22, 6], [28, 2], [34, 5], [40, 4]]) {
       if (sx < gw - 2 && ((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(gx + sx, sy, 1, 1);
     }
-    // fireflies over the grass
-    if (!mqReduce.matches) {
-      ctx.fillStyle = PAL.y;
-      for (let i = 0; i < 2; i++) {
-        const fx = gx + gw / 2 + Math.round(Math.sin(now / 1300 + i * 2.5) * Math.max(2, gw / 2 - 4));
-        const fy = 17 + Math.round(Math.sin(now / 900 + i) * 2);
-        if (((engine?.frame || 0) + i * 3) % 8 !== 0) ctx.fillRect(fx, fy, 1, 1);
-      }
-    }
   }
-}
-
-// Two butterflies flutter over the pond-side flowers by day (T31) —
-// sine paths, wings flapping. Purely decorative, cheap.
-function drawButterflies(ctx, gx, gw, L, now) {
-  const cols = [PAL.v, PAL.f];
-  for (let i = 0; i < 2; i++) {
-    const bx = gx + L.pondX + 2 + Math.sin(now / (700 + i * 260) + i * 3) * 6 + i * 9;
-    const by = 16 + Math.sin(now / (430 + i * 170) + i * 1.7) * 1.5;
-    const flap = Math.floor(now / 140 + i) % 2 === 0;
-    ctx.fillStyle = cols[i];
-    ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
-    if (flap) ctx.fillRect(Math.round(bx), Math.round(by) - 1, 1, 1);  // wing up
-    else ctx.fillRect(Math.round(bx) + 1, Math.round(by), 1, 1);       // wing out
+  // fireflies over the grass
+  if (!mqReduce.matches) {
+    ctx.fillStyle = PAL.y;
+    for (let i = 0; i < 2; i++) {
+      const fx = gx + gw / 2 + Math.round(Math.sin(now / 1300 + i * 2.5) * Math.max(2, gw / 2 - 4));
+      const fy = 17 + Math.round(Math.sin(now / 900 + i) * 2);
+      if (((engine?.frame || 0) + i * 3) % 8 !== 0) ctx.fillRect(fx, fy, 1, 1);
+    }
   }
 }
 
@@ -1464,10 +1454,10 @@ function drawButterflies(ctx, gx, gw, L, now) {
 // pond, a picnic bench and a lamp post as the garden widens, the birdhouse
 // and pond as the level climbs. The furniture needs room between the trees,
 // so it appears on the wider bands; the 88px minimum keeps the T29 layout.
-function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
+function drawGardenDressing(ctx, gx, gw, L) {
   const { trees, pondX, pondW } = L;
   // Lv2: veggie patch — raised bed with three sprouts, tree 2 ↔ pond
-  if (lvl >= 2 && gw >= 100) {
+  if (owned("patch") && gw >= 100) {
     const vx = gx + L.patchX;
     ctx.fillStyle = PAL.G;
     ctx.fillRect(vx + 1, 16, 1, 1); ctx.fillRect(vx + 3, 16, 1, 1); ctx.fillRect(vx + 5, 16, 1, 1);
@@ -1475,7 +1465,7 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillStyle = "#8a6a4f"; ctx.fillRect(vx, 19, 7, 1);              // bed edge
   }
   // Lv3: flower bed — right of the pond, always room there
-  if (lvl >= 3) {
+  if (owned("flowers")) {
     const cols = [PAL.R, PAL.y, PAL.v];
     let i = 0;
     for (let fx = pondX + pondW + 2; fx <= pondX + pondW + 6; fx += 2, i++) {
@@ -1484,7 +1474,7 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     }
   }
   // Lv4: picnic bench — table with two benches, trees 3 ↔ 4 (wide bands)
-  if (lvl >= 4 && gw >= 118) {
+  if (owned("bench") && gw >= 118) {
     const bx = gx + L.benchX;
     ctx.fillStyle = PAL.W; ctx.fillRect(bx + 2, 16, 7, 1);   // table top
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(bx + 2, 17, 7, 1);   // top edge
@@ -1496,7 +1486,7 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillRect(bx + 8, 19, 1, 1); ctx.fillRect(bx + 10, 19, 1, 1);
   }
   // Lv5: birdhouse on a post — between the first two trees
-  if (lvl >= 5) {
+  if (owned("birdhouse")) {
     const bx = gx + Math.round((trees[0] + 10 + trees[1]) / 2) - 1;
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(bx + 1, 13, 1, 8);   // post
     ctx.fillStyle = PAL.o; ctx.fillRect(bx - 1, 8, 5, 1);        // roof
@@ -1504,22 +1494,20 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillStyle = PAL.K; ctx.fillRect(bx + 1, 10, 1, 1);       // entrance
   }
   // Lv6: lamp post — tree 4 ↔ door; the glass glows after dark
-  if (lvl >= 6 && gw >= 108) {
+  if (owned("lamppost") && gw >= 108) {
     const lx = gx + L.lampX;
     ctx.fillStyle = "#472a12";
     ctx.fillRect(lx, 9, 3, 1);          // cap
     ctx.fillRect(lx + 1, 10, 1, 11);    // post
-    ctx.fillStyle = L.night ? PAL.w : PAL.y;
+    ctx.fillStyle = PAL.w;
     ctx.fillRect(lx, 10, 3, 2);         // glass
-    if (L.night) {
-      ctx.globalAlpha = .18; ctx.fillStyle = PAL.y;
-      ctx.fillRect(lx - 2, 8, 7, 7);    // soft glow
-      ctx.globalAlpha = 1;
-    }
+    ctx.globalAlpha = .18; ctx.fillStyle = PAL.y;
+    ctx.fillRect(lx - 2, 8, 7, 7);      // soft glow
+    ctx.globalAlpha = 1;
   }
   // Lv7: pond — 18px wide at the default garden, up to 24 on wide bands.
   // Shallow: he wades through it on the way between rooms.
-  if (lvl >= 7) {
+  if (owned("pond")) {
     const px = gx + pondX;
     ctx.fillStyle = PAL.D; ctx.fillRect(px - 1, 18, 1, 3); ctx.fillRect(px + pondW, 17, 1, 4); // reeds
     ctx.fillStyle = PAL.u;
@@ -1529,23 +1517,22 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
     ctx.fillRect(px + 2, 20, 1, 1); ctx.fillRect(px + pondW - 4, 20, 1, 1); // glints
   }
   // cosmetic garden ornaments (v2 decor) — user-selected, default none.
-  // The birdbath lives on the home floor beside the fishbowl (the garden's
-  // ground line is fully committed at higher levels); the lantern stands in
-  // the tree-3 ↔ tree-4 gap; the chime hangs in the office doorway.
+  // The birdbath stands by the first tree, the lantern between the last two
+  // (beside the bench when there is one), the chime in the office doorway.
   const decor = getDecorSelected();
   if (decor.garden === "garden_bath") {
-    const bx = 38;
+    const bx = gx + trees[0] + 8;
     ctx.fillStyle = PAL.g; ctx.fillRect(bx + 1, 18, 2, 3);   // pedestal
     ctx.fillStyle = "#8a929c"; ctx.fillRect(bx, 17, 4, 1);   // basin
     ctx.fillStyle = PAL.u; ctx.fillRect(bx + 1, 17, 2, 1);   // water
   }
   if (decor.garden === "garden_lantern" && gw >= 8) {
-    const lx = gx + Math.round(gw * 0.66) - 2;
+    const n = trees.length;
+    const lx = gx + (gw >= 118 ? L.benchX + 11 : Math.round((trees[n - 2] + trees[n - 1]) / 2) + 4);
     ctx.fillStyle = "#472a12"; ctx.fillRect(lx + 1, 12, 1, 9);  // post
-    const lit = getLighting().lampsOn;
     ctx.fillStyle = PAL.o; ctx.fillRect(lx, 9, 3, 1);           // cap
-    ctx.fillStyle = lit ? PAL.y : "#6b6a5a"; ctx.fillRect(lx, 10, 3, 2); // glass
-    if (lit) { ctx.globalAlpha = 0.15; ctx.fillStyle = PAL.y; ctx.fillRect(lx - 2, 8, 7, 6); ctx.globalAlpha = 1; }
+    ctx.fillStyle = PAL.y; ctx.fillRect(lx, 10, 3, 2); // glass
+    ctx.globalAlpha = 0.15; ctx.fillStyle = PAL.y; ctx.fillRect(lx - 2, 8, 7, 6); ctx.globalAlpha = 1;
   }
   if (decor.garden === "garden_chime") {
     const cx2 = officeX() - 5;   // hangs against the dark passage of the office door
@@ -1558,47 +1545,222 @@ function drawGardenDressing(ctx, gx, gw, L, now, lvl) {
   }
 }
 
-// level-gated dressing — Lv3-10 dressing tree, gated by level only: the rooms
-// are fixed size now (T27), so every piece has a permanent spot and the old
-// per-width gates (s >= N) are gone. Positions anchor to the room edges; the
-// pet walks in front of all of it (furniture draws first).
+// ---- upstairs furniture + unlocks beyond the original tree ----
+// Room coordinates (floor line y21), drawn through upstairs() where they live
+// on the upper floor. Plain rects: each is only a handful of pixels.
+function box(ctx, col, x, y, w, h) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+
+function drawNightstand(ctx, x) {
+  box(ctx, "#8a5a33", x, 15, 7, 1);
+  box(ctx, "#6b4527", x + 1, 16, 5, 5);
+  box(ctx, PAL.y, x + 3, 18, 1, 1);
+  box(ctx, PAL.K, x + 1, 12, 5, 3);                                   // alarm clock
+  const tick = mqReduce.matches || Math.floor(Date.now() / 1000) % 2;
+  box(ctx, PAL.s, x + 2, 13, 1, 1); box(ctx, PAL.s, x + 4, 13, 1, 1);
+  if (tick) box(ctx, PAL.s, x + 3, 13, 1, 1);
+}
+
+function drawWardrobe(ctx, x) {
+  box(ctx, "#8a5a33", x, 6, 12, 1);
+  box(ctx, "#6b4527", x, 7, 12, 13);
+  box(ctx, "#553519", x + 1, 8, 4, 10); box(ctx, "#553519", x + 7, 8, 4, 10);   // door panels
+  box(ctx, PAL.K, x + 6, 7, 1, 13);
+  box(ctx, PAL.y, x + 5, 13, 1, 1); box(ctx, PAL.y, x + 7, 13, 1, 1);
+  box(ctx, "#472a12", x, 20, 2, 1); box(ctx, "#472a12", x + 10, 20, 2, 1);
+}
+
+function drawTelescope(ctx, x) {
+  box(ctx, "#8a5a33", x + 4, 15, 1, 6);                              // tripod
+  box(ctx, "#8a5a33", x + 3, 17, 1, 2); box(ctx, "#8a5a33", x + 2, 19, 1, 2);
+  box(ctx, "#8a5a33", x + 5, 17, 1, 2); box(ctx, "#8a5a33", x + 6, 19, 1, 2);
+  box(ctx, "#b8893a", x, 15, 2, 2);                                   // eyepiece
+  box(ctx, "#c9d2da", x + 2, 13, 3, 3);
+  box(ctx, "#c9d2da", x + 5, 11, 3, 3);
+  box(ctx, "#b8893a", x + 8, 9, 2, 3);                                // lens hood, at the window
+}
+
+function drawRecordPlayer(ctx, x, now) {
+  box(ctx, "#8a5a33", x, 15, 10, 1);
+  box(ctx, "#6b4527", x, 16, 10, 4);
+  for (let i = 0; i < 4; i++) box(ctx, [PAL.R, PAL.q, PAL.y, PAL.v][i], x + 1 + i * 2, 17, 1, 3);   // sleeves
+  box(ctx, "#472a12", x, 20, 1, 1); box(ctx, "#472a12", x + 9, 20, 1, 1);
+  box(ctx, "#a33b3b", x + 1, 13, 8, 2);                               // the deck
+  box(ctx, PAL.K, x + 2, 12, 5, 1);                                   // the record
+  box(ctx, PAL.w, x + 2 + (mqReduce.matches ? 2 : Math.floor(now / 200) % 5), 12, 1, 1);
+  box(ctx, PAL.g, x + 7, 11, 1, 2);
+}
+
+function drawBeanbag(ctx, x) {
+  box(ctx, "#6f5296", x + 3, 14, 4, 1);
+  box(ctx, "#6f5296", x + 2, 15, 7, 2);
+  box(ctx, "#6f5296", x + 1, 17, 9, 2);
+  box(ctx, "#533c73", x, 19, 11, 2);
+  box(ctx, "#8e6ab0", x + 3, 15, 2, 1);
+}
+
+// The rack's LEDs are busy when he is: they race while tools are running.
+function drawServerRack(ctx, x, now) {
+  box(ctx, "#4a4f5a", x, 5, 10, 16);
+  const busy = engine && engine.activeTools.size > 0;
+  for (let r = 0; r < 5; r++) {
+    box(ctx, PAL.K, x + 1, 6 + r * 3, 8, 2);
+    const step = mqReduce.matches ? 0 : Math.floor(now / (busy ? 140 : 900));
+    box(ctx, (step + r) % 3 ? PAL.s : "#2c4a34", x + 2, 6 + r * 3, 1, 1);
+    box(ctx, (step * 2 + r) % 4 ? PAL.q : "#2c3f5a", x + 4, 6 + r * 3, 1, 1);
+    box(ctx, "#3a3f47", x + 6, 7 + r * 3, 2, 1);
+  }
+}
+
+function drawCabinet(ctx, x) {
+  box(ctx, "#8a929c", x, 11, 8, 10);
+  for (let i = 0; i < 3; i++) {
+    box(ctx, "#6d757f", x + 1, 12 + i * 3, 6, 2);
+    box(ctx, "#c9d2da", x + 3, 12 + i * 3, 2, 1);
+  }
+  const top = getDecorSelected().cabinet;
+  if (top === "cabinet_duck") {                                      // for debugging
+    box(ctx, PAL.y, x + 2, 9, 4, 2); box(ctx, PAL.y, x + 4, 7, 2, 2);
+    box(ctx, PAL.f, x + 6, 8, 1, 1); box(ctx, PAL.K, x + 5, 7, 1, 1);
+  } else if (top === "cabinet_bonsai") {
+    box(ctx, "#a4553a", x + 2, 10, 4, 1);
+    box(ctx, "#6b4527", x + 3, 8, 1, 2);
+    box(ctx, PAL.G, x + 1, 7, 3, 1); box(ctx, PAL.G, x + 3, 6, 4, 1); box(ctx, PAL.D, x + 4, 7, 2, 1);
+  }
+}
+
+function drawCorkboard(ctx, x) {
+  box(ctx, "#6b4527", x, 3, 14, 3);
+  box(ctx, "#b8893a", x + 1, 3, 12, 2);
+  box(ctx, "#e8e2d6", x + 2, 3, 2, 2); box(ctx, PAL.q, x + 6, 3, 2, 1); box(ctx, "#f5a6d8", x + 10, 3, 2, 2);
+}
+
+function drawArcade(ctx, x, now) {
+  box(ctx, "#533c73", x, 9, 9, 12);
+  box(ctx, PAL.y, x + 1, 9, 7, 1);                                    // marquee
+  box(ctx, PAL.K, x + 1, 11, 7, 5);
+  const lively = engine && engine.arcadeUntil > now;
+  const f = mqReduce.matches ? 0 : Math.floor(now / (lively ? 120 : 450));
+  for (let i = 0; i < 3; i++) box(ctx, [PAL.s, PAL.R, PAL.q][i], x + 2 + ((f + i * 2) % 5), 11 + i, 1, 1);
+  box(ctx, PAL.w, x + 2 + (f % 5), 15, 2, 1);                         // the player
+  box(ctx, "#3a2a55", x, 17, 9, 1);
+  box(ctx, PAL.R, x + 2, 16, 1, 1); box(ctx, PAL.y, x + 5, 16, 1, 1); box(ctx, PAL.s, x + 7, 16, 1, 1);
+}
+
+function drawCouch(ctx, x) {
+  box(ctx, "#3f6b66", x + 1, 13, 16, 4);
+  box(ctx, "#4f837d", x + 1, 13, 16, 1);
+  box(ctx, "#355a56", x + 9, 14, 1, 3);
+  box(ctx, "#4f837d", x + 2, 17, 14, 2);
+  box(ctx, "#3f6b66", x, 15, 2, 5); box(ctx, "#3f6b66", x + 16, 15, 2, 5);
+  box(ctx, "#355a56", x + 2, 19, 14, 1);
+  box(ctx, "#472a12", x + 1, 20, 1, 1); box(ctx, "#472a12", x + 16, 20, 1, 1);
+}
+
+function drawVending(ctx, x) {
+  box(ctx, "#a33b3b", x, 5, 10, 16);
+  box(ctx, PAL.K, x + 1, 7, 6, 9);
+  const cans = [PAL.y, PAL.s, PAL.q, PAL.f, PAL.v];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(ctx, cans[(r * 2 + c) % 5], x + 1 + c * 2, 8 + r * 3, 1, 2);
+  box(ctx, PAL.w, x + 1, 5, 6, 1);
+  box(ctx, "#3a3f47", x + 8, 9, 1, 3);
+  box(ctx, PAL.K, x + 2, 18, 5, 1);
+}
+
+// Wall and floor pieces picked in the Decor tab (upstairs slots).
+function drawBedroomDecor(ctx) {
+  const sel = getDecorSelected();
+  if (sel.bedfloor === "bedroom_runner") {
+    for (let i = 0; i < 20; i++) box(ctx, i % 4 < 2 ? "#7a9cc4" : "#4a6e9c", NIGHTSTAND_X + 7 + i, 20, 1, 1);
+  } else if (sel.bedfloor === "bedroom_sheepskin") {
+    box(ctx, "#e8e2d6", NIGHTSTAND_X + 9, 20, 15, 1); box(ctx, "#fffaf0", NIGHTSTAND_X + 11, 19, 10, 1);
+  }
+  const x = BED_ART_X, y = 4;
+  if (sel.bedwall === "bedroom_art") {
+    box(ctx, "#6b4a2f", x, y, 10, 7);
+    box(ctx, "#9cc2e0", x + 1, y + 1, 8, 5);
+    box(ctx, "#5d8a3c", x + 1, y + 4, 8, 2);
+    box(ctx, "#f5f0d8", x + 6, y + 2, 1, 1);
+  } else if (sel.bedwall === "bedroom_rocket") {
+    box(ctx, "#1c2340", x, y, 9, 8);
+    box(ctx, PAL.w, x + 4, y + 1, 1, 1); box(ctx, "#c9d2da", x + 3, y + 2, 3, 3);
+    box(ctx, PAL.R, x + 2, y + 4, 1, 2); box(ctx, PAL.R, x + 6, y + 4, 1, 2);
+    box(ctx, PAL.f, x + 4, y + 5, 1, 2); box(ctx, PAL.w, x + 1, y + 2, 1, 1); box(ctx, PAL.w, x + 7, y + 1, 1, 1);
+  }
+  if (sel.bedlights === "bedroom_lights") {
+    for (let lx = 20, i = 0; lx < HOME_W - 4; lx += 5, i++) box(ctx, i % 2 ? "#ffd166" : "#f5a6d8", lx, 3 + (i % 2), 1, 1);
+  }
+}
+
+function drawOfficeWall(ctx) {
+  const sel = getDecorSelected().officewall, x = arcadeX();
+  if (sel === "office_neon") {                                       // a neon pi
+    ctx.globalAlpha = 0.15; box(ctx, "#f5a6d8", x - 1, 2, 10, 7); ctx.globalAlpha = 1;
+    box(ctx, "#ff7ac8", x + 1, 3, 7, 1);
+    box(ctx, "#ff7ac8", x + 2, 4, 1, 4); box(ctx, "#ff7ac8", x + 5, 4, 1, 3); box(ctx, "#ff7ac8", x + 6, 7, 1, 1);
+  } else if (sel === "office_map") {
+    box(ctx, "#6b4527", x - 1, 3, 11, 5); box(ctx, "#37527a", x, 4, 9, 3);
+    box(ctx, "#5d8a3c", x + 1, 4, 2, 2); box(ctx, "#5d8a3c", x + 4, 4, 3, 1); box(ctx, "#5d8a3c", x + 5, 5, 2, 1); box(ctx, "#5d8a3c", x + 7, 6, 1, 1);
+  }
+}
+
+// Everything in the house, back to front. What's present is decided by the
+// FURNITURE table in game.js (owned) and the Decor selections; where it stands
+// by the position constants. He walks in front of all of it.
+const owned = (id) => furnitureOwned(id);
 function drawFurniture(ctx, now, coffee) {
-  const lvl = levelForXp(getGameState().xp);
-  const ox = officeX();
   drawFloor(ctx);
-  drawDoor(ctx, HOME_W);   // home ↔ garden
-  drawDoor(ctx, ox);       // garden ↔ office
-  drawGarden(ctx, now, lvl);
-  drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
-  // office wall: window (city view at Lv8) between whiteboard and side
-  // screen — was over the coffee machine, whose top edge collided with it
-  const officeWinX = ox + 36;
-  if (lvl >= 8) drawCityWindow(ctx, officeWinX, 1, now);
-  else drawWallWindow(ctx, officeWinX, 1, now);
-  if (lvl >= 4) drawWhiteboard(ctx, now);   // Lv4+ doubles as the todo board (T39)
-  if (lvl >= 10) drawSideScreen(ctx);
-  // home wall: window + string lights (Lv10)
-  drawWallWindow(ctx, HOME_WIN_X, 1, now);
-  if (lvl >= 10) drawStringLights(ctx, HOME_W);
-  // home floor, back to front
-  if (lvl >= 2) drawRug(ctx, HOME_W);
-  if (bedVisible()) drawBed(ctx, bedX());
+  drawLoftStructure(ctx);                // roof, upper floor, posts, stairs
+  drawDoor(ctx, HOME_W);                 // home ↔ garden
+  drawDoor(ctx, officeX());              // garden ↔ office
+  drawGarden(ctx, now);
+
+  // living room
+  drawWallWindow(ctx, HOME_WIN_X, 1);
+  if (owned("stringlights")) drawStringLights(ctx, HOME_W);
+  if (owned("rug")) drawRug(ctx);
   drawFishbowl(ctx, FISH_X, now);
-  if (lvl >= 3) drawPlant(ctx, PLANT_X);
-  if (lvl >= 6) drawTV(ctx, TV_X, now);
-  if (lvl >= 4) drawBookshelf(ctx, SHELF_X);
-  if (lvl >= 4) drawMemoryBoxes(ctx, sessionCtx.compactions);
-  if (lvl >= 8) drawFireplace(ctx, FIRE_X, now);
-  if (lvl >= 4) drawWallShelf(ctx);      // cosmetic wall shelf (v2 decor)
-  drawTrophyShelf(ctx);                  // opt-in trophy display (v2 decor)
-  drawLoftStructure(ctx);                // second storey + stairs (expanded only)
-  // office floor
-  drawChairBack(ctx);
-  if (lvl >= 2) drawLamp(ctx, lvl);
-  if (lvl >= 3) drawSecondMonitor(ctx);
-  if (lvl >= 6) drawWaterCooler(ctx, coffeeStandX() + 5, now);
+  if (owned("plant")) drawPlant(ctx, PLANT_X);
+  if (owned("tv")) drawTV(ctx, TV_X, now);
+  if (owned("fireplace")) drawFireplace(ctx, FIRE_X, now);
+  if (owned("bookshelf")) {
+    drawBookshelf(ctx, SHELF_X);
+    drawMemoryBoxes(ctx, sessionCtx.compactions);
+  }
+
+  // break room
+  drawCoffeeMachine(ctx, now, coffee?.phase === "brewing");
+  if (owned("cooler")) drawWaterCooler(ctx, coolerX(), now);
   drawDeskFan(ctx, now);                 // telemetry furniture: GPU heat
   drawNetLight(ctx);                     // telemetry furniture: MCP health
+  if (owned("whiteboard")) drawWhiteboard(ctx, now);   // doubles as the todo board (T39)
+  (owned("cityview") ? drawCityWindow : drawWallWindow)(ctx, officeWinX(), 1);
+  if (owned("couch")) drawCouch(ctx, couchX());
+  if (owned("vending")) drawVending(ctx, vendingX());
+
+  upstairs(ctx, () => {
+    // bedroom
+    drawWallWindow(ctx, BED_WIN_X, 3);
+    drawBedroomDecor(ctx);
+    drawTrophyShelf(ctx);                // opt-in trophy display
+    if (owned("wallshelf")) drawWallShelf(ctx);
+    drawBed(ctx);
+    if (owned("nightstand")) drawNightstand(ctx, NIGHTSTAND_X);
+    if (owned("telescope")) drawTelescope(ctx, SCOPE_X);
+    if (owned("wardrobe")) drawWardrobe(ctx, WARDROBE_X);
+    if (owned("recordplayer")) drawRecordPlayer(ctx, RECORD_X, now);
+    if (owned("beanbag")) drawBeanbag(ctx, BEANBAG_X);
+    // office
+    (owned("cityview") ? drawCityWindow : drawWallWindow)(ctx, deskWinX(), 3);
+    drawOfficeWall(ctx);
+    if (owned("rack")) drawServerRack(ctx, rackX(), now);
+    if (owned("corkboard")) drawCorkboard(ctx, cabinetX() - 3);
+    if (owned("cabinet")) drawCabinet(ctx, cabinetX());
+    if (owned("arcade")) drawArcade(ctx, arcadeX(), now);
+    if (owned("sidescreen")) drawSideScreen(ctx);
+    drawChairBack(ctx);
+    if (owned("lamp")) drawLamp(ctx);
+    if (owned("monitor2")) drawSecondMonitor(ctx);
+  });
 }
 
 // tool name → what the screen shows. Covers pi's built-ins (bash, edit, find,
@@ -1631,23 +1793,38 @@ const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
 // and are bottom-anchored, so Compact still shows exactly the old strip.
 const ROOM_H = CANVAS_H;
 let VIEW_H = CANVAS_H;         // current canvas height in art px (mode-driven)
-const viewOffset = () => VIEW_H - ROOM_H;   // room is bottom-anchored in the view
+// World rows: 0..21 is the ground floor, -28..-7 the upper one. Expanded shows
+// both; the compact strip is one floor tall and its camera (CAM_Y) rides the
+// stairs with him.
+const isExpanded = () => VIEW_H > ROOM_H;
+let CAM_Y = 0;                 // compact only: 0 = ground floor, -LOFT_RISE = upstairs
+const viewOffset = () => (isExpanded() ? VIEW_H - ROOM_H : -Math.round(CAM_Y));
 const EXPANDED_VIEW_H = 58;    // 232 css px @ SCALE 4 — body.pet-expanded #pet-canvas must match
-const loftVisible = () => VIEW_H > ROOM_H;
 
-// ---- the loft (expanded mode): a second usable storey over each room ----
-// Slab top sits LOFT_RISE above the main floor line; a stair flight at each
+// ---- the upper floor: a second usable storey over each room ----
+// Slab top sits LOFT_RISE above the main floor line; a spiral staircase at each
 // OUTER edge (left of home, right of office) connects the floors, so the two
-// mezzanines never crowd the garden doors. The companion climbs for real:
-// walk to the flight, ramp up the steps, stroll the loft, come back down.
-const LOFT_RISE = 13;
-const LOFT_SLAB_Y = -7;                 // BREAD_Y (6) - LOFT_RISE
-const LOFT_HEAD_Y = LOFT_SLAB_Y - 17;   // sky starts above the loft headroom
-const STAIR_RUN = 16;                   // horizontal px per flight (4 steps)
-const HOME_STAIR_X = 1;                 // home flight: x1 (bottom) → x17 (top)
-const homeStairTop = () => HOME_STAIR_X + STAIR_RUN;          // 17
-const officeStairTop = () => officeX() + OFFICE_W - 1 - STAIR_RUN;
-const officeStairBottom = () => officeX() + OFFICE_W - 2;
+// upper floors never crowd the garden doors.
+const LOFT_RISE = 28;                   // feet on the slab top: 21 → −7
+const LOFT_SLAB_Y = -7;                 // BREAD_Y (6) - LOFT_RISE + BREAD_H - 1
+const ROOF_Y = LOFT_SLAB_Y - 20;        // two rows of roof; open sky above it
+// everything upstairs is drawn in ordinary room coordinates, one storey up
+function upstairs(ctx, draw) { ctx.save(); ctx.translate(0, -LOFT_RISE); draw(); ctx.restore(); }
+// A spiral staircase stands at each outer end of the house. He walks to its
+// centre, winds round the pole STAIR_TURNS times, and steps off at the top.
+const STAIR_R = 11, STAIR_TURNS = 2, STAIR_SWING = 4;   // tread radius · turns · how far he swings out
+const homePoleX = () => 13;
+const officePoleX = () => officeX() + OFFICE_W - 14;
+const homeSide = (x) => x < HOME_W + OUT_W / 2;
+const stairFor = (x) => (homeSide(x) ? homePoleX() : officePoleX()) - BREAD_W / 2;   // where he stands to climb (his left edge)
+const loftLeft = () => homePoleX() + STAIR_R + 1;       // the upper floor starts where the stairwell ends
+const loftRight = () => officePoleX() - STAIR_R - 1;
+// where he may stand upstairs: on the slab, never overhanging the garden
+const loftRange = (x) => (homeSide(x)
+  ? [loftLeft(), HOME_W - BREAD_W - 2]
+  : [officeX() + 3, loftRight() - BREAD_W + 1]);
+// how far round the spiral a given height is; cos > 0 is the near side
+const stairAngle = (yOff) => (-yOff / LOFT_RISE) * STAIR_TURNS * 2 * Math.PI;
 const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
 const HOME_W = 120;                   // home room width (fixed) — widened for the loft era
@@ -1662,20 +1839,17 @@ let CAM_X = 0;                       // camera offset when the view < the room
 // Named so the renderer, the behaviour engine and the regression suite all
 // read the same numbers. The outer edges of each room stay clear for the
 // stair flights; everything else shifted inwards when the rooms widened.
-const BED_X = 20;
-const FISH_X = 30;
-const PLANT_X = 50;
-const TV_X = 60;
-const SHELF_X = 72;
-const FIRE_X = 84;
-const HOME_WIN_X = 56;
-const WALL_SHELF_X = 34;
-const TROPHY_X = 23;
-
+// ---- where everything stands (left edges) ----
+// Home, ground floor: the living room, between the stairs and the garden door.
+const FISH_X = 26, PLANT_X = 43, TV_X = 54, RUG_X = 66, FIRE_X = 84, SHELF_X = 99;
+const HOME_WIN_X = 66;
+// Home, upstairs: the bedroom.
+const BED_X = 27, TROPHY_X = 32, NIGHTSTAND_X = 48, BED_WIN_X = 57, SCOPE_X = 58;
+const WARDROBE_X = 73, RECORD_X = 89, WALL_SHELF_X = 90, BED_ART_X = 103, BEANBAG_X = 103;
 const officeX = () => HOME_W + OUT_W;   // office left edge (garden width-dependent)
 // The desk station sits in from the office's right wall: the last ~18px are
 // the stair flight up to the office loft.
-const stationX = () => officeX() + OFFICE_W - MONITOR_W - 20;
+const stationX = () => officeX() + OFFICE_W - MONITOR_W - 27;
 const homeRange = () => [3, HOME_W - 8];
 const officeRange = () => [officeX() + 2, officeX() + OFFICE_W - BREAD_W - 2];
 const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
@@ -1683,8 +1857,21 @@ const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : ho
 // default furniture anchors (T19): the bed sits at the far left of the home
 // room with the fishbowl beside it; the office chair parks in front of the
 // monitor
-const bedX = () => BED_X;
-const bedVisible = () => true;
+// Office, ground floor: the break room.
+const fanX = () => officeX() + 10;
+const coffeeX = () => officeX() + 20;
+const coffeeStandX = () => coffeeX() + 10;
+const coolerX = () => officeX() + 38;
+const netX = () => officeX() + 37;
+const boardX = () => officeX() + 49;
+const officeWinX = () => officeX() + 64;
+const couchX = () => officeX() + 62;
+const vendingX = () => officeX() + 83;
+// Office, upstairs: the desk set hangs off stationX, the rest fills the far end.
+const rackX = () => officeX() + 4;
+const cabinetX = () => officeX() + 18;
+const deskWinX = () => officeX() + 31;
+const arcadeX = () => officeX() + 46;
 const chairX = () => stationX() - 13;
 const sitX = () => chairX() + 3;
 
@@ -1813,23 +2000,22 @@ const COMPACT_HOLD_MS = 8 * 60 * 1000;
 // at the new furniture's anchors + a sparkle shower while he jumps.
 let levelPop = null; // { lvl, until, fired }
 
-// Where the pieces a level unlocks stand, room-space x — for the pop-in dust.
-// Mirrors the gates in drawFurniture/drawGardenDressing; approximate by design
-// (the dust is the point, not a measurement).
+// Where the pieces a level unlocks stand — for the pop-in dust.
 function levelPopAnchors(lvl) {
-  const ox = officeX(), gx = HOME_W, gw = OUT_W;
-  const L = gardenLayout(gw, Date.now());
-  const a = [];
-  const add = (x) => a.push(Math.max(2, Math.min(ROOM_W - 4, Math.round(x))));
-  if (lvl === 2) { add(HOME_W * 0.55 - 7); add(stationX() - 20); if (gw >= 100) add(gx + L.patchX + 3); }
-  if (lvl === 3) { add(PLANT_X + 3); add(stationX() + 4); add(gx + L.pondX + L.pondW + 4); }
-  if (lvl === 4) { add(SHELF_X + 4); add(ox + 29); if (gw >= 118) add(gx + L.benchX + 5); }
-  if (lvl === 5) add(gx + (L.trees[0] + 10 + L.trees[1]) / 2);
-  if (lvl === 6) { add(TV_X + 4); add(coffeeStandX() + 7); if (gw >= 108) add(gx + L.lampX + 1); }
-  if (lvl === 7) add(gx + L.pondX + L.pondW / 2);
-  if (lvl === 8) { add(FIRE_X + 4); add(ox + 42); }
-  if (lvl === 10) { add(stationX() - 8); add(HOME_W / 2); }
-  return a;
+  const L = gardenLayout(OUT_W);
+  const gx = HOME_W;
+  const at = {   // id → [x, upstairs?]
+    rug: [RUG_X], lamp: [stationX() - 22, 1], patch: [gx + L.patchX], nightstand: [NIGHTSTAND_X - 5, 1],
+    plant: [PLANT_X - 5], monitor2: [stationX(), 1], flowers: [gx + L.pondX + L.pondW], cabinet: [cabinetX() - 4, 1],
+    bookshelf: [SHELF_X - 4], whiteboard: [boardX() - 2], bench: [gx + L.benchX - 3], wallshelf: [WALL_SHELF_X - 4, 1],
+    birdhouse: [gx + (L.trees[0] + L.trees[1]) / 2], wardrobe: [WARDROBE_X - 2, 1], rack: [rackX() - 3, 1],
+    tv: [TV_X - 4], cooler: [coolerX() - 6], lamppost: [gx + L.lampX - 7],
+    pond: [gx + L.pondX + L.pondW / 2 - 8], telescope: [SCOPE_X - 4, 1], couch: [couchX()], corkboard: [cabinetX() - 4, 1],
+    fireplace: [FIRE_X - 4], cityview: [officeWinX() - 2], recordplayer: [RECORD_X - 4, 1], vending: [vendingX() - 4],
+    stringlights: [HOME_W / 2 - 8], sidescreen: [stationX() - 16, 1], beanbag: [BEANBAG_X - 3, 1], arcade: [arcadeX() - 4, 1],
+  };
+  return FURNITURE.filter((f) => f.level === lvl && (!f.minGarden || OUT_W >= f.minGarden) && at[f.id])
+    .map((f) => ({ x: Math.max(2, Math.min(ROOM_W - 16, Math.round(at[f.id][0]))), y: at[f.id][1] ? -LOFT_RISE : 0 }));
 }
 
 // ---------- session awareness (T35) ----------
@@ -1884,7 +2070,8 @@ export function companionActivity() {
   if (!engine) return null;
   const now = Date.now();
   const x = Math.round(engine.xF);
-  const room = x < HOME_W ? "home" : x < officeX() ? "garden" : "office";
+  const up = engine.level === 1;
+  const room = x < HOME_W ? (up ? "bedroom" : "living room") : x < officeX() ? "garden" : up ? "office" : "break room";
   return {
     scene: engine.computeScene(now),
     act: engine.act?.type || null,
@@ -1958,7 +2145,9 @@ class BreadEngine {
     this.xF = 8; this.dir = 1; this.walking = false; this.walkTarget = 8;
     this.nextWanderAt = Date.now() + 2500;
     // the loft (expanded mode): level 0 = main floor, 1 = loft; yOff rides
-    // the bread up and down the stairs; climb/loftTrip drive the trip
+    // the bread up and down the stairs. goTo() is the only thing that plans a
+    // route: loftTrip = { legs, until, bed } holds what's left of it, climb the
+    // flight he is on right now
     this.level = 0; this.yOff = 0; this.climb = null; this.loftTrip = null;
     this.napStartedAt = 0;        // when the current nap began (T35c)
     this.napLen = 0;              // how long this nap will run (T35c)
@@ -2004,7 +2193,7 @@ class BreadEngine {
 
     // ambient world life (env.js): rare scheduled events + the first-snow
     // note. Cheap; runs on the one existing tick — no second timer.
-    const startedEvent = tickEvents(now, { weather: getWeather(), band: getLighting().band });
+    const startedEvent = tickEvents(now, { weather: getWeather(), band: timeBand() });
     if (startedEvent === "bird") addJournal("event", "A visitor stopped by the garden.");
     else if (startedEvent === "shootingStar") addJournal("event", "A shooting star crossed the night sky.");
     if (weatherKind(getWeather()) === "snow" && noteSnow(season())) {
@@ -2018,10 +2207,10 @@ class BreadEngine {
     if (this.loftTrip && now > this.loftTrip.until) {
       this.loftTrip = null;
       if (this.climb) { this.level = this.climb.to; this.yOff = this.climb.to ? -LOFT_RISE : 0; this.climb = null; }
+      this.walking = false;
     }
 
     const sc = this.computeScene(now);
-    if (sc === "sleep" && this.level === 1) this.descendSnap();   // bed is downstairs
     // the sidebar status glyph listens for scene changes (T38)
     if (sc !== this._lastScene) {
       this._lastScene = sc;
@@ -2032,51 +2221,33 @@ class BreadEngine {
     // reduced motion and while dragged; jump physics always runs so a
     // thrown companion still lands.
     if (!this.drag && !mqReduce.matches) {
+      // a poke stops his feet but not the errand: pick the leg back up
+      if (this.loftTrip && !this.walking && !this.climb) this.startLeg();
       if (this.climb) {
-        // on the stairs: x ramps across the flight, yOff follows the steps
-        const c = this.climb;
-        const p = Math.min(1, Math.max(0, (this.xF - c.xa) / (c.xb - c.xa || 1)));
-        this.yOff = c.to === 1 ? -LOFT_RISE * p : -LOFT_RISE * (1 - p);
-        const dir = c.xb > this.xF ? 1 : -1;
-        this.xF += dir * 1.2;
-        this.dir = dir;
-        if ((dir > 0 && this.xF >= c.xb) || (dir < 0 && this.xF <= c.xb)) {
-          this.xF = c.xb;
-          this.level = c.to;
-          this.yOff = c.to === 1 ? -LOFT_RISE : 0;
+        // on the spiral: only his height changes here — render() swings him
+        // round the pole from it
+        const up = this.climb.to === 1;
+        this.yOff += (up ? -1 : 1) * (this.hurry ? 2 : 1);
+        this.dir = (up ? 1 : -1) * (homeSide(this.xF) ? 1 : -1) * Math.cos(stairAngle(this.yOff)) >= 0 ? 1 : -1;
+        if (up ? this.yOff <= -LOFT_RISE : this.yOff >= 0) {
+          this.level = this.climb.to;
+          this.yOff = up ? -LOFT_RISE : 0;
           this.climb = null;
           this.nextHopAt = now + 200;
-          if (this.loftTrip && this.loftTrip.phase === "toStair" && c.to === 1) {
-            this.loftTrip.phase = "toSpot";
-            this.walking = true; this.walkTarget = this.loftTrip.spot;
-            this.dir = this.walkTarget > this.xF ? 1 : -1;
-            this.nextHopAt = now + 120;
-          } else if (this.loftTrip) {
-            this.loftTrip = null;   // down he comes — back to ordinary life
-          }
+          this.finishLeg();
         }
       } else if (this.walking) {
         // hurrying to the desk (T22): ~2.6× speed, frantic little hops, dust
         this.xF += this.dir * (this.hurry ? 3.1 : 1.2);
         if (this.dir > 0 ? this.xF >= this.walkTarget : this.xF <= this.walkTarget) {
           this.walking = false;
-          this.hurry = false;
           this.nextWanderAt = now + rand([1600, 5200]);
-          // T28: the zone follows him — a garden stroll leaves him living
-          // (for the next half-hour) in whichever room he arrived in
-          this.zone = this.xF < HOME_W ? "home" : "office";
-          // loft trip: reached the flight — start climbing, or end the trip
-          if (this.loftTrip) {
-            const st = this.loftTrip.stair;
-            if (this.loftTrip.phase === "toStair" && Math.abs(this.xF - st.xa) <= 2) {
-              this.loftTrip.phase = "climb";
-              this.climb = { xa: st.xa, xb: st.xb, to: 1 };
-            } else if (this.loftTrip.phase === "descend" && Math.abs(this.xF - st.xb) <= 2) {
-              this.loftTrip.phase = "climb";
-              this.climb = { xa: st.xb, xb: st.xa, to: 0 };
-            } else if (this.loftTrip.phase === "toSpot") {
-              this.loftTrip = null;
-            }
+          if (this.loftTrip) { this.xF = this.walkTarget; this.finishLeg(); }
+          if (!this.loftTrip) {
+            this.hurry = false;
+            // T28: the zone follows him — a garden stroll leaves him living
+            // (for the next half-hour) in whichever room he arrived in
+            this.zone = this.xF < HOME_W ? "home" : "office";
           }
         }
         // hop-walk cadence: the settle-hop reused at walking pace
@@ -2087,18 +2258,20 @@ class BreadEngine {
         // dust kicks up behind him while hurrying
         if (this.hurry && this.frame % 3 === 0) {
           this.crumbs.push({
-            x: this.xF + (this.dir > 0 ? 0 : BREAD_W), y: 19,
+            x: this.xF + (this.dir > 0 ? 0 : BREAD_W), y: 19 + this.yOff,
             vx: -this.dir * (0.3 + Math.random() * 0.4),
             vy: -0.2 - Math.random() * 0.35,
             life: 13, col: PAL.p,
           });
         }
-      } else if (!this.agentRunning && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
+      } else if (!this.agentRunning && !this.loftTrip && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
         // idle strolls stay inside the current zone (T18) — but now and then
         // he takes the long way through the garden (T28)
-        // sometimes he takes the stairs instead (expanded only — the loft is
-        // off-screen in compact, and reduced motion freezes strolls anyway)
-        if (!this.loftTrip && loftVisible() && Math.random() < 0.18) {
+        if (this.level === 1) {
+          // upstairs: potter about on the slab, or head back down
+          if (Math.random() < 0.5) this.startLoftTrip(now);
+          else this.goTo(rand(loftRange(this.xF)), 1);
+        } else if (Math.random() < 0.18) {
           this.startLoftTrip(now);
         } else {
           const [lo, hi] = Math.random() < 0.2
@@ -2135,7 +2308,10 @@ class BreadEngine {
     for (const c of this.crumbs) {
       c.x += c.vx; c.y += c.vy; c.vy += 0.35; c.life--;
     }
-    this.crumbs = this.crumbs.filter((c) => c.life > 0 && c.y < CANVAS_H + 2);
+    // crumbs dropped upstairs stop at the floorboards, not in the room below
+    const indoors = (x) => x < HOME_W || x >= officeX();
+    this.crumbs = this.crumbs.filter((c) => c.life > 0 && c.y < CANVAS_H + 2
+      && !(c.y > LOFT_SLAB_Y && c.y - c.vy <= LOFT_SLAB_Y + 0.35 && indoors(c.x)));
 
     // settle sparks drift up and fade
     for (const s of this.sparkles) { s.x += s.vx; s.y += s.vy; s.life--; }
@@ -2166,21 +2342,24 @@ class BreadEngine {
     // the chair, T23, so a coffee break never reads as "sitting" at the machine);
     // the sleep shuffle over to the bed and tucking in (T19)
     this.sitting = (this.agentRunning && !this.walking && !this.drag
-      && Math.abs(this.xF - sitX()) <= 4)
+      && this.level === 1 && Math.abs(this.xF - sitX()) <= 4)
       || (this.act?.type === "doodle" && this.act.phase === "drawing"
-        && !this.walking && !this.drag && Math.abs(this.xF - (officeX() + 26)) <= 4);
-    if (sc === "sleep" && bedVisible()) {
-      const t = bedX() + 2;
+        && !this.walking && !this.drag && this.level === 0 && Math.abs(this.xF - (boardX() + 2)) <= 4);
+    if (sc === "sleep") {
+      const t = BED_X + 2;
       if (!this.inBed) {
-        if (Math.abs(t - this.xF) <= 2) this.inBed = true;
-        else if (mqReduce.matches) { this.xF = t; this.inBed = true; }
-        else if (!this.walking && !this.drag) {
-          this.walking = true; this.dir = t > this.xF ? 1 : -1;
-          this.walkTarget = t; this.nextHopAt = now + 120;
-        }
+        // the bedroom is upstairs — he has to take the stairs
+        if (this.level === 1 && Math.abs(t - this.xF) <= 2) this.inBed = true;
+        else if (mqReduce.matches) { this.standAt(t, 1); this.inBed = true; }
+        else if (!this.walking && !this.drag && !this.climb && !this.loftTrip) this.goTo(t, 1, { bed: true });
       }
     } else if (this.inBed) {
       this.inBed = false;
+      // waking on the loft: head down the stairs before anything else
+      // (unless something — a run — has already sent him somewhere)
+      if (this.level === 1 && !mqReduce.matches) {
+        if (!this.loftTrip && !this.agentRunning) this.startLoftTrip(now);
+      } else if (this.level === 1) { this.level = 0; this.yOff = 0; }
     }
 
     // idle acts (T21): occasional bits of business — flop, stretch, watching
@@ -2190,7 +2369,7 @@ class BreadEngine {
       if (this.act) {
         const a = this.act;
         const walks = a.type !== "flop" && a.type !== "stretch";
-        const arrived = walks ? Math.abs(this.xF - this.walkTarget) <= 2 : true;
+        const arrived = walks ? !this.loftTrip && !this.climb && Math.abs(this.xF - this.walkTarget) <= 2 : true;
         if (a.type === "snack" && arrived && !this.walking) {
           this.eatSnack(now); this.act = null;
         } else if (a.type === "carryBox" && arrived && !this.walking) {
@@ -2218,21 +2397,23 @@ class BreadEngine {
         && this.runStartedAt && now - this.runStartedAt > 75_000
         && this.activeTools.size === 0 && now - this.lastStreamAt > 2500
         && !mqReduce.matches && !this.inBed) {
-      this.coffee = { phase: "toMachine", until: now + 15000 };
+      // the machine is downstairs: goTo takes the stairs when the desk is up
+      this.coffee = { phase: "toMachine", until: now + 40000 };
       this.beginWalk(coffeeStandX());
     }
     if (this.coffee) {
       const c = this.coffee;
+      const there = !this.walking && !this.climb && !this.loftTrip;
+      const backToDesk = () => this.goTo(sitX(), 1);
       if (c.phase === "toMachine") {
-        if (now >= c.until) this.coffee = null;   // couldn't make it
-        else if (!this.walking && Math.abs(this.xF - coffeeStandX()) <= 3) {
+        if (now >= c.until) { this.coffee = null; this.coffeeTaken = true; backToDesk(); }   // couldn't make it
+        else if (there && Math.abs(this.xF - coffeeStandX()) <= 3) {
           c.phase = "brewing"; c.until = now + 2400 + Math.random() * 1400;
         }
       } else if (c.phase === "brewing") {
-        if (now >= c.until) { c.phase = "back"; this.beginWalk(sitX()); }
+        if (now >= c.until) { c.phase = "back"; c.until = now + 40000; backToDesk(); }
       } else if (c.phase === "back") {
-        if (now >= c.until + 20000
-            || (!this.walking && Math.abs(this.xF - sitX()) <= 3)) {
+        if (now >= c.until || (there && Math.abs(this.xF - sitX()) <= 3)) {
           this.coffee = null; this.coffeeTaken = true;
           this.react("happy", 1600);   // ahh — content face; bubbles stay suppressed mid-run
           addJournal("act", "Made coffee during a long working session.", { minGapSec: 900 });
@@ -2251,8 +2432,8 @@ class BreadEngine {
 
     if (!mqReduce.matches && sc === "sleep" && this.personality.zZRate > 0 &&
         this.frame % this.personality.zZRate === 0) {
-      this.zZ.push({ x: this.inBed ? bedX() + 5 : this.xF + 14, y: this.inBed ? 15 : BREAD_Y + 2, life: 40 });
-      this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1, life: 40 }); // the monitor snoozes with him
+      this.zZ.push({ x: this.inBed ? BED_X + 5 : this.xF + 14, y: (this.inBed ? 15 : BREAD_Y + 2) + this.yOff, life: 40 });
+      this.zZ.push({ x: stationX() + 13, y: MONITOR_Y + 1 - LOFT_RISE, life: 40 }); // the monitor snoozes with him
     }
     for (const z of this.zZ) { z.y -= 0.3; z.x += 0.1; z.life--; }
     this.zZ = this.zZ.filter((z) => z.life > 0);
@@ -2305,11 +2486,11 @@ class BreadEngine {
     // level-up pop-in (T35b): dust settles where the new furniture landed
     if (levelPop && !levelPop.fired && now < levelPop.until) {
       levelPop.fired = true;
-      for (const x of levelPopAnchors(levelPop.lvl)) this.dustPuff(x);
+      for (const a of levelPopAnchors(levelPop.lvl)) this.dustPuff(a.x, a.y);
       if (!mqReduce.matches) {
         for (let i = 0; i < 8; i++) {
           this.sparkles.push({
-            x: this.xF + Math.random() * 18, y: BREAD_Y + Math.random() * 8,
+            x: this.xF + Math.random() * 18, y: BREAD_Y + this.yOff + Math.random() * 8,
             vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.5,
             life: 24 + Math.floor(Math.random() * 12),
           });
@@ -2329,6 +2510,9 @@ class BreadEngine {
         if (Math.abs(CAM_X - target) < 0.3) CAM_X = target;
       }
     } else CAM_X = 0;
+    // and between floors: the compact strip shows whichever one he's on
+    if (mqReduce.matches || Math.abs(this.yOff - CAM_Y) < 0.5) CAM_Y = this.yOff;
+    else CAM_Y += (this.yOff - CAM_Y) * 0.3;
 
     this.onRender?.();
   }
@@ -2386,70 +2570,94 @@ class BreadEngine {
   // grumbles and the settle "happy" line still show (not running).
   emitBubble(text) { if (this.agentRunning) return; this.onBubble?.(text); }
 
-  // Down from the loft in one step, with a puff of dust — used whenever
-  // something forces the main floor: a run started, sleep, compact mode,
-  // or being dropped by the pointer.
-  descendSnap() {
-    if (this.level === 1 || this.yOff !== 0 || this.climb || this.loftTrip) {
-      this.level = 0; this.yOff = 0; this.climb = null; this.loftTrip = null;
-      this.walking = false; this.walkTarget = null;
-      this.dustPuff(this.xF);
+  // Every walk is planned here, so he can never stroll off a slab into the
+  // garden sky or end up on the wrong floor. A route is a list of legs —
+  // { x } to walk, { climb } to take the flight he is standing at. Asked to
+  // go somewhere new mid-flight, he finishes the flight first.
+  goTo(target, level = 0, { bed = false, hurry = false } = {}) {
+    const lv = level;
+    const [lo, hi] = lv ? loftRange(target) : [1, ROOM_W - BREAD_W - 2];
+    const t = Math.min(hi, Math.max(lo, target));
+    const from = { x: this.xF, level: this.climb ? this.climb.to : this.level };
+    const legs = this.climb ? [{ climb: this.climb.to }] : [];
+    const here = stairFor(from.x), there = stairFor(t);
+    if (from.level !== lv || (lv === 1 && here !== there)) {
+      if (from.level === 1) legs.push({ x: here }, { climb: 0 });
+      if (lv === 1) legs.push({ x: there }, { climb: 1 });
     }
+    legs.push({ x: t });
+    const now = Date.now();
+    this.hurry = hurry; this.hurryUntil = hurry ? now + 25000 : 0;
+    this.nextHopAt = now + 120;
+    this.walking = false;
+    // a plain same-floor walk needs no trip — just feet
+    this.loftTrip = legs.length > 1 || bed ? { legs, bed, until: now + 90000 } : null;
+    if (this.loftTrip) this.startLeg();
+    else this.walkTowards(t);
   }
 
-  // Take the stairs now and then (expanded mode only). He walks to the
-  // flight at his room's outer edge, climbs the steps, and strolls the slab;
-  // when already up there, the same trip carries him back down.
-  startLoftTrip(now) {
-    const inOffice = this.zone === "office" || this.xF >= officeX();
-    const stair = inOffice
-      ? { xa: officeStairBottom(), xb: officeStairTop() }
-      : { xa: HOME_STAIR_X + 1, xb: homeStairTop() };
+  walkTowards(x) {
+    this.walking = true; this.walkTarget = x;
+    this.dir = x > this.xF ? 1 : -1;
+  }
+
+  startLeg() {
+    const leg = this.loftTrip.legs[0];
+    if (leg.x !== undefined) { this.walkTowards(leg.x); return; }
+    if (this.climb) return;                       // already on the flight
+    this.climb = { to: leg.climb };
+  }
+
+  finishLeg() {
+    const trip = this.loftTrip;
+    if (!trip) return;
+    trip.legs.shift();
+    if (trip.legs.length) { this.startLeg(); return; }
+    if (trip.bed) this.inBed = true;
+    this.loftTrip = null;
+  }
+
+  // Take the stairs now and then: up for a stroll along
+  // his room's slab, or — when already up there — back down to the floor.
+  startLoftTrip() {
+    const inOffice = this.level === 1 ? this.xF >= HOME_W : this.zone === "office" || this.xF >= officeX();
     if (this.level === 1) {
-      this.loftTrip = { phase: "descend", stair, until: now + 90000 };
-      this.walking = true; this.walkTarget = stair.xb;
-    } else {
-      const spot = inOffice
-        ? officeX() + 6 + Math.random() * (OFFICE_W - 30)
-        : HOME_STAIR_X + STAIR_RUN + 4 + Math.random() * (HOME_W - STAIR_RUN - 10);
-      this.loftTrip = { phase: "toStair", stair, spot, until: now + 90000 };
-      this.walking = true; this.walkTarget = stair.xa;
-    }
-    this.dir = this.walkTarget > this.xF ? 1 : -1;
-    this.nextHopAt = now + 120;
+      const [lo, hi] = inOffice ? officeRange() : homeRange();
+      this.goTo(rand([lo, Math.min(hi, lo + 60)]), 0);
+    } else this.goTo(rand(loftRange(inOffice ? officeX() : 0)), 1);
   }
 
   onAgentStart() {
-    this.descendSnap();   // work comes first — no climbing mid-run
     this.wake(); this.override = null; this.agentRunning = true;
-    this.homeReturnAt = 0;
+    this.homeReturnAt = 0; this.inBed = false;
     this.act = null; this.snack = null;   // work first (T21)
     this.runStartedAt = Date.now(); this.coffeeTaken = false;
     this.coffee = null;                   // a new run restarts the coffee clock (T23)
     this.nextLookUpAt = Date.now() + 6000;
     // sprint to the chair from anywhere (T22 — was "only if not in the office",
-    // which left him sitting on thin air if he'd wandered the office first)
+    // which left him sitting on thin air if he'd wandered the office first).
+    // The desk is upstairs — goTo handles the stairs.
     this.zone = "office";
     const spot = sitX();
-    if (mqReduce.matches) this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, spot));
-    else if (Math.abs(spot - this.xF) > 2) {
-      this.walking = true;
-      this.dir = spot > this.xF ? 1 : -1;
-      this.walkTarget = spot;
-      this.nextHopAt = Date.now() + 120;
-      this.hurry = true; this.hurryUntil = Date.now() + 8000;  // run! (T22)
-    } else this.hopSmall();   // already parked at the desk — startled little hop
+    if (mqReduce.matches) this.standAt(spot, 1);
+    else if (this.level !== 1 || this.climb || Math.abs(spot - this.xF) > 2)
+      this.goTo(spot, 1, { hurry: true });   // run! (T22)
+    else { this.walking = false; this.loftTrip = null; this.hopSmall(); }   // already parked at the desk — startled little hop
+  }
+
+  // put him somewhere directly — reduced motion, and session arrivals
+  standAt(x, level) {
+    this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, x));
+    this.level = level; this.yOff = level ? -LOFT_RISE : 0;
+    this.climb = null; this.loftTrip = null; this.walking = false;
   }
 
   // walk (or, under reduced motion, snap) to a random spot inside a range
   walkTo(range) {
     const [lo, hi] = range;
     const t = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, lo + Math.random() * Math.max(1, hi - lo)));
-    if (mqReduce.matches) { this.xF = t; this.walking = false; return; }
-    this.walking = true;
-    this.dir = t > this.xF ? 1 : -1;
-    this.walkTarget = t;
-    this.nextHopAt = Date.now() + 120;
+    if (mqReduce.matches) { this.standAt(t, 0); return; }
+    this.goTo(t, 0);
   }
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
@@ -2465,7 +2673,7 @@ class BreadEngine {
       for (let i = 0; i < 5; i++) {
         this.sparkles.push({
           x: this.xF + 2 + Math.random() * 14,
-          y: BREAD_Y + 1 + Math.random() * 8,
+          y: BREAD_Y + this.yOff + 1 + Math.random() * 8,
           vx: (Math.random() - 0.5) * 0.5,
           vy: -0.35 - Math.random() * 0.45,
           life: 26 + Math.floor(Math.random() * 14),
@@ -2509,7 +2717,7 @@ class BreadEngine {
   // it's wet out, the window gets a much bigger share of the weights.
   // Movement acts own the wander AI until they finish; a run or a grab
   // cancels them.
-  startAct(now) {
+  startAct(now, forced = null) {
     const wet = ["rain", "snow"].includes(weatherKind(getWeather()));
     const table = wet
       ? [["flop", 10], ["stretch", 8], ["fishWatch", 8], ["snack", 8], ["coffeeBreak", 9],
@@ -2519,6 +2727,7 @@ class BreadEngine {
     const roll = Math.random() * 100;
     let acc = 0, type = "none";
     for (const [t, wt] of table) { acc += wt; if (roll < acc) { type = t; break; } }
+    if (forced) type = forced;   // the studio's buttons
 
     if (type === "flop") {
       this.act = { type, until: now + 2200 + Math.random() * 1500 };
@@ -2542,10 +2751,10 @@ class BreadEngine {
       this.beginWalk(coffeeStandX());
     } else if (type === "windowWatch") {
       this.act = { type, phase: "toWindow", until: now + 30000 };
-      this.beginWalk(HOME_WIN_X + 2);              // in front of the home window
+      this.beginWalk(HOME_WIN_X - 2);              // in front of the home window
     } else if (type === "doodle") {
       this.act = { type, phase: "toBoard", until: now + 30000 };
-      this.beginWalk(officeX() + 26);           // in front of the whiteboard
+      this.beginWalk(boardX() + 2);           // in front of the whiteboard
     } else if (type === "tendPlants") {
       this.act = { type, phase: "toPlant", until: now + 30000 };
       this.beginWalk(PLANT_X - 3);                // beside the plant
@@ -2561,13 +2770,8 @@ class BreadEngine {
     this.nextActAt = now + rand([12000, 35000]);
   }
 
-  beginWalk(target) {
-    const t = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, target));
-    this.walking = true;
-    this.dir = t > this.xF ? 1 : -1;
-    this.walkTarget = t;
-    this.nextHopAt = Date.now() + 120;
-  }
+  // walk to a spot on the main floor, from wherever he is
+  beginWalk(target) { this.goTo(target, 0); }
 
   eatSnack(now) {
     this.snack = null;
@@ -2695,17 +2899,16 @@ class BreadEngine {
     this.dustPuff(this.xF);
     if (busy) { this.onAgentStart(); return; }
     this.zone = "home";
-    this.xF = HOME_W + 6;              // appear at the home door, in the garden
-    this.walking = false;
+    this.standAt(HOME_W + 6, 0);       // appear at the home door, in the garden
     if (!mqReduce.matches) this.walkTo(homeRange());
   }
 
   // a burst of dust — arrivals, departures and box-carry landings
-  dustPuff(x) {
+  dustPuff(x, dy = this.yOff) {
     if (mqReduce.matches) return;
     for (let i = 0; i < 7; i++) {
       this.crumbs.push({
-        x: x + 4 + Math.random() * 10, y: 18 + Math.random() * 2,
+        x: x + 4 + Math.random() * 10, y: 18 + dy + Math.random() * 2,
         vx: (Math.random() - 0.5) * 1.4, vy: -0.6 - Math.random() * 0.8,
         life: 18 + Math.floor(Math.random() * 10),
         col: Math.random() < 0.5 ? PAL.p : PAL.g,
@@ -2738,7 +2941,7 @@ class BreadEngine {
       for (let i = 0; i < 10; i++) {
         this.crumbs.push({
           x: this.xF + 6 + Math.random() * 6,
-          y: BREAD_Y + 8 + Math.random() * 3,
+          y: BREAD_Y + this.yOff + 8 + Math.random() * 3,
           vx: (Math.random() - 0.5) * 2.2,
           vy: -1.2 - Math.random() * 1.6,
           life: 34 + Math.floor(Math.random() * 14),
@@ -2788,7 +2991,7 @@ function initDragToys() {
     d.moved += Math.abs(e.clientX - d.px) + Math.abs(e.clientY - d.py);
     d.px = e.clientX; d.py = e.clientY;
     engine.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, ax - d.grabX));
-    engine.jumpY = Math.min(BREAD_Y - 2, Math.max(0, BREAD_Y - (ay - d.grabY)));
+    engine.jumpY = Math.min(BREAD_Y - 2, Math.max(0, BREAD_Y + engine.yOff - (ay - d.grabY)));
     engine.airborne = false;
   });
   const release = () => {
@@ -2798,9 +3001,18 @@ function initDragToys() {
     if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); return; } // tap = poke
     engine.airborne = true;
     engine.jumpV = 0;
-    // dropped from the loft: he lands on the main floor (the slab doesn't
-    // catch — predictable beats clever here)
-    engine.level = 0; engine.yOff = 0; engine.climb = null; engine.loftTrip = null;
+    // dropped upstairs he lands upstairs; let go over the garden, he falls
+    const up = engine.climb ? engine.climb.to === 1 : engine.level === 1;
+    const mid = engine.xF + BREAD_W / 2;
+    if (up && (mid < HOME_W || mid > officeX())) {
+      const [lo, hi] = loftRange(engine.xF);
+      engine.level = 1; engine.yOff = -LOFT_RISE;
+      engine.xF = Math.min(hi, Math.max(lo, engine.xF));
+    } else {
+      engine.jumpY += -engine.yOff;
+      engine.level = 0; engine.yOff = 0;
+    }
+    engine.climb = null; engine.loftTrip = null;
     // idle toss: he adopts whichever zone he lands in (T18)
     if (!engine.agentRunning) {
       engine.homeReturnAt = 0;
@@ -2817,17 +3029,20 @@ function initDragToys() {
 // grumpy, if he was asleep in it. Level gates respected: locked furniture is
 // inert. Particles respect reduced motion.
 function furnitureHitZone(ax, ay) {
-  const lvl = levelForXp(getGameState().xp);
-  const ox = officeX();
-  const inZ = (x0, y0, x1, y1) => ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1;
-  if (inZ(BED_X, 16, BED_X + 20, 21)) return "bed";
-  if (inZ(FISH_X, 9, FISH_X + 14, 21)) return "fish";
-  if (lvl >= 6 && inZ(TV_X, 15, TV_X + 9, 20)) return "tv";
-  if (lvl >= 8 && inZ(FIRE_X, 14, FIRE_X + 10, 21)) return "fire";
-  if (lvl >= 6 && inZ(ox + 21, 14, ox + 28, 21)) return "cooler";
-  if (inZ(ox + 1, 11, ox + 6, 21)) return "fan";     // telemetry furniture
-  if (inZ(ox + 18, 3, ox + 23, 8)) return "net";     // telemetry furniture
-  return null;
+  const up = ay < LOFT_SLAB_Y + 2;
+  const y = up ? ay + LOFT_RISE : ay;            // room coordinates of that floor
+  const zones = up ? [
+    ["bed", BED_X, 15, 20, 7], ["telescope", SCOPE_X, 9, 10, 12, "telescope"],
+    ["wardrobe", WARDROBE_X, 6, 12, 15, "wardrobe"], ["records", RECORD_X, 12, 10, 9, "recordplayer"],
+    ["beanbag", BEANBAG_X, 14, 11, 7, "beanbag"], ["rack", rackX(), 5, 10, 16, "rack"],
+    ["cabinet", cabinetX(), 8, 8, 13, "cabinet"], ["arcade", arcadeX(), 8, 9, 13, "arcade"],
+  ] : [
+    ["fish", FISH_X, 9, 15, 13], ["tv", TV_X, 15, 10, 6, "tv"], ["fire", FIRE_X, 14, 11, 8, "fireplace"],
+    ["cooler", coolerX() - 1, 14, 7, 8, "cooler"], ["fan", fanX() - 1, 11, 6, 11],
+    ["net", netX() - 1, 3, 6, 6], ["couch", couchX(), 13, 18, 8, "couch"], ["vending", vendingX(), 5, 10, 16, "vending"],
+  ];
+  const hit = zones.find(([, x0, y0, w, h, id]) => ax >= x0 && ax < x0 + w && y >= y0 && y < y0 + h && (!id || owned(id)));
+  return hit ? hit[0] : null;
 }
 function furnitureTap(ax, ay) {
   const zone = furnitureHitZone(ax, ay);
@@ -2861,7 +3076,7 @@ function furnitureTap(ax, ay) {
     }
   } else if (zone === "cooler") {
     if (!reduce) {
-      const cx = coffeeStandX() + 5;
+      const cx = coolerX();
       for (let i = 0; i < 5; i++) {
         engine.crumbs.push({
           x: cx + Math.random() * 4, y: 14 + Math.random() * 2,
@@ -2878,13 +3093,14 @@ function furnitureTap(ax, ay) {
     } else if (!reduce) {
       for (let i = 0; i < 3; i++) {
         engine.crumbs.push({
-          x: BED_X + 2 + Math.random() * 16, y: 17 + Math.random() * 2,
+          x: BED_X + 2 + Math.random() * 16, y: 17 - LOFT_RISE + Math.random() * 2,
           vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.4,
           life: 14 + Math.floor(Math.random() * 6), col: PAL.p,
         });
       }
     }
   }
+  if (zone === "arcade") engine.arcadeUntil = now + 2500;   // someone put a coin in
   // The management panel (World tab) listens for taps so it can show what the
   // object is reporting — existing click/drag behaviour is untouched.
   window.dispatchEvent(new CustomEvent("piweb-furniture", { detail: { zone, ax, ay } }));
@@ -2962,7 +3178,12 @@ function render() {
   // with facing so it always reads as away from the screen.
   const deskIdle = engine.agentRunning && !engine.coffee && engine.activeTools.size === 0
     && now - engine.lastStreamAt > 1200 && !engine.walking;
-  const ox = Math.round(engine.xF) + (engine.hurry && engine.walking ? engine.dir : 0)
+  // on the spiral he swings round the pole: out to the side, away behind it
+  // (back turned, pole and near steps in front of him), and round again
+  const turn = engine.climb ? stairAngle(engine.yOff) : 0;
+  const behind = Math.cos(turn) < -0.01;
+  const swing = Math.round(Math.sin(turn) * STAIR_SWING * (homeSide(engine.xF) ? 1 : -1));
+  const ox = Math.round(engine.xF) + swing + (engine.hurry && engine.walking ? engine.dir : 0)
     - (deskIdle ? engine.dir : 0);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
@@ -2972,13 +3193,14 @@ function render() {
   const typeJig = engine.activeTools.size > 0 && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
   // a stuffed context window slumps him (T36): 1px of posture, not motion
   const slump = clutterStage() >= 3 && (scene === "idle" || scene === "talking") ? 1 : 0;
-  const oy = BREAD_Y + (engine.yOff || 0) - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
+  const yOff = Math.round(engine.yOff || 0);   // whole pixels, even mid-flight
+  const oy = BREAD_Y + yOff - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
     - (stretching ? 2 : 0) + dozeBob + typeJig + slump
     + (engine.act?.type === "tendPlants" && engine.act.phase === "tending" ? 2 : 0);
 
   // ground shadow (subtle, grounds the bread) — stays on his floor line, so on
   // the loft it lands on the slab instead of the room floor
-  const shY = BREAD_Y + (engine.yOff || 0);
+  const shY = BREAD_Y + yOff;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(ox + 2, shY + BREAD_H - 1, 14, 1);
   ctx.fillRect(ox + 4, shY + BREAD_H, 10, 1);
@@ -2988,8 +3210,15 @@ function render() {
   const bodyRows = customBread ? customBread.rows : DEFAULT_SPRITE.rows;
   const bodyPal = customBread ? customPal : DEFAULT_PAL;
   const flopping = engine.act?.type === "flop" && now < engine.act.until;
+  // sunk into the chair or bed, the canvas edge hides his feet downstairs;
+  // upstairs the slab has to, or they dangle through the ceiling below
+  ctx.save();
+  if (engine.level === 1 && !engine.climb) {
+    ctx.beginPath(); ctx.rect(ox - 4, -viewOffset(), BREAD_W + 8, viewOffset() + LOFT_SLAB_Y + 1); ctx.clip();
+  }
   if (flopping) drawGridSquash(ctx, bodyRows, bodyPal, ox, oy);
   else drawGrid(ctx, bodyRows, bodyPal, ox, oy);
+  ctx.restore();
 
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
@@ -3014,17 +3243,17 @@ function render() {
     else gazeDx = 1;
   } else if (scene === "thinking" || scene === "error") {
     gazeDx = -1;
-  } else if (engine.walking) {
+  } else if (engine.walking || engine.climb) {
     gazeDx = engine.dir;
   } else if (scene === "idle") {
     gazeDx = engine.act?.type === "fishWatch" ? -1
       : engine.act?.type === "windowWatch" ? 0
       : engine.lookDx;
   }
-  drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
+  if (!behind) drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
 
   // blush when annoyed/poked (tracks the centred face)
-  if (engine.face === "annoyed" || engine.personality.blush) {
+  if (!behind && (engine.face === "annoyed" || engine.personality.blush)) {
     ctx.fillStyle = PAL.r;
     ctx.fillRect(faceDrawX + 1, oy + FACE_Y + 3, 1, 1);
     ctx.fillRect(faceDrawX + 10, oy + FACE_Y + 3, 1, 1);
@@ -3038,7 +3267,7 @@ function render() {
     ctx.fillRect(ox + 7, oy + 1, 1, 1);
   }
   // a pencil chewed on while thinking (T40)
-  if (scene === "thinking") drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
+  if (scene === "thinking" && !behind) drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
 
   // headphones when he's on call with the Telegram bridge (T41)
   if (bridgeOnCall() && scene !== "sleep") drawHeadphones(ctx, ox, oy);
@@ -3046,7 +3275,7 @@ function render() {
   // the fork box rides at his side on the way out the door (T40)
   if (engine.act?.type === "carryBox" && now < engine.act.until) {
     const bx = ox + (engine.dir > 0 ? 16 : -7);
-    drawCardBox(ctx, bx, 17, 6, 4);
+    drawCardBox(ctx, bx, 17 + yOff, 6, 4);
   }
 
   // the coffee cup rides at his side on the way back (T23 run, T35c idle break)
@@ -3072,13 +3301,14 @@ function render() {
   // always draws in front, so crossing the boundary reads as going through
   drawDoorFront(ctx, HOME_W);
   drawDoorFront(ctx, officeX());
+  if (behind) drawSpiral(ctx, homeSide(engine.xF) ? homePoleX() : officePoleX(), homeSide(engine.xF) ? 1 : -1, true);
   drawLoftRail(ctx);   // loft railing draws last: the bread passes behind it
 
   // foreground furniture (T19/T26): the bed front closes the bed off after
   // the body — blanket across his middle, solid wooden base to the floor. He
   // ducks in, head above the fold. The chair seat moved behind him (T23): the
   // seat in front read as "the chair covering the pet", not "sitting in it".
-  if (engine.inBed) drawBedFront(ctx);
+  if (engine.inBed) upstairs(ctx, () => drawBedFront(ctx));
 
   // compaction: he sweeps — broom in front of him, back and forth along the
   // ground, with a little dust kicked up ahead of the bristles. Static pose
@@ -3097,21 +3327,23 @@ function render() {
 
   // the office monitor is always there (T18): tool screens while pi works,
   // a screensaver when idle, snooze while he snoozes
+  ctx.save(); ctx.translate(0, -LOFT_RISE);
   drawGrid(ctx, MONITOR, PAL, stationX(), MONITOR_Y);
-  const ascended = levelForXp(getGameState().xp) >= 10;
+  const ascended = currentLevel() >= 10;
   if (ascended) {  // gold trim on the bezel + gold LED
     ctx.fillStyle = PAL.y;
     ctx.fillRect(stationX() + 2, MONITOR_Y, 12, 1);
   }
   ctx.fillStyle = ascended ? PAL.y : PAL.s;   // power LED, bottom-right of the bezel
   ctx.fillRect(stationX() + 13, MONITOR_Y + 8, 1, 1);
-  drawMonitorScreen(ctx, engine, now, 0);
+  ctx.restore();
+  drawMonitorScreen(ctx, engine, now, -LOFT_RISE);
 
   // whiteboard doodles (T35c): fresh marker strokes accumulate while he
   // hunches over the board — the room's own scribble pad
   if (engine.act?.type === "doodle" && engine.act.phase === "drawing") {
     const strokes = Math.min(3, Math.floor((now - engine.act.t0) / 1300));
-    const wx = officeX() + 28;
+    const wx = boardX() + 4;
     ctx.fillStyle = "#cfe9ff";
     for (let i = 0; i <= strokes; i++) {
       ctx.fillRect(wx + i * 2, 4 + (i % 2), 2, 1);
@@ -3146,16 +3378,6 @@ function render() {
     ctx.fillRect(Math.round(z.x) + 1, Math.round(z.y), 1, 1);
   }
 
-  // time-of-day wash (env.js) — source-atop tints only the pixels already
-  // drawn, so transparent stays transparent and the page chrome is untouched
-  const light = getLighting();
-  if (light.tint.a > 0) {
-    ctx.globalCompositeOperation = "source-atop";
-    ctx.fillStyle = `rgba(${light.tint.r},${light.tint.g},${light.tint.b},${light.tint.a})`;
-    ctx.fillRect(Math.round(CAM_X), -viewOffset(), ART_W, VIEW_H);
-    ctx.globalCompositeOperation = "source-over";
-  }
-
   // rare ambient events (env.js): bird, shooting star, autumn leaves
   drawAmbientEvents(ctx, now);
   ctx.restore();
@@ -3166,101 +3388,101 @@ function render() {
 // diorama: stepped pixel bands per time-of-day, stars and a moon at night.
 // Compact mode (view == room) draws nothing here — the strip is untouched.
 function drawSkyExtension(ctx, now) {
+  if (!isExpanded()) return;
   const off = viewOffset();
-  if (off <= 0) return;
-  const light = getLighting();
   const x0 = Math.round(CAM_X), w = ART_W;
-  const SKY = {
-    morning: ["#3a4a6e", "#8a6a72", "#d99a62"],
-    day: ["#7aa8d0", "#9cc2e0"],
-    evening: ["#2e2444", "#7a4440", "#c9784a"],
-    night: ["#0a0e22", "#131a34"],
-  };
-  const cols = SKY[light.band];
-  const skyBottom = loftVisible() ? LOFT_HEAD_Y : 0;   // sky stops above the loft
+  // Fixed night sky. Dynamic day/night lighting was removed at Rob's request
+  // (2026-12-31, for the second time) — don't re-propose it unprompted.
+  const cols = ["#0a0e22", "#131a34"];
+  const skyBottom = ROOF_Y;            // rooms below the roof line stay translucent
   const skyH = off + skyBottom;
-  if (skyH <= 0) return;
   const bh = Math.ceil(skyH / cols.length);
   for (let i = 0; i < cols.length; i++) {
     ctx.fillStyle = cols[i];
-    ctx.fillRect(x0, -off + i * bh, w, bh);
+    ctx.fillRect(x0, -off + i * bh, w, Math.min(bh, skyH - i * bh));
   }
-  if (loftVisible()) {
-    const ox = officeX();
-    // NOTE: ctx is already translated by (-CAM_X, offset) — fill in world
-    // coords; the visible world span runs CAM_X..CAM_X+ART_W.
-    // the garden (no loft) stays open to the sky down to the treetops
-    ctx.fillStyle = cols[cols.length - 1];
-    ctx.fillRect(HOME_W, skyBottom, ox - HOME_W, -skyBottom);
-    // attic wall behind each loft, dimmer than the room wall
-    ctx.fillStyle = "#d9cdb6";
-    ctx.fillRect(0, skyBottom, HOME_W, LOFT_SLAB_Y - skyBottom);
-    ctx.fillRect(ox, skyBottom, CAM_X + ART_W - ox, LOFT_SLAB_Y - skyBottom);
-  }
-  if (light.band === "night" || light.band === "evening") {
+  // the garden stays open to the sky, right down to the grass
+  ctx.fillStyle = cols[cols.length - 1];
+  ctx.fillRect(HOME_W, skyBottom, OUT_W, 21 - skyBottom);
+  // stars + moon: always, on the fixed night backdrop
+  {
     ctx.fillStyle = PAL.w;
-    for (const [sx, sy] of [[6, 3], [14, 6], [22, 2], [30, 7], [38, 4], [46, 6], [54, 2], [62, 5], [70, 3], [78, 7]]) {
-      if (sx < w - 2 && ((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(x0 + sx, -off + sy, 1, 1);
+    for (let i = 0; i * 11 < w - 24; i++) {
+      const sx = 5 + i * 11 + (i * 7) % 5, sy = 1 + (i * 5) % 7;
+      if (((engine?.frame || 0) + sx) % 14 < 11) ctx.fillRect(x0 + sx, -off + sy, 1, 1);
     }
     ctx.fillStyle = PAL.w;                                  // moon
     ctx.fillRect(x0 + w - 14, -off + 3, 3, 3);
-    ctx.fillStyle = light.band === "night" ? "#131a34" : "#2e2444";
+    ctx.fillStyle = "#0a0e22";                                // crescent bite
     ctx.fillRect(x0 + w - 14, -off + 3, 1, 1);              // crescent bite
   }
 }
 
-// ---- the loft: a second usable storey over each room (expanded mode) ----
+// ---- the upper floor: a second storey over each room ----
 // Structure (slabs, posts, stair flights) draws behind the bread; the railing
 // draws in the foreground pass so the bread passes behind it — real depth.
 const ATTIC_POST = "#5a4632";
 const STAIR_TREAD = "#6b4a2f";
-const STAIR_RISER = "#4a3826";
 
-function drawStairs(ctx, x0, dir) {
-  // 4 steps of 4px run / 7px rise; dir 1 rises rightwards (home), -1 leftwards
-  for (let i = 0; i < 4; i++) {
-    const sx = dir > 0 ? x0 + i * 4 : x0 + (3 - i) * 4;
-    const top = 21 - (i + 1) * 7;
-    ctx.fillStyle = STAIR_TREAD;
-    ctx.fillRect(sx, top, 4, 1);
-    ctx.fillStyle = ATTIC_POST;
-    ctx.fillRect(sx, top + 1, 4, 1);
-    ctx.fillStyle = STAIR_RISER;
-    ctx.fillRect(dir > 0 ? sx : sx + 3, top + 1, 1, 7);
-  }
+// Each tread is a wedge from the pole out to the rim, seen side-on: wide when
+// it points left or right, a stub when it points at you. The near ones are
+// lit, the far ones in shadow; near = true draws just the pole and near side,
+// for when he is round the back.
+function drawSpiral(ctx, pole, mirror, near = false) {
+  const N = 14;
+  const treads = (front) => {
+    for (let i = 1; i <= N; i++) {
+      const y = 21 - (i * LOFT_RISE) / N;
+      const a = stairAngle(y - 21);
+      if ((Math.cos(a) > -0.01) !== front) continue;
+      const ends = [0, Math.sin(a - 0.4) * STAIR_R * mirror, Math.sin(a + 0.4) * STAIR_R * mirror];
+      const x0 = Math.round(pole + Math.min(...ends)), x1 = Math.round(pole + Math.max(...ends));
+      ctx.fillStyle = front ? "#a8743f" : "#4f3826"; ctx.fillRect(x0, y, x1 - x0 + 1, 1);
+      ctx.fillStyle = front ? STAIR_TREAD : "#38281c"; ctx.fillRect(x0, y + 1, x1 - x0 + 1, 1);
+    }
+  };
+  if (!near) treads(false);
+  ctx.fillStyle = "#8b929c"; ctx.fillRect(pole, LOFT_SLAB_Y - 8, 1, 21 - LOFT_SLAB_Y + 8);
+  ctx.fillStyle = "#5d646e"; ctx.fillRect(pole + 1, LOFT_SLAB_Y - 8, 1, 21 - LOFT_SLAB_Y + 8);
+  ctx.fillStyle = PAL.y; ctx.fillRect(pole, LOFT_SLAB_Y - 9, 2, 1);   // brass finial
+  treads(true);
 }
 
 function drawLoftStructure(ctx) {
-  if (!loftVisible()) return;
   const ox = officeX();
+  // the roof over each half of the house, eaves overhanging the garden a touch
+  for (const [x0, x1] of [[0, HOME_W + 2], [ox - 2, ROOM_W]]) {
+    ctx.fillStyle = "#4a3040"; ctx.fillRect(x0, ROOF_Y, x1 - x0, 1);
+    ctx.fillStyle = "#33222e"; ctx.fillRect(x0, ROOF_Y + 1, x1 - x0, 1);
+  }
   const slab = (x0, x1) => {
     ctx.fillStyle = STAIR_TREAD;
     ctx.fillRect(x0, LOFT_SLAB_Y, x1 - x0, 1);
     ctx.fillStyle = ATTIC_POST;
     ctx.fillRect(x0, LOFT_SLAB_Y + 1, x1 - x0, 1);
   };
-  slab(HOME_STAIR_X + STAIR_RUN + 1, HOME_W - 2);      // home loft
-  slab(ox + 2, ox + OFFICE_W - 18);                    // office loft
+  // each floor reaches in to the pole, so the top step has somewhere to land
+  slab(homePoleX() + 2, HOME_W - 2);
+  slab(ox + 2, officePoleX());
   // support posts down to the floor
   ctx.fillStyle = ATTIC_POST;
-  for (let x = HOME_STAIR_X + STAIR_RUN + 7; x < HOME_W - 4; x += 24)
+  for (let x = loftLeft(); x < HOME_W - 4; x += 28)
     ctx.fillRect(x, LOFT_SLAB_Y + 2, 1, 21 - LOFT_SLAB_Y - 2);
-  for (let x = ox + 8; x < ox + OFFICE_W - 22; x += 24)
+  for (let x = loftRight(); x > ox + 6; x -= 28)
     ctx.fillRect(x, LOFT_SLAB_Y + 2, 1, 21 - LOFT_SLAB_Y - 2);
-  drawStairs(ctx, HOME_STAIR_X, 1);                     // left of home
-  drawStairs(ctx, officeStairTop() - 1, -1);            // right of office
+  drawSpiral(ctx, homePoleX(), 1);
+  drawSpiral(ctx, officePoleX(), -1);
 }
 
 function drawLoftRail(ctx) {
-  if (!loftVisible()) return;
   const ox = officeX();
   const rail = (x0, x1) => {
     ctx.fillStyle = "#7a5a3a";
     ctx.fillRect(x0, LOFT_SLAB_Y - 2, x1 - x0, 1);       // handrail
     for (let x = x0; x <= x1; x += 6) ctx.fillRect(x, LOFT_SLAB_Y - 1, 1, 1);
   };
-  rail(HOME_STAIR_X + STAIR_RUN + 1, HOME_W - 2);
-  rail(ox + 2, ox + OFFICE_W - 18);
+  rail(loftLeft(), HOME_W - 2);
+  rail(ox + 2, loftRight());
 }
 
 // The rare ambient events, drawn over the garden: a bird hops across on
@@ -3424,7 +3646,10 @@ function showBubble(text) {
   if (!bubbleEl) return;
   bubbleEl.textContent = text;
   // the bubble rides above wherever he is standing (CSS centres it on this x)
-  bubbleEl.style.left = `${(Math.round(engine.xF) + 9) * SCALE}px`;
+  // the camera offset matters on narrow screens, and in the tall expanded view
+  // it sits just over his head rather than above the whole stage
+  bubbleEl.style.left = `${(Math.round(engine.xF - CAM_X) + 9) * SCALE}px`;
+  bubbleEl.style.bottom = isExpanded() ? `${(ROOM_H - BREAD_Y - Math.round(engine.yOff) + 2) * SCALE}px` : "";
   bubbleEl.classList.add("show");
   clearTimeout(bubbleTimer);
   bubbleTimer = setTimeout(() => bubbleEl.classList.remove("show"), 1800);
@@ -3510,11 +3735,7 @@ export function initPet() {
     if (!engine) return;
     const m = e.detail || getPetMode();
     if (m === "focus") engine.stop();
-    else {
-      // the loft is off-screen in compact — never leave him hidden up there
-      if (m !== "expanded" && engine.level === 1) engine.descendSnap();
-      engine.start(); render();
-    }
+    else { engine.start(); render(); }
   });
 }
 

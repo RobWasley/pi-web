@@ -78,11 +78,11 @@ function main() {
   initComposer();
   initMetrics();
   initSettings();
-  initPetMode(); // body.pet-* classes land before the companion builds itself
-  initPet();
-  initTelemetry();
-  initPetPanel();
-  initGameUI();
+  // The companion is decoration: a fault in it must never stop the chat loading.
+  // initPetMode first — body.pet-* classes land before the companion builds itself.
+  for (const init of [initPetMode, initPet, initTelemetry, initPetPanel, initGameUI]) {
+    try { init(); } catch (e) { console.error(`companion: ${init.name} failed`, e); }
+  }
   initGlobalUI();
 
   connectSSE();

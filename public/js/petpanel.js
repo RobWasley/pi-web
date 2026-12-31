@@ -11,11 +11,11 @@
 import { $, el } from "./dom.js";
 import { getPetMode, setPetMode } from "./petmode.js";
 import { companionActivity } from "./pet.js";
-import { getLightPreview, setLightPreview, timeBand, season, getLighting } from "./env.js";
+import { timeBand, season } from "./env.js";
 import { getWeather, weatherKind, getWeatherLocation } from "./weather.js";
 import { getTelemetry, isTelemetryStale } from "./telemetry.js";
 import { getGameState, getAchievements, xpProgress, rankName,
-  COSMETICS, cosmeticUnlocked, getDecorSelected, setDecorSelected } from "./game.js";
+  COSMETICS, cosmeticUnlocked, getDecorSelected, setDecorSelected, FURNITURE, furnitureOwned, DECOR_SLOTS } from "./game.js";
 import { getJournal, clearJournal } from "./journal.js";
 import { drawBadge } from "./gameui.js";
 
@@ -34,6 +34,7 @@ const ACT_WORDS = {
 let panelEl, bodyEl, tabBtns = {}, activeTab = "world";
 let furnitureNote = null;   // { zone, at }
 let refreshTimer = null;
+let syncPanel = () => {};    // set by initPetPanel: button label + refresh timer follow the open state
 
 export function initPetPanel() {
   const row = $("#pet-row");
@@ -47,8 +48,7 @@ export function initPetPanel() {
     b.type = "button";
     b.setAttribute("aria-label", `${label} section`);
     b.onclick = () => showTab(id);
-    tabs.appendChild(b);
-    tabBtns[id] = b;
+    tabs.appendChild(b);    tabBtns[id] = b;
   }
   const collapse = el("button", "panel-collapse", "⤡ collapse");
   collapse.type = "button";
@@ -59,27 +59,47 @@ export function initPetPanel() {
 
   bodyEl = el("div", "panel-body");
   panelEl.append(tabs, bodyEl);
-  row.appendChild(panelEl);
+
+  // The management panel is hidden by default: its own expand/collapse
+  // control sits beside the stage, and the choice persists per browser.
+  const btn = el("button", "panel-toggle");
+  btn.id = "pet-panel-btn";
+  btn.type = "button";
+  syncPanel = () => {
+    const open = document.body.classList.contains("pet-panel-open");
+    btn.textContent = open ? "▾ hide management" : "▸ manage";
+    btn.setAttribute("aria-expanded", String(open));
+    ensure();
+  };
+  btn.onclick = () => {
+    const open = document.body.classList.toggle("pet-panel-open");
+    try { localStorage.setItem("piweb-pet-panel", open ? "1" : "0"); } catch { /* private mode */ }
+    syncPanel();
+  };
+  row.append(btn, panelEl);
+  try { if (localStorage.getItem("piweb-pet-panel") === "1") document.body.classList.add("pet-panel-open"); } catch { /* ignore */ }
 
   window.addEventListener("piweb-furniture", (e) => {
     furnitureNote = { zone: e.detail?.zone, at: Date.now() };
     if (activeTab === "world" && getPetMode() === "expanded") renderWorld();
   });
   window.addEventListener("piweb-journal", () => { if (activeTab === "journal" && getPetMode() === "expanded") renderJournal(); });
-  window.addEventListener("piweb-decor", () => { if (getPetMode() === "expanded") renderDecor(); });
+  window.addEventListener("piweb-decor", () => { if (activeTab === "decor" && getPetMode() === "expanded") renderDecor(); });
   window.addEventListener("piweb-xp", () => { if (activeTab === "trophies" && getPetMode() === "expanded") renderTrophies(); });
   window.addEventListener("piweb-telemetry", () => { if (activeTab === "world" && getPetMode() === "expanded") renderWorld(); });
 
   // Refresh only while the panel is actually on screen
   const ensure = () => {
-    const want = getPetMode() === "expanded" && companionVisible();
+    const want = getPetMode() === "expanded" && companionVisible() && !document.hidden
+      && document.body.classList.contains("pet-panel-open");
     if (want && !refreshTimer) { refreshTimer = setInterval(renderActive, 1500); renderActive(); }
     else if (!want && refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
   };
   window.addEventListener("piweb-petmode", ensure);
   window.addEventListener("piweb-bread", ensure);
   document.addEventListener("visibilitychange", ensure);
-  ensure();
+  showTab(activeTab);
+  syncPanel();
 }
 
 function companionVisible() {
@@ -87,6 +107,12 @@ function companionVisible() {
 }
 
 export function openPanelTab(tab) {
+  // opened from the sidebar HUD: make sure the panel is actually visible
+  if (!document.body.classList.contains("pet-panel-open")) {
+    document.body.classList.add("pet-panel-open");
+    try { localStorage.setItem("piweb-pet-panel", "1"); } catch { /* ignore */ }
+    syncPanel();
+  }
   if (tabBtns[tab]) showTab(tab);
 }
 
@@ -115,28 +141,15 @@ function renderWorld() {
   const wrap = el("div", "panel-world");
 
   const act = companionActivity();
-  const light = getLighting();
   const w = getWeather();
   const wk = weatherKind(w);
-  const band = light.preview ? getLightPreview() : timeBand();
+  const band = timeBand();
 
   wrap.appendChild(kv("Activity", act ? `${SCENE_WORDS[act.scene] || act.scene}${act.act ? " — " + (ACT_WORDS[act.act] || act.act) : ""}` : "—"));
   wrap.appendChild(kv("Room", act ? act.room : "—"));
-  wrap.appendChild(kv("Time of day", band + (light.preview ? " (preview)" : "")));
+  wrap.appendChild(kv("Time of day", band));
   wrap.appendChild(kv("Weather", wk ? `${wk}${w.temp != null ? ` · ${w.temp}°C` : ""}${w.wind != null ? ` · wind ${w.wind}` : ""} · ${getWeatherLocation().name}` : "unknown (offline)"));
   wrap.appendChild(kv("Season", season()));
-
-  // lighting preview — returns to automatic tracking when set back to Auto
-  const prev = el("label", "panel-prev");
-  prev.appendChild(el("span", "panel-k", "Lighting preview"));
-  const sel = el("select");
-  for (const [v, label] of [["", "Auto (now)"], ["morning", "Morning"], ["day", "Day"], ["evening", "Evening"], ["night", "Night"]]) {
-    const o = el("option", null, label); o.value = v; sel.appendChild(o);
-  }
-  sel.value = getLightPreview() || "";
-  sel.onchange = () => setLightPreview(sel.value || null);
-  prev.appendChild(sel);
-  wrap.appendChild(prev);
 
   // server health (read-only telemetry; unknown states stay unknown)
   const t = getTelemetry();
@@ -187,35 +200,50 @@ function furnitureDetail(zone) {
     case "tv": return "A little sunset on a CRT. Static when poked.";
     case "fire": return "The fireplace keeps the room warm through the night.";
     case "cooler": return "Fizzy water — the office treat.";
+    case "telescope": return "Pointed at the moon. He says he's working.";
+    case "wardrobe": return "Full of identical crusts.";
+    case "records": return "Lo-fi beats to toast to.";
+    case "beanbag": return "Easy to get into. Less easy to get out of.";
+    case "rack": return "The lights race while tools are running. Purely decorative otherwise — real server readings are above.";
+    case "cabinet": return "Filed under B, for bread.";
+    case "arcade": return "Insert coin. He holds the high score.";
+    case "couch": return "Break room couch. Crumbs in the cushions, obviously.";
+    case "vending": return "Everything except toast.";
     case "bed": return "His bed. Naps are capped and he grumbles if you wake him.";
     default: return "The room answers.";
   }
 }
 
 // ---------- Decor ----------
-const SLOT_LABELS = { rug: "Rugs", lamp: "Lamps", plant: "Plants", shelf: "Shelf", garden: "Garden", trophy: "Trophy display" };
-
 function renderDecor() {
   bodyEl.innerHTML = "";
   const sel = getDecorSelected();
-  for (const slot of Object.keys(SLOT_LABELS)) {
-    bodyEl.appendChild(el("div", "panel-sec-title", SLOT_LABELS[slot]));
+  for (const slot of Object.keys(DECOR_SLOTS)) {
+    bodyEl.appendChild(el("div", "panel-sec-title", DECOR_SLOTS[slot]));
     const grid = el("div", "panel-decor-grid");
-    for (const item of COSMETICS.filter((c) => c.slot === slot)) {
+    const items = COSMETICS.filter((c) => c.slot === slot);
+    const current = sel[slot] || items[0].id;      // the first of each slot is its default
+    for (const item of items) {
       const unlocked = cosmeticUnlocked(item);
-      const b = el("button", `panel-decor-item${sel[slot] === item.id ? " selected" : ""}${unlocked ? "" : " locked"}`);
+      const b = el("button", `panel-decor-item${unlocked && current === item.id ? " selected" : ""}${unlocked ? "" : " locked"}`);
       b.type = "button";
       b.textContent = item.name;
       b.disabled = !unlocked;
       b.title = unlocked
-        ? (sel[slot] === item.id ? "In place" : "Click to place")
+        ? (current === item.id ? "In place" : "Click to place")
         : unlockText(item);
       if (unlocked) b.onclick = () => { setDecorSelected(slot, item.id); renderDecor(); };
       grid.appendChild(b);
     }
     bodyEl.appendChild(grid);
   }
-  bodyEl.appendChild(el("div", "panel-note", "Cosmetics unlock with the levels and achievements you already earn — nothing new to grind. Positions never move, so the room keeps working exactly as before."));
+  const got = FURNITURE.filter((f) => furnitureOwned(f.id)).length;
+  bodyEl.appendChild(el("div", "panel-sec-title", `Furniture ${got}/${FURNITURE.length}`));
+  const next = FURNITURE.filter((f) => !furnitureOwned(f.id));
+  bodyEl.appendChild(el("div", "panel-note", next.length
+    ? "Still to come: " + next.map((f) => `${f.name} (${f.room}, Lv ${f.level})`).join(" · ")
+    : "Every piece of furniture is in the house."));
+  bodyEl.appendChild(el("div", "panel-note", "Everything unlocks with the levels and achievements you already earn — nothing new to grind."));
 }
 
 function unlockText(item) {
@@ -260,7 +288,7 @@ function renderTrophies() {
   const disp = getDecorSelected().trophy;
   bodyEl.appendChild(el("div", "panel-note",
     disp === "trophy_shelf"
-      ? "Your trophies are on the shelf above the bed at home. Choose the display in Decor."
+      ? "Your trophies are on the shelf above the bed. Choose the display in Decor."
       : "Unlock the trophy shelf (Kernel Lord achievement) and display it from the Decor tab."));
 }
 

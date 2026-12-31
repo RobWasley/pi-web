@@ -33,6 +33,13 @@ function defaults() {
 let state = load();
 
 function hydrate(s) {
+  // the single "bedroom" slot was split up so its pieces can be combined
+  const sel = s.decor?.selected;
+  if (sel?.bedroom) {
+    const slot = { bedroom_art: "bedwall", bedroom_runner: "bedfloor", bedroom_lights: "bedlights" }[sel.bedroom];
+    if (slot && !sel[slot]) sel[slot] = sel.bedroom;
+    delete sel.bedroom;
+  }
   return {
     ...defaults(), ...s,
     streak: { ...defaults().streak, ...(s.streak || {}) },
@@ -285,13 +292,63 @@ export function gameSessionCheck(s) {
     if (ok) {
       state.achievements[a.id] = new Date().toISOString();
       save();
-      addJournal("progress", `Unlocked the “${a.name}” achievement.`);
+      const name = ACH.find((x) => x.id === a.id)?.name || a.id;
+      addJournal("progress", `Unlocked the “${name}” achievement.`);
       window.dispatchEvent(new CustomEvent("piweb-achievement", { detail: { id: a.id } }));
     }
   }
 }
 
 export function getAchievements() { return ACH; }
+
+// ---- furniture unlocks ----
+// What each level adds to the house. The one source of truth: pet.js draws
+// from it, the level-up dust lands by it, the Decor tab lists it. minGarden:
+// garden pieces that also need the garden to be that wide.
+export const FURNITURE = [
+  { id: "rug", level: 2, room: "living room", name: "Rug" },
+  { id: "lamp", level: 2, room: "office", name: "Desk lamp" },
+  { id: "nightstand", level: 2, room: "bedroom", name: "Nightstand + alarm clock" },
+  { id: "patch", level: 2, room: "garden", name: "Veggie patch", minGarden: 100 },
+  { id: "plant", level: 3, room: "living room", name: "Potted plant" },
+  { id: "monitor2", level: 3, room: "office", name: "Second monitor" },
+  { id: "cabinet", level: 3, room: "office", name: "Filing cabinet" },
+  { id: "flowers", level: 3, room: "garden", name: "Flower bed" },
+  { id: "bookshelf", level: 4, room: "living room", name: "Bookshelf" },
+  { id: "whiteboard", level: 4, room: "break room", name: "Todo whiteboard" },
+  { id: "wallshelf", level: 4, room: "bedroom", name: "Wall shelf" },
+  { id: "bench", level: 4, room: "garden", name: "Picnic bench", minGarden: 118 },
+  { id: "wardrobe", level: 5, room: "bedroom", name: "Wardrobe" },
+  { id: "rack", level: 5, room: "office", name: "Server rack" },
+  { id: "birdhouse", level: 5, room: "garden", name: "Birdhouse" },
+  { id: "tv", level: 6, room: "living room", name: "CRT television" },
+  { id: "cooler", level: 6, room: "break room", name: "Water cooler" },
+  { id: "lamppost", level: 6, room: "garden", name: "Lamp post", minGarden: 108 },
+  { id: "telescope", level: 7, room: "bedroom", name: "Telescope" },
+  { id: "corkboard", level: 7, room: "office", name: "Corkboard" },
+  { id: "couch", level: 7, room: "break room", name: "Couch" },
+  { id: "pond", level: 7, room: "garden", name: "Pond" },
+  { id: "fireplace", level: 8, room: "living room", name: "Fireplace" },
+  { id: "cityview", level: 8, room: "office", name: "City view" },
+  { id: "recordplayer", level: 9, room: "bedroom", name: "Record player" },
+  { id: "vending", level: 9, room: "break room", name: "Vending machine" },
+  { id: "stringlights", level: 10, room: "living room", name: "String lights" },
+  { id: "sidescreen", level: 10, room: "office", name: "Gold side screen" },
+  { id: "beanbag", level: 11, room: "bedroom", name: "Beanbag" },
+  { id: "arcade", level: 12, room: "office", name: "Arcade cabinet" },
+];
+const FURNITURE_LEVEL = Object.fromEntries(FURNITURE.map((f) => [f.id, f.level]));
+export function furnitureOwned(id, st = state) {
+  return (st === state ? currentLevel() : levelForXp(st.xp)) >= FURNITURE_LEVEL[id];
+}
+
+// ---- studio previews ----
+// The pet studio tries levels and decor on without owning them. Page-local
+// and kept out of `state`, so nothing here can ever be saved as progress.
+let preview = { level: null, decor: null };
+export function previewLevel(level) { preview.level = level; }
+export function previewDecor(slot, id) { preview.decor = { ...preview.decor, [slot]: id }; }
+export function currentLevel() { return preview.level ?? levelForXp(state.xp); }
 
 // ---- cosmetic unlocks (v2) ----
 // Permanent cosmetic rewards layered on the EXISTING progression: level and
@@ -319,6 +376,24 @@ export const COSMETICS = [
   { id: "garden_chime", slot: "garden", name: "Doorway chime", unlock: { level: 9 } },
   { id: "trophy_none", slot: "trophy", name: "No display", unlock: { level: 1 } },
   { id: "trophy_shelf", slot: "trophy", name: "Trophy shelf", unlock: { achievement: "level_10" } },
+  { id: "bed_classic", slot: "bed", name: "Red blanket", unlock: { level: 1 } },
+  { id: "bed_blue", slot: "bed", name: "Blue blanket", unlock: { level: 3 } },
+  { id: "bed_moss", slot: "bed", name: "Moss blanket", unlock: { level: 6 } },
+  { id: "bed_star", slot: "bed", name: "Starry quilt", unlock: { achievement: "night_owl" } },
+  { id: "bedwall_none", slot: "bedwall", name: "Bare wall", unlock: { level: 1 } },
+  { id: "bedroom_art", slot: "bedwall", name: "Framed print", unlock: { level: 5 } },
+  { id: "bedroom_rocket", slot: "bedwall", name: "Rocket poster", unlock: { achievement: "marathon" } },
+  { id: "bedfloor_none", slot: "bedfloor", name: "Bare boards", unlock: { level: 1 } },
+  { id: "bedroom_runner", slot: "bedfloor", name: "Bedside runner", unlock: { achievement: "kondo" } },
+  { id: "bedroom_sheepskin", slot: "bedfloor", name: "Sheepskin", unlock: { level: 8 } },
+  { id: "bedlights_none", slot: "bedlights", name: "No lights", unlock: { level: 1 } },
+  { id: "bedroom_lights", slot: "bedlights", name: "Fairy lights", unlock: { achievement: "night_owl" } },
+  { id: "officewall_none", slot: "officewall", name: "Bare wall", unlock: { level: 1 } },
+  { id: "office_neon", slot: "officewall", name: "Neon pi", unlock: { level: 6 } },
+  { id: "office_map", slot: "officewall", name: "World map", unlock: { achievement: "explorer" } },
+  { id: "cabinet_none", slot: "cabinet", name: "Nothing on top", unlock: { level: 3 } },
+  { id: "cabinet_duck", slot: "cabinet", name: "Rubber duck", unlock: { level: 4 } },
+  { id: "cabinet_bonsai", slot: "cabinet", name: "Bonsai", unlock: { achievement: "taskmaster" } },
 ];
 
 export function cosmeticUnlocked(item, st = state) {
@@ -328,7 +403,18 @@ export function cosmeticUnlocked(item, st = state) {
   return true;
 }
 
-export function getDecorSelected() { return (state.decor && state.decor.selected) || {}; }
+// slot → heading, in the order the Decor tab and the studio list them
+export const DECOR_SLOTS = {
+  rug: "Living room — rug", plant: "Living room — plant",
+  bed: "Bedroom — bed", bedwall: "Bedroom — wall", shelf: "Bedroom — wall shelf", bedfloor: "Bedroom — floor",
+  bedlights: "Bedroom — lights", trophy: "Bedroom — trophy display",
+  lamp: "Office — lamp", officewall: "Office — wall", cabinet: "Office — filing cabinet", garden: "Garden",
+};
+
+export function getDecorSelected() {
+  const own = (state.decor && state.decor.selected) || {};
+  return preview.decor ? { ...own, ...preview.decor } : own;
+}
 
 export function setDecorSelected(slot, id) {
   const item = COSMETICS.find((c) => c.id === id);
@@ -336,7 +422,7 @@ export function setDecorSelected(slot, id) {
   if (!state.decor) state.decor = { selected: {} };
   state.decor.selected[slot] = id;
   save();
-  addJournal("decor", `Decorated the ${slot} with the ${item.name.toLowerCase()}.`);
+  addJournal("decor", `Redecorated: ${item.name.toLowerCase()}.`);
   window.dispatchEvent(new CustomEvent("piweb-decor", { detail: { slot, id } }));
   return true;
 }
