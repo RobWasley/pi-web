@@ -12,7 +12,8 @@
 //   weather   — seeded Open-Meteo readings rendered over the garden
 //               (rain streaks + puddles, snow flakes, frost sparkle, clear)
 //   evolution — display modes (compact/expanded/focus) + state preservation,
-//               lighting previews, weather×lighting combos, seasonal palette,
+//               loft storey + stairs + climbing, lighting previews,
+//               weather×lighting combos, seasonal palette,
 //               ambient event scheduling, decor unlocks + painting, achievement
 //               persistence, journal retention, telemetry furniture + endpoint,
 //               multi-tab sync, personality, custom sprite round-trip
@@ -99,7 +100,7 @@ const SETUP = `
   const ctx = c.getContext('2d');
   const rgb = (h) => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
   const count = (x,y,w,h,hex) => { const [R,G,B]=rgb(hex); const d=ctx.getImageData(x,y,w,h).data; let n=0; for(let i=0;i<d.length;i+=4) if(d[i]===R&&d[i+1]===G&&d[i+2]===B) n++; return n; };
-  window.__p = {m, g, e, c, ctx, count};
+  window.__p = {m, g, e, c, ctx, count, cx: (x) => Math.round(x - m.getCamX())};
   window.__park = (x) => { e.nextWanderAt = Date.now()+1e9; e.walking = false; e.xF = x; e.lastActivityAt = Date.now(); };
   return {art: c.width};
 })()`;
@@ -147,7 +148,7 @@ try {
   (async () => {
     const e = window.__bread; const park = window.__park;
     const now = () => Date.now(); const out = {};
-    park(20); e.act = {type:'feedFish', phase:'toBowl', until:now()+30000}; e.beginWalk(27);
+    park(20); e.act = {type:'feedFish', phase:'toBowl', until:now()+30000}; e.beginWalk(33);
     let dart = false, crumb = false;
     for (let i=0;i<40;i++){ await new Promise(r=>setTimeout(r,100));
       if (e.fishUntil > now()) dart = true;
@@ -165,11 +166,11 @@ try {
   (async () => {
     const e = window.__bread; const park = window.__park;
     const now = () => Date.now(); const out = {};
-    park(35); e.act = {type:'tendPlants', phase:'toPlant', until:now()+30000}; e.beginWalk(39);
+    park(35); e.act = {type:'tendPlants', phase:'toPlant', until:now()+30000}; e.beginWalk(47);
     await new Promise(r=>setTimeout(r,3000));
     out.tend = e.act?.phase === 'tending' && e.sparkles.length > 0; e.act = null;
     let wb = null; const oldB = e.onBubble; e.onBubble = (t) => { wb = t; oldB?.(t); };
-    park(45); e.act = {type:'windowWatch', phase:'toWindow', until:now()+30000}; e.beginWalk(48);
+    park(52); e.act = {type:'windowWatch', phase:'toWindow', until:now()+30000}; e.beginWalk(58);
     for (let i=0;i<50 && !wb;i++) await new Promise(r=>setTimeout(r,200));
     out.windowWatch = e.act?.phase === 'watching' && Boolean(wb); e.onBubble = oldB; e.act = null;
     return out;
@@ -177,21 +178,23 @@ try {
   Object.assign(mech, ev(`
   (async () => {
     const e = window.__bread; const park = window.__park;
+    const {m, cx} = window.__p; const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
-    park(235); e.act = {type:'doodle', phase:'toBoard', until:now()+30000}; e.beginWalk(263);
+    park(A.ox - 2); e.act = {type:'doodle', phase:'toBoard', until:now()+30000}; e.beginWalk(A.ox + 26);
     await new Promise(r=>setTimeout(r,5000));
-    out.doodle = e.act?.phase === 'drawing' && e.sitting && window.__p.count(263,3,12,6,'#cfe9ff') > 0;
+    out.doodle = e.act?.phase === 'drawing' && e.sitting && window.__p.count(cx(A.ox + 26),3,12,6,'#cfe9ff') > 0;
     e.act = null; e.sitting = false;
     return out;
   })()`));
   Object.assign(mech, ev(`
   (async () => {
     const e = window.__bread; const park = window.__park;
+    const {m, cx} = window.__p; const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
-    park(230); e.act = {type:'coffeeBreak', phase:'toMachine', until:now()+30000}; e.beginWalk(255);
+    park(A.ox - 7); e.act = {type:'coffeeBreak', phase:'toMachine', until:now()+30000}; e.beginWalk(A.ox + 18);
     let amber = false;
     for (let i=0;i<60;i++){ await new Promise(r=>setTimeout(r,120));
-      if (e.act?.phase === 'brewing' && window.__p.count(246,10,1,1,'#ffd166') > 0) amber = true;
+      if (e.act?.phase === 'brewing' && window.__p.count(cx(A.ox + 9),10,1,1,'#ffd166') > 0) amber = true;
       if (amber && e.act?.phase === 'sipping') break; }
     out.coffee = amber && e.crumbs.some(c => c.col === '#ffffff' && c.y < 16);
     await new Promise(r=>setTimeout(r,2200)); out.coffeeBack = e.act?.phase === 'back'; e.act = null;
@@ -199,27 +202,30 @@ try {
   })()`));
   Object.assign(mech, ev(`
   (async () => {
-    const {m, e, count} = window.__p; const park = window.__park;
+    const {m, e, count, cx} = window.__p; const park = window.__park;
+    const L = m.getLayout(); const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
     park(30); await new Promise(r=>setTimeout(r,250));
-    out.door = count(84,5,6,17,'#14161f') === 102 && count(82,4,2,18,'#5a4632') === 36
-      && count(90,5,2,17,'#3a3f47') === 33 && count(90,13,1,1,'#ffd166') === 1
-      && count(92,4,2,18,'#5a4632') === 36 && count(239,5,2,17,'#3a3f47') === 33;
-    e.xF = 80; await new Promise(r=>setTimeout(r,250));
-    out.doorCross = count(90,5,2,17,'#3a3f47') === 33 && count(90,5,2,17,'#f6d8a4') === 0;
+    out.door = count(cx(L.HOME_W-4),5,6,17,'#14161f') === 102 && count(cx(L.HOME_W-6),4,2,18,'#5a4632') === 36
+      && count(cx(L.HOME_W+2),5,2,17,'#3a3f47') === 33 && count(cx(L.HOME_W+2),13,1,1,'#ffd166') === 1
+      && count(cx(L.HOME_W+4),4,2,18,'#5a4632') === 36 && count(cx(A.ox+2),5,2,17,'#3a3f47') === 33;
+    e.xF = L.HOME_W - 8; await new Promise(r=>setTimeout(r,250));
+    out.doorCross = count(cx(L.HOME_W+2),5,2,17,'#3a3f47') === 33 && count(cx(L.HOME_W+2),5,2,17,'#f6d8a4') === 0;
     park(30);
     // Season-aware: the tree greens come from env.js's seasonal palette
     // (summer/spring keep the original colours; autumn/winter tint them).
     const env = await import('/js/env.js');
     const SC = env.seasonColors();
-    out.trees = count(132,2,4,1,SC.far) === 4 && count(105,2,4,1,SC.canopy) === 4
-      && count(104,3,3,1,SC.canopyHi) === 3;
+    const G = m.getGardenLayout();
+    const near = L.HOME_W + G.trees[0], far = L.HOME_W + G.trees[1];
+    out.trees = count(cx(far+4),2,4,1,SC.far) === 4 && count(cx(near+4),2,4,1,SC.canopy) === 4
+      && count(cx(near+3),3,3,1,SC.canopyHi) === 3;
     m.setSessionStats({sessionId:'sh', contextUsage:{percent:0}, turns:0, compactions:1});
-    await new Promise(r=>setTimeout(r,250)); const s1 = count(63,6,9,7,'#a45d25');
+    await new Promise(r=>setTimeout(r,250)); const s1 = count(cx(A.shelf),6,9,7,'#a45d25');
     m.setSessionStats({sessionId:'sh', contextUsage:{percent:0}, turns:0, compactions:3});
-    await new Promise(r=>setTimeout(r,250)); const s3 = count(63,6,9,7,'#a45d25');
+    await new Promise(r=>setTimeout(r,250)); const s3 = count(cx(A.shelf),6,9,7,'#a45d25');
     m.setSessionStats({sessionId:'sh', contextUsage:{percent:0}, turns:0, compactions:5});
-    await new Promise(r=>setTimeout(r,250)); const s5 = count(63,6,9,7,'#a45d25');
+    await new Promise(r=>setTimeout(r,250)); const s5 = count(cx(A.shelf),6,9,7,'#a45d25');
     out.shelves = s1 === 2 && s3 === 6 && s5 === 10;
     return out;
   })()`));
@@ -232,13 +238,13 @@ try {
     const ach = g.getGameState().achievements;
     out.achievements = !!(ach.hoarder && ach.kondo && ach.marathon && ach.fullhouse);
     park(100); const r = window.__p.c.getBoundingClientRect();
-    const tap = (x,y,id) => window.__p.c.dispatchEvent(new PointerEvent('pointerdown', {clientX:r.left+x*4, clientY:r.top+y*4, pointerId:id, bubbles:true}));
-    tap(30,12,1); out.tapFish = e.fishUntil > now();
-    tap(56,17,2); out.tapTv = e.tvUntil > now();
-    const b1 = e.crumbs.length; tap(76,17,3); const fire = e.crumbs.length - b1;
-    const ox = 88 + Math.max(88, window.__p.c.width - 176);
-    const b2 = e.crumbs.length; tap(ox+24,17,4); const cool = e.crumbs.length - b2;
-    const b3 = e.crumbs.length; tap(10,18,5); const bed = e.crumbs.length - b3;
+    const A = window.__p.m.getAnchors(); const cx = window.__p.cx;
+    const tap = (x,y,id) => window.__p.c.dispatchEvent(new PointerEvent('pointerdown', {clientX:r.left+cx(x)*4, clientY:r.top+y*4, pointerId:id, bubbles:true}));
+    tap(A.fish+6,12,1); out.tapFish = e.fishUntil > now();
+    tap(A.tv+4,17,2); out.tapTv = e.tvUntil > now();
+    const b1 = e.crumbs.length; tap(A.fire+4,17,3); const fire = e.crumbs.length - b1;
+    const b2 = e.crumbs.length; tap(A.ox+24,17,4); const cool = e.crumbs.length - b2;
+    const b3 = e.crumbs.length; tap(A.bed+8,18,5); const bed = e.crumbs.length - b3;
     out.taps = out.tapFish && out.tapTv && fire >= 5 && cool >= 4 && bed >= 2;
     park(30); const c0 = e.crumbs.length;
     window.dispatchEvent(new CustomEvent('piweb-xp', {detail:{amount:50, total:2450, level:5, leveledUp:true}}));
@@ -280,13 +286,13 @@ try {
     await loadPage(seed);
     const w = ev(`
     (async () => {
-      const {e, count} = window.__p; window.__park(30);
+      const {e, count, m, cx} = window.__p; const L = m.getLayout(); window.__park(30);
       await new Promise(r=>setTimeout(r,350));
       return {
-        streaks: count(88,0,237,22,'#9ecbff'),
-        puddles: count(88,19,237,3,'#3f5f8a'),
-        flakes: count(88,10,237,10,'#ffffff'),   // cloud-free band
-        sparkle: Math.max(count(92,20,1,1,'#ffffff'), count(214,20,1,1,'#ffffff')),
+        streaks: count(cx(L.HOME_W),0,L.OUT_W+L.OFFICE_W,22,'#9ecbff'),
+        puddles: count(cx(L.HOME_W),19,L.OUT_W+L.OFFICE_W,3,'#3f5f8a'),
+        flakes: count(cx(L.HOME_W),10,L.OUT_W,10,'#ffffff'),   // cloud-free band
+        sparkle: Math.max(count(cx(L.HOME_W+4),20,1,1,'#ffffff'), count(cx(L.HOME_W+46),20,1,1,'#ffffff')),
       };
     })()`);
     check(`weather: ${label}`, ok(w), JSON.stringify(w));
@@ -304,8 +310,9 @@ try {
   (async () => {
     const {e} = window.__p; const out = {};
     // position + activity survive a mode change (focus suspends, expanded resumes)
+    // a non-walking act (flop): nothing moves, so "preserved" is exact
     window.__park(50);
-    e.act = {type:'pace', phase:'toA', targetA:38, targetB:62, home:50, until:Date.now()+30000};
+    e.act = {type:'flop', until:Date.now()+30000};
     const x0 = e.xF;
     const pm = await import('/js/petmode.js');
     pm.setPetMode('focus');
@@ -314,7 +321,7 @@ try {
     pm.setPetMode('expanded');
     await new Promise(r=>setTimeout(r,250));
     out.posKept = e.xF === x0;
-    out.actKept = Boolean(e.act && e.act.type === 'pace');
+    out.actKept = Boolean(e.act && e.act.type === 'flop');
     out.engineResumed = Boolean(e.timer);
     e.act = null;
     // no duplicate animation timers: start() replaces, never stacks
@@ -328,6 +335,50 @@ try {
   check("modes: activity preserved across mode changes", evo.actKept);
   check("modes: engine resumes on restore", evo.engineResumed);
   check("modes: no duplicate animation timers", evo.singleTimer);
+
+  // loft: the expanded view's second storey — geometry, structure pixels,
+  // and a real climb up the stairs and back down
+  const loft = ev(`
+  (async () => {
+    const {m, e, count, cx} = window.__p; const L = m.getLayout(); const A = m.getAnchors();
+    const off = L.VIEW_H - L.ROOM_H; const out = {};
+    out.tall = L.VIEW_H === 58 && document.getElementById('pet-canvas').height === 58;
+    out.rooms = L.HOME_W === 120 && L.OFFICE_W === 120;
+    // slab + railing span the home loft; the first stair tread sits at y14
+    const slabW = L.HOME_W - 2 - (A.homeStairTop + 1);
+    out.slab = count(cx(A.homeStairTop + 1), L.LOFT_SLAB_Y + off, slabW, 1, '#6b4a2f') > slabW / 2;
+    out.rail = count(cx(A.homeStairTop + 1), L.LOFT_SLAB_Y - 2 + off, slabW, 1, '#7a5a3a') > slabW / 2;
+    out.stair = count(cx(1), 14 + off, 4, 1, '#6b4a2f') === 4;
+    // a real climb: walk to the home flight, up the steps, level 1 on the slab
+    window.__park(5); e.zone = 'home';
+    e.startLoftTrip(Date.now());
+    for (let i = 0; i < 250 && e.level !== 1; i++) await new Promise(r=>setTimeout(r,100));
+    out.climbed = e.level === 1 && e.yOff === -L.LOFT_RISE;
+    // and back down again
+    e.startLoftTrip(Date.now());
+    for (let i = 0; i < 250 && e.level !== 0; i++) await new Promise(r=>setTimeout(r,100));
+    out.down = e.level === 0 && e.yOff === 0;
+    e.walking = false; e.loftTrip = null; e.climb = null;
+    return out;
+  })()`);
+  check("loft: expanded view is 58 art px with 120px rooms", loft.tall && loft.rooms);
+  check("loft: slab + railing + stairs drawn", loft.slab && loft.rail && loft.stair);
+  check("loft: companion climbs up and back down", loft.climbed && loft.down);
+
+  // compact hides the loft entirely — and brings him down if he was up there
+  const loftCompact = ev(`
+  (async () => {
+    const {m, e} = window.__p;
+    const pm = await import('/js/petmode.js');
+    e.level = 1; e.yOff = -13;                 // pretend he's up there
+    pm.setPetMode('compact');
+    await new Promise(r=>setTimeout(r,350));
+    const out = { hidden: !m.getLayout().loftVisible, descended: e.level === 0 && e.yOff === 0 };
+    pm.setPetMode('expanded');
+    await new Promise(r=>setTimeout(r,350));
+    return out;
+  })()`);
+  check("loft: compact hides the loft + brings him down", loftCompact.hidden && loftCompact.descended);
 
   // lighting: night preview paints a dark sky band above the room; day differs
   const light = ev(`
@@ -359,7 +410,7 @@ try {
   await loadPage(`JSON.stringify({ts: Date.now(), code: 73, temp: -1, wind: 5})`, { mode: "expanded" });
   const combo = ev(`
   (async () => {
-    const {count, ctx, c} = window.__p; window.__park(30);
+    const {count, ctx, c, m, cx} = window.__p; const L = m.getLayout(); window.__park(30);
     const env = await import('/js/env.js');
     env.setLightPreview('night');
     await new Promise(r=>setTimeout(r,400));
@@ -371,7 +422,7 @@ try {
     }
     // flakes under the night tint are no longer pure white — count with tolerance
     const [R,G,B] = [255,255,255];
-    const fd = ctx.getImageData(88, 10+off, 237, 10).data;
+    const fd = ctx.getImageData(cx(L.HOME_W), 10+off, L.OUT_W, 10).data;
     let flakes = 0;
     for (let i = 0; i < fd.length; i += 4) {
       if (fd[i+3] > 0 && Math.abs(fd[i]-R) < 45 && Math.abs(fd[i+1]-G) < 45 && Math.abs(fd[i+2]-B) < 45) flakes++;
@@ -389,8 +440,15 @@ try {
     out.season = ['spring','summer','autumn','winter'].includes(env.season());
     const sc = env.seasonColors(env.season());
     out.palette = Boolean(sc.canopy && sc.far && sc.grass);
+    // freeze the live ticker first: otherwise a real tick between reset and
+    // the simulated call would consume the cooldown and push nextAt past it
+    window.__bread.stop();
+    env.resetEvents();
     out.bird = env.tickEvents(Date.now() + 400000, {weather:{code:0}, band:'day'}) === 'bird';
+    env.resetEvents();
     out.star = env.tickEvents(Date.now() + 500000, {weather:{code:0}, band:'night'}) === 'shootingStar';
+    env.resetEvents();
+    window.__bread.start();
     return out;
   })()`);
   check("env: season + palette resolve", envTest.season && envTest.palette);
@@ -400,14 +458,17 @@ try {
   const dec = ev(`
   (async () => {
     const g = await import('/js/game.js');
-    const {count, c} = window.__p; window.__park(30);
+    const env = await import('/js/env.js');
+    env.setLightPreview('day');   // exact-colour count: never fight the wall clock
+    const {count, c, m, cx} = window.__p; const L = m.getLayout(); window.__park(30);
     await new Promise(r=>setTimeout(r,300));
     const off = c.height - 22;   // expanded mode: room sits this far down the canvas
-    const before = count(41, 20+off, 14, 1, '#4a6e9c');
+    const rugX = Math.max(2, Math.floor(L.HOME_W * 0.55) - 7);
+    const before = count(cx(rugX), 20+off, 14, 1, '#4a6e9c');
     const bloomLocked = g.cosmeticUnlocked(g.COSMETICS.find(c=>c.id==='plant_bloom')); // no taskmaster in seed
     g.setDecorSelected('rug','rug_blue');
     await new Promise(r=>setTimeout(r,350));
-    const after = count(41, 20+off, 14, 1, '#4a6e9c');
+    const after = count(cx(rugX), 20+off, 14, 1, '#4a6e9c');
     return { before, after, sel: g.getDecorSelected().rug, bloomLocked };
   })()`);
   check("decor: achievement gate respected + blue rug paints", dec.before === 0 && dec.after > 0 && dec.sel === 'rug_blue' && dec.bloomLocked === false);
@@ -437,14 +498,13 @@ try {
   // telemetry furniture: tapping the fan reports its zone
   const fanTap = ev(`
   (async () => {
-    const {c} = window.__p; window.__park(30);
+    const {c, m} = window.__p; const A = m.getAnchors(); const cx = window.__p.cx; window.__park(30);
     let got = null;
     const h = (e2) => { got = e2.detail.zone; };
     window.addEventListener('piweb-furniture', h);
     const r = c.getBoundingClientRect();
-    const ox = 88 + Math.max(88, c.width - 176);
     const off = c.height - 22;   // sky extension offset in expanded mode
-    c.dispatchEvent(new PointerEvent('pointerdown', {clientX: r.left + (ox+3)*4, clientY: r.top + (16+off)*4, pointerId: 9, bubbles: true}));
+    c.dispatchEvent(new PointerEvent('pointerdown', {clientX: r.left + cx(A.ox+3)*4, clientY: r.top + (16+off)*4, pointerId: 9, bubbles: true}));
     window.removeEventListener('piweb-furniture', h);
     return got;
   })()`);

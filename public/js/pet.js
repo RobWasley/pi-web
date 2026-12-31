@@ -361,6 +361,23 @@ export function getDefaultBread() { return DEFAULT_SPRITE; }
 // T27: camera offset (room coords → view) — exposed for tests and the studio readout
 export function getCamX() { return CAM_X; }
 
+// Layout + furniture anchors, exported for the regression suite (probe.mjs)
+// so its pixel probes read the same numbers the renderer uses.
+export function getLayout() {
+  return { HOME_W, OFFICE_W, OUT_MIN, OUT_W, ART_W, ROOM_W, SCALE, ROOM_H, VIEW_H, BREAD_W, BREAD_H, LOFT_RISE, LOFT_SLAB_Y, STAIR_RUN, HOME_STAIR_X, loftVisible: loftVisible() };
+}
+export function getAnchors() {
+  const ox = officeX();
+  return {
+    ox, bed: BED_X, fish: FISH_X, plant: PLANT_X, tv: TV_X, shelf: SHELF_X,
+    fire: FIRE_X, homeWin: HOME_WIN_X, officeWin: ox + 36, station: stationX(),
+    coffee: coffeeX(), wallShelf: WALL_SHELF_X, trophy: TROPHY_X,
+    homeStairBottom: HOME_STAIR_X + 1, homeStairTop: homeStairTop(),
+    officeStairBottom: officeStairBottom(), officeStairTop: officeStairTop(),
+  };
+}
+export function getGardenLayout() { return gardenLayout(OUT_W, 0); }
+
 // Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
 // horizontal position is computed at draw time (see render) so every face is
 // centred on the bread from its own ink bounds; FACE_Y is the vertical offset.
@@ -922,7 +939,7 @@ function drawBookshelf(ctx, x) { drawGrid(ctx, BOOKSHELF, PAL, x, 13); }
 // with an optional globe or gold cup. Positions are fixed; nothing walkable
 // moves. Trophy shelf variant sits further left (drawTrophyShelf).
 function drawWallShelf(ctx) {
-  const x = 16;
+  const x = WALL_SHELF_X;
   ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x, 8, 8, 1);    // plank
   ctx.fillStyle = "#5a4632"; ctx.fillRect(x, 9, 8, 1);    // under-shade
   const sel = getDecorSelected().shelf || "shelf_none";
@@ -945,7 +962,7 @@ function drawTrophyShelf(ctx) {
   const sel = getDecorSelected().trophy;
   if (sel !== "trophy_shelf") return;
   const st = getGameState();
-  const x = 5;
+  const x = TROPHY_X;
   ctx.fillStyle = "#6b4a2f"; ctx.fillRect(x, 8, 9, 1);
   ctx.fillStyle = "#5a4632"; ctx.fillRect(x, 9, 9, 1);
   const unlocked = Object.keys(st.achievements || {});
@@ -961,17 +978,17 @@ function drawTrophyShelf(ctx) {
 // Compaction memory shelves (T35b): every compaction this session earns a
 // little swept-up memory box on the shelves above the bookshelf — the room's
 // record of how much has been tidied away. Six boxes fill two shelves.
-function drawMemoryBoxes(ctx, n) {
+function drawMemoryBoxes(ctx, n, bx = SHELF_X) {
   const shown = Math.min(n || 0, 6);
   if (!shown) return;
   ctx.fillStyle = "#6b4a2f";
-  ctx.fillRect(63, 12, 9, 1);                 // lower shelf, on top of the books
-  if (shown > 3) ctx.fillRect(63, 8, 9, 1);   // upper shelf, once earned
-  const box = (bx, by) => {
-    ctx.fillStyle = PAL.c; ctx.fillRect(bx, by, 2, 2);
-    ctx.fillStyle = PAL.B; ctx.fillRect(bx, by, 2, 1);   // lid
+  ctx.fillRect(bx, 12, 9, 1);                // lower shelf, on top of the books
+  if (shown > 3) ctx.fillRect(bx, 8, 9, 1);  // upper shelf, once earned
+  const box = (bx2, by) => {
+    ctx.fillStyle = PAL.c; ctx.fillRect(bx2, by, 2, 2);
+    ctx.fillStyle = PAL.B; ctx.fillRect(bx2, by, 2, 1);   // lid
   };
-  const xs = [63, 66, 69];
+  const xs = [bx, bx + 3, bx + 6];
   for (let i = 0; i < Math.min(shown, 3); i++) box(xs[i], 10);
   for (let i = 0; i < shown - 3; i++) box(xs[i], 6);
 }
@@ -1561,19 +1578,20 @@ function drawFurniture(ctx, now, coffee) {
   if (lvl >= 4) drawWhiteboard(ctx, now);   // Lv4+ doubles as the todo board (T39)
   if (lvl >= 10) drawSideScreen(ctx);
   // home wall: window + string lights (Lv10)
-  drawWallWindow(ctx, 46, 1, now);
+  drawWallWindow(ctx, HOME_WIN_X, 1, now);
   if (lvl >= 10) drawStringLights(ctx, HOME_W);
   // home floor, back to front
   if (lvl >= 2) drawRug(ctx, HOME_W);
   if (bedVisible()) drawBed(ctx, bedX());
-  drawFishbowl(ctx, 24, now);
-  if (lvl >= 3) drawPlant(ctx, 42);
-  if (lvl >= 6) drawTV(ctx, 52, now);
-  if (lvl >= 4) drawBookshelf(ctx, 63);
+  drawFishbowl(ctx, FISH_X, now);
+  if (lvl >= 3) drawPlant(ctx, PLANT_X);
+  if (lvl >= 6) drawTV(ctx, TV_X, now);
+  if (lvl >= 4) drawBookshelf(ctx, SHELF_X);
   if (lvl >= 4) drawMemoryBoxes(ctx, sessionCtx.compactions);
-  if (lvl >= 8) drawFireplace(ctx, 72, now);
+  if (lvl >= 8) drawFireplace(ctx, FIRE_X, now);
   if (lvl >= 4) drawWallShelf(ctx);      // cosmetic wall shelf (v2 decor)
   drawTrophyShelf(ctx);                  // opt-in trophy display (v2 decor)
+  drawLoftStructure(ctx);                // second storey + stairs (expanded only)
   // office floor
   drawChairBack(ctx);
   if (lvl >= 2) drawLamp(ctx, lvl);
@@ -1608,24 +1626,56 @@ const GLINT_SPOTS = [[9,3],[12,4],[8,4],[11,5],[14,5]];
 // office-only collapse for narrow bands is gone — phones get the full room.
 const SCALE = 4;               // css px per art px
 const CANVAS_W = 40, CANVAS_H = 22;  // T16: 4px of jump headroom above the dome
-// The diorama proper is 22 art px tall; Expanded mode shows extra sky above
-// it (compatible scenery, not a redesign — the rooms keep their coordinates).
+// The diorama proper is 22 art px tall; Expanded mode shows a second storey
+// above it (loft floors + stairs) plus sky — the rooms keep their coordinates
+// and are bottom-anchored, so Compact still shows exactly the old strip.
 const ROOM_H = CANVAS_H;
 let VIEW_H = CANVAS_H;         // current canvas height in art px (mode-driven)
 const viewOffset = () => VIEW_H - ROOM_H;   // room is bottom-anchored in the view
-const EXPANDED_VIEW_H = 42;    // 168 css px @ SCALE 4 — body.pet-expanded #pet-canvas must match
+const EXPANDED_VIEW_H = 58;    // 232 css px @ SCALE 4 — body.pet-expanded #pet-canvas must match
+const loftVisible = () => VIEW_H > ROOM_H;
+
+// ---- the loft (expanded mode): a second usable storey over each room ----
+// Slab top sits LOFT_RISE above the main floor line; a stair flight at each
+// OUTER edge (left of home, right of office) connects the floors, so the two
+// mezzanines never crowd the garden doors. The companion climbs for real:
+// walk to the flight, ramp up the steps, stroll the loft, come back down.
+const LOFT_RISE = 13;
+const LOFT_SLAB_Y = -7;                 // BREAD_Y (6) - LOFT_RISE
+const LOFT_HEAD_Y = LOFT_SLAB_Y - 17;   // sky starts above the loft headroom
+const STAIR_RUN = 16;                   // horizontal px per flight (4 steps)
+const HOME_STAIR_X = 1;                 // home flight: x1 (bottom) → x17 (top)
+const homeStairTop = () => HOME_STAIR_X + STAIR_RUN;          // 17
+const officeStairTop = () => officeX() + OFFICE_W - 1 - STAIR_RUN;
+const officeStairBottom = () => officeX() + OFFICE_W - 2;
 const BREAD_X = 2, BREAD_Y = 6;      // feet on the baseline (6+16=22)
 const MONITOR_Y = 9;                 // station: feet on the same baseline
-const HOME_W = 88;                   // home room width (fixed)
-const OFFICE_W = 88;                 // office room width (fixed) — same as home (Rob: it read cramped)
+const HOME_W = 120;                   // home room width (fixed) — widened for the loft era
+const OFFICE_W = 120;                 // office room width (fixed) — same as home
 const OUT_MIN = 88;                  // the garden never shrinks below this (Rob: same as the rooms)
 let ART_W = CANVAS_W;                // view width in art px (tracks the stage)
 let OUT_W = OUT_MIN;                 // garden width — variable on wide bands
 let ROOM_W = HOME_W + OUT_MIN + OFFICE_W;  // total diorama width
 let CAM_X = 0;                       // camera offset when the view < the room
 
+// ---- furniture anchors (room-space x) ----
+// Named so the renderer, the behaviour engine and the regression suite all
+// read the same numbers. The outer edges of each room stay clear for the
+// stair flights; everything else shifted inwards when the rooms widened.
+const BED_X = 20;
+const FISH_X = 30;
+const PLANT_X = 50;
+const TV_X = 60;
+const SHELF_X = 72;
+const FIRE_X = 84;
+const HOME_WIN_X = 56;
+const WALL_SHELF_X = 34;
+const TROPHY_X = 23;
+
 const officeX = () => HOME_W + OUT_W;   // office left edge (garden width-dependent)
-const stationX = () => officeX() + OFFICE_W - MONITOR_W - 2;
+// The desk station sits in from the office's right wall: the last ~18px are
+// the stair flight up to the office loft.
+const stationX = () => officeX() + OFFICE_W - MONITOR_W - 20;
 const homeRange = () => [3, HOME_W - 8];
 const officeRange = () => [officeX() + 2, officeX() + OFFICE_W - BREAD_W - 2];
 const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : homeRange());
@@ -1633,7 +1683,7 @@ const zoneRange = () => (engine && engine.zone === "office" ? officeRange() : ho
 // default furniture anchors (T19): the bed sits at the far left of the home
 // room with the fishbowl beside it; the office chair parks in front of the
 // monitor
-const bedX = () => 2;
+const bedX = () => BED_X;
 const bedVisible = () => true;
 const chairX = () => stationX() - 13;
 const sitX = () => chairX() + 3;
@@ -1772,12 +1822,12 @@ function levelPopAnchors(lvl) {
   const a = [];
   const add = (x) => a.push(Math.max(2, Math.min(ROOM_W - 4, Math.round(x))));
   if (lvl === 2) { add(HOME_W * 0.55 - 7); add(stationX() - 20); if (gw >= 100) add(gx + L.patchX + 3); }
-  if (lvl === 3) { add(45); add(stationX() + 4); add(gx + L.pondX + L.pondW + 4); }
-  if (lvl === 4) { add(67); add(ox + 29); if (gw >= 118) add(gx + L.benchX + 5); }
+  if (lvl === 3) { add(PLANT_X + 3); add(stationX() + 4); add(gx + L.pondX + L.pondW + 4); }
+  if (lvl === 4) { add(SHELF_X + 4); add(ox + 29); if (gw >= 118) add(gx + L.benchX + 5); }
   if (lvl === 5) add(gx + (L.trees[0] + 10 + L.trees[1]) / 2);
-  if (lvl === 6) { add(56); add(coffeeStandX() + 7); if (gw >= 108) add(gx + L.lampX + 1); }
+  if (lvl === 6) { add(TV_X + 4); add(coffeeStandX() + 7); if (gw >= 108) add(gx + L.lampX + 1); }
   if (lvl === 7) add(gx + L.pondX + L.pondW / 2);
-  if (lvl === 8) { add(76); add(ox + 42); }
+  if (lvl === 8) { add(FIRE_X + 4); add(ox + 42); }
   if (lvl === 10) { add(stationX() - 8); add(HOME_W / 2); }
   return a;
 }
@@ -1907,6 +1957,9 @@ class BreadEngine {
     // stage movement (T16b): x in art px, stroll AI, jump physics, drag state
     this.xF = 8; this.dir = 1; this.walking = false; this.walkTarget = 8;
     this.nextWanderAt = Date.now() + 2500;
+    // the loft (expanded mode): level 0 = main floor, 1 = loft; yOff rides
+    // the bread up and down the stairs; climb/loftTrip drive the trip
+    this.level = 0; this.yOff = 0; this.climb = null; this.loftTrip = null;
     this.napStartedAt = 0;        // when the current nap began (T35c)
     this.napLen = 0;              // how long this nap will run (T35c)
     this.lastWakeAt = 0;          // last time he came out of a nap (T35c cooldown)
@@ -1961,8 +2014,14 @@ class BreadEngine {
     // expire timed reactions
     if (this.override && now >= this.override.until) this.override = null;
     if (this.hurry && now >= this.hurryUntil) this.hurry = false;
+    // loft trip timeout: never leave him stranded mid-flight
+    if (this.loftTrip && now > this.loftTrip.until) {
+      this.loftTrip = null;
+      if (this.climb) { this.level = this.climb.to; this.yOff = this.climb.to ? -LOFT_RISE : 0; this.climb = null; }
+    }
 
     const sc = this.computeScene(now);
+    if (sc === "sleep" && this.level === 1) this.descendSnap();   // bed is downstairs
     // the sidebar status glyph listens for scene changes (T38)
     if (sc !== this._lastScene) {
       this._lastScene = sc;
@@ -1973,7 +2032,30 @@ class BreadEngine {
     // reduced motion and while dragged; jump physics always runs so a
     // thrown companion still lands.
     if (!this.drag && !mqReduce.matches) {
-      if (this.walking) {
+      if (this.climb) {
+        // on the stairs: x ramps across the flight, yOff follows the steps
+        const c = this.climb;
+        const p = Math.min(1, Math.max(0, (this.xF - c.xa) / (c.xb - c.xa || 1)));
+        this.yOff = c.to === 1 ? -LOFT_RISE * p : -LOFT_RISE * (1 - p);
+        const dir = c.xb > this.xF ? 1 : -1;
+        this.xF += dir * 1.2;
+        this.dir = dir;
+        if ((dir > 0 && this.xF >= c.xb) || (dir < 0 && this.xF <= c.xb)) {
+          this.xF = c.xb;
+          this.level = c.to;
+          this.yOff = c.to === 1 ? -LOFT_RISE : 0;
+          this.climb = null;
+          this.nextHopAt = now + 200;
+          if (this.loftTrip && this.loftTrip.phase === "toStair" && c.to === 1) {
+            this.loftTrip.phase = "toSpot";
+            this.walking = true; this.walkTarget = this.loftTrip.spot;
+            this.dir = this.walkTarget > this.xF ? 1 : -1;
+            this.nextHopAt = now + 120;
+          } else if (this.loftTrip) {
+            this.loftTrip = null;   // down he comes — back to ordinary life
+          }
+        }
+      } else if (this.walking) {
         // hurrying to the desk (T22): ~2.6× speed, frantic little hops, dust
         this.xF += this.dir * (this.hurry ? 3.1 : 1.2);
         if (this.dir > 0 ? this.xF >= this.walkTarget : this.xF <= this.walkTarget) {
@@ -1983,6 +2065,19 @@ class BreadEngine {
           // T28: the zone follows him — a garden stroll leaves him living
           // (for the next half-hour) in whichever room he arrived in
           this.zone = this.xF < HOME_W ? "home" : "office";
+          // loft trip: reached the flight — start climbing, or end the trip
+          if (this.loftTrip) {
+            const st = this.loftTrip.stair;
+            if (this.loftTrip.phase === "toStair" && Math.abs(this.xF - st.xa) <= 2) {
+              this.loftTrip.phase = "climb";
+              this.climb = { xa: st.xa, xb: st.xb, to: 1 };
+            } else if (this.loftTrip.phase === "descend" && Math.abs(this.xF - st.xb) <= 2) {
+              this.loftTrip.phase = "climb";
+              this.climb = { xa: st.xb, xb: st.xa, to: 0 };
+            } else if (this.loftTrip.phase === "toSpot") {
+              this.loftTrip = null;
+            }
+          }
         }
         // hop-walk cadence: the settle-hop reused at walking pace
         if (now >= this.nextHopAt) {
@@ -2001,16 +2096,22 @@ class BreadEngine {
       } else if (!this.agentRunning && !this.act && sc !== "sleep" && !this.inBed && now >= this.nextWanderAt) {
         // idle strolls stay inside the current zone (T18) — but now and then
         // he takes the long way through the garden (T28)
-        const [lo, hi] = Math.random() < 0.2
-          ? (this.zone === "home" ? officeRange() : homeRange())
-          : zoneRange();
-        const t = lo + Math.random() * Math.max(1, hi - lo);
-        if (Math.abs(t - this.xF) < 5) this.nextWanderAt = now + 2200;
-        else {
-          this.walking = true;
-          this.dir = t > this.xF ? 1 : -1;
-          this.walkTarget = t;
-          this.nextHopAt = now + 120;
+        // sometimes he takes the stairs instead (expanded only — the loft is
+        // off-screen in compact, and reduced motion freezes strolls anyway)
+        if (!this.loftTrip && loftVisible() && Math.random() < 0.18) {
+          this.startLoftTrip(now);
+        } else {
+          const [lo, hi] = Math.random() < 0.2
+            ? (this.zone === "home" ? officeRange() : homeRange())
+            : zoneRange();
+          const t = lo + Math.random() * Math.max(1, hi - lo);
+          if (Math.abs(t - this.xF) < 5) this.nextWanderAt = now + 2200;
+          else {
+            this.walking = true;
+            this.dir = t > this.xF ? 1 : -1;
+            this.walkTarget = t;
+            this.nextHopAt = now + 120;
+          }
         }
       }
       this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, this.xF));
@@ -2285,7 +2386,41 @@ class BreadEngine {
   // grumbles and the settle "happy" line still show (not running).
   emitBubble(text) { if (this.agentRunning) return; this.onBubble?.(text); }
 
+  // Down from the loft in one step, with a puff of dust — used whenever
+  // something forces the main floor: a run started, sleep, compact mode,
+  // or being dropped by the pointer.
+  descendSnap() {
+    if (this.level === 1 || this.yOff !== 0 || this.climb || this.loftTrip) {
+      this.level = 0; this.yOff = 0; this.climb = null; this.loftTrip = null;
+      this.walking = false; this.walkTarget = null;
+      this.dustPuff(this.xF);
+    }
+  }
+
+  // Take the stairs now and then (expanded mode only). He walks to the
+  // flight at his room's outer edge, climbs the steps, and strolls the slab;
+  // when already up there, the same trip carries him back down.
+  startLoftTrip(now) {
+    const inOffice = this.zone === "office" || this.xF >= officeX();
+    const stair = inOffice
+      ? { xa: officeStairBottom(), xb: officeStairTop() }
+      : { xa: HOME_STAIR_X + 1, xb: homeStairTop() };
+    if (this.level === 1) {
+      this.loftTrip = { phase: "descend", stair, until: now + 90000 };
+      this.walking = true; this.walkTarget = stair.xb;
+    } else {
+      const spot = inOffice
+        ? officeX() + 6 + Math.random() * (OFFICE_W - 30)
+        : HOME_STAIR_X + STAIR_RUN + 4 + Math.random() * (HOME_W - STAIR_RUN - 10);
+      this.loftTrip = { phase: "toStair", stair, spot, until: now + 90000 };
+      this.walking = true; this.walkTarget = stair.xa;
+    }
+    this.dir = this.walkTarget > this.xF ? 1 : -1;
+    this.nextHopAt = now + 120;
+  }
+
   onAgentStart() {
+    this.descendSnap();   // work comes first — no climbing mid-run
     this.wake(); this.override = null; this.agentRunning = true;
     this.homeReturnAt = 0;
     this.act = null; this.snack = null;   // work first (T21)
@@ -2392,7 +2527,7 @@ class BreadEngine {
     } else if (type === "fishWatch" && this.zone === "home" && !mqReduce.matches) {
       // watch the fish: stand at the bowl's right and stare
       this.act = { type, until: now + 5000 + Math.random() * 3000 };
-      this.beginWalk(41);
+      this.beginWalk(FISH_X + 17);
     } else if (type === "snack") {
       // a crumb appears nearby; he walks over and eats it
       const side = Math.random() < 0.5 ? -1 : 1;
@@ -2407,13 +2542,13 @@ class BreadEngine {
       this.beginWalk(coffeeStandX());
     } else if (type === "windowWatch") {
       this.act = { type, phase: "toWindow", until: now + 30000 };
-      this.beginWalk(48);                       // in front of the home window
+      this.beginWalk(HOME_WIN_X + 2);              // in front of the home window
     } else if (type === "doodle") {
       this.act = { type, phase: "toBoard", until: now + 30000 };
       this.beginWalk(officeX() + 26);           // in front of the whiteboard
     } else if (type === "tendPlants") {
       this.act = { type, phase: "toPlant", until: now + 30000 };
-      this.beginWalk(39);                       // beside the plant
+      this.beginWalk(PLANT_X - 3);                // beside the plant
     } else if (type === "pace") {
       const a = Math.max(3, Math.round(this.xF - (10 + Math.random() * 14)));
       const b = Math.min(ROOM_W - BREAD_W - 2, Math.round(this.xF + (10 + Math.random() * 14)));
@@ -2421,7 +2556,7 @@ class BreadEngine {
       this.beginWalk(a);
     } else if (type === "feedFish") {
       this.act = { type, phase: "toBowl", until: now + 30000 };
-      this.beginWalk(27);                       // in front of the bowl
+      this.beginWalk(FISH_X + 3);                 // in front of the bowl
     }
     this.nextActAt = now + rand([12000, 35000]);
   }
@@ -2508,7 +2643,7 @@ class BreadEngine {
       if (!mqReduce.matches && now >= a.nextSpark) {   // he makes the plant shine
         a.nextSpark = now + 900;
         this.sparkles.push({
-          x: 42 + Math.random() * 5, y: 12 + Math.random() * 4,
+          x: PLANT_X + Math.random() * 5, y: 12 + Math.random() * 4,
           vx: (Math.random() - 0.5) * 0.3, vy: -0.4 - Math.random() * 0.3, life: 16,
         });
       }
@@ -2634,8 +2769,8 @@ function initDragToys() {
     if (!engine || !companionActive()) return;
     const [ax, ay] = artXY(e);
     const ox = Math.round(engine.xF);
-    const top = BREAD_Y - Math.round(engine.jumpY);
-    if (ax < ox - 1 || ax > ox + BREAD_W + 1 || ay < top - 2 || ay > BREAD_Y + BREAD_H + 2) {
+    const top = BREAD_Y + Math.round(engine.yOff || 0) - Math.round(engine.jumpY);
+    if (ax < ox - 1 || ax > ox + BREAD_W + 1 || ay < top - 2 || ay > BREAD_Y + Math.round(engine.yOff || 0) + BREAD_H + 2) {
       furnitureTap(ax, ay); // not on him — the room may answer a tap (T35b)
       return;
     }
@@ -2663,6 +2798,9 @@ function initDragToys() {
     if (Date.now() - d.t0 < 250 && d.moved < 6) { engine.poke(); return; } // tap = poke
     engine.airborne = true;
     engine.jumpV = 0;
+    // dropped from the loft: he lands on the main floor (the slab doesn't
+    // catch — predictable beats clever here)
+    engine.level = 0; engine.yOff = 0; engine.climb = null; engine.loftTrip = null;
     // idle toss: he adopts whichever zone he lands in (T18)
     if (!engine.agentRunning) {
       engine.homeReturnAt = 0;
@@ -2682,10 +2820,10 @@ function furnitureHitZone(ax, ay) {
   const lvl = levelForXp(getGameState().xp);
   const ox = officeX();
   const inZ = (x0, y0, x1, y1) => ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1;
-  if (inZ(2, 16, 22, 21)) return "bed";
-  if (inZ(24, 9, 38, 21)) return "fish";
-  if (lvl >= 6 && inZ(52, 15, 61, 20)) return "tv";
-  if (lvl >= 8 && inZ(72, 14, 82, 21)) return "fire";
+  if (inZ(BED_X, 16, BED_X + 20, 21)) return "bed";
+  if (inZ(FISH_X, 9, FISH_X + 14, 21)) return "fish";
+  if (lvl >= 6 && inZ(TV_X, 15, TV_X + 9, 20)) return "tv";
+  if (lvl >= 8 && inZ(FIRE_X, 14, FIRE_X + 10, 21)) return "fire";
   if (lvl >= 6 && inZ(ox + 21, 14, ox + 28, 21)) return "cooler";
   if (inZ(ox + 1, 11, ox + 6, 21)) return "fan";     // telemetry furniture
   if (inZ(ox + 18, 3, ox + 23, 8)) return "net";     // telemetry furniture
@@ -2702,7 +2840,7 @@ function furnitureTap(ax, ay) {
     if (!reduce) {
       for (let i = 0; i < 4; i++) {
         engine.crumbs.push({
-          x: 26 + Math.random() * 10, y: 12 + Math.random() * 3,
+          x: FISH_X + 2 + Math.random() * 10, y: 12 + Math.random() * 3,
           vx: (Math.random() - 0.5) * 0.5, vy: -0.5 - Math.random() * 0.4,
           life: 16 + Math.floor(Math.random() * 8), col: PAL.u,
         });
@@ -2714,7 +2852,7 @@ function furnitureTap(ax, ay) {
     if (!reduce) {
       for (let i = 0; i < 6; i++) {
         engine.crumbs.push({
-          x: 74 + Math.random() * 6, y: 16 + Math.random() * 2,
+          x: FIRE_X + 2 + Math.random() * 6, y: 16 + Math.random() * 2,
           vx: (Math.random() - 0.5) * 0.7, vy: -0.9 - Math.random() * 0.7,
           life: 18 + Math.floor(Math.random() * 10),
           col: Math.random() < 0.5 ? PAL.f : PAL.y,
@@ -2740,7 +2878,7 @@ function furnitureTap(ax, ay) {
     } else if (!reduce) {
       for (let i = 0; i < 3; i++) {
         engine.crumbs.push({
-          x: 4 + Math.random() * 16, y: 17 + Math.random() * 2,
+          x: BED_X + 2 + Math.random() * 16, y: 17 + Math.random() * 2,
           vx: (Math.random() - 0.5) * 0.6, vy: -0.4 - Math.random() * 0.4,
           life: 14 + Math.floor(Math.random() * 6), col: PAL.p,
         });
@@ -2834,14 +2972,16 @@ function render() {
   const typeJig = engine.activeTools.size > 0 && !mqReduce.matches ? Math.floor(now / 170) % 2 : 0;
   // a stuffed context window slumps him (T36): 1px of posture, not motion
   const slump = clutterStage() >= 3 && (scene === "idle" || scene === "talking") ? 1 : 0;
-  const oy = BREAD_Y - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
+  const oy = BREAD_Y + (engine.yOff || 0) - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
     - (stretching ? 2 : 0) + dozeBob + typeJig + slump
     + (engine.act?.type === "tendPlants" && engine.act.phase === "tending" ? 2 : 0);
 
-  // ground shadow (subtle, grounds the bread) — stays on the floor line
+  // ground shadow (subtle, grounds the bread) — stays on his floor line, so on
+  // the loft it lands on the slab instead of the room floor
+  const shY = BREAD_Y + (engine.yOff || 0);
   ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.fillRect(ox + 2, BREAD_Y + BREAD_H - 1, 14, 1);
-  ctx.fillRect(ox + 4, BREAD_Y + BREAD_H, 10, 1);
+  ctx.fillRect(ox + 2, shY + BREAD_H - 1, 14, 1);
+  ctx.fillRect(ox + 4, shY + BREAD_H, 10, 1);
 
   // body — a saved custom sprite from the editor wins over the shipped default;
   // the flop pose simply doesn't draw the top two rows (flat-topped slice)
@@ -2932,6 +3072,7 @@ function render() {
   // always draws in front, so crossing the boundary reads as going through
   drawDoorFront(ctx, HOME_W);
   drawDoorFront(ctx, officeX());
+  drawLoftRail(ctx);   // loft railing draws last: the bread passes behind it
 
   // foreground furniture (T19/T26): the bed front closes the bed off after
   // the body — blanket across his middle, solid wooden base to the floor. He
@@ -3036,10 +3177,25 @@ function drawSkyExtension(ctx, now) {
     night: ["#0a0e22", "#131a34"],
   };
   const cols = SKY[light.band];
-  const bh = Math.ceil(off / cols.length);
+  const skyBottom = loftVisible() ? LOFT_HEAD_Y : 0;   // sky stops above the loft
+  const skyH = off + skyBottom;
+  if (skyH <= 0) return;
+  const bh = Math.ceil(skyH / cols.length);
   for (let i = 0; i < cols.length; i++) {
     ctx.fillStyle = cols[i];
     ctx.fillRect(x0, -off + i * bh, w, bh);
+  }
+  if (loftVisible()) {
+    const ox = officeX();
+    // NOTE: ctx is already translated by (-CAM_X, offset) — fill in world
+    // coords; the visible world span runs CAM_X..CAM_X+ART_W.
+    // the garden (no loft) stays open to the sky down to the treetops
+    ctx.fillStyle = cols[cols.length - 1];
+    ctx.fillRect(HOME_W, skyBottom, ox - HOME_W, -skyBottom);
+    // attic wall behind each loft, dimmer than the room wall
+    ctx.fillStyle = "#d9cdb6";
+    ctx.fillRect(0, skyBottom, HOME_W, LOFT_SLAB_Y - skyBottom);
+    ctx.fillRect(ox, skyBottom, CAM_X + ART_W - ox, LOFT_SLAB_Y - skyBottom);
   }
   if (light.band === "night" || light.band === "evening") {
     ctx.fillStyle = PAL.w;
@@ -3051,6 +3207,60 @@ function drawSkyExtension(ctx, now) {
     ctx.fillStyle = light.band === "night" ? "#131a34" : "#2e2444";
     ctx.fillRect(x0 + w - 14, -off + 3, 1, 1);              // crescent bite
   }
+}
+
+// ---- the loft: a second usable storey over each room (expanded mode) ----
+// Structure (slabs, posts, stair flights) draws behind the bread; the railing
+// draws in the foreground pass so the bread passes behind it — real depth.
+const ATTIC_POST = "#5a4632";
+const STAIR_TREAD = "#6b4a2f";
+const STAIR_RISER = "#4a3826";
+
+function drawStairs(ctx, x0, dir) {
+  // 4 steps of 4px run / 7px rise; dir 1 rises rightwards (home), -1 leftwards
+  for (let i = 0; i < 4; i++) {
+    const sx = dir > 0 ? x0 + i * 4 : x0 + (3 - i) * 4;
+    const top = 21 - (i + 1) * 7;
+    ctx.fillStyle = STAIR_TREAD;
+    ctx.fillRect(sx, top, 4, 1);
+    ctx.fillStyle = ATTIC_POST;
+    ctx.fillRect(sx, top + 1, 4, 1);
+    ctx.fillStyle = STAIR_RISER;
+    ctx.fillRect(dir > 0 ? sx : sx + 3, top + 1, 1, 7);
+  }
+}
+
+function drawLoftStructure(ctx) {
+  if (!loftVisible()) return;
+  const ox = officeX();
+  const slab = (x0, x1) => {
+    ctx.fillStyle = STAIR_TREAD;
+    ctx.fillRect(x0, LOFT_SLAB_Y, x1 - x0, 1);
+    ctx.fillStyle = ATTIC_POST;
+    ctx.fillRect(x0, LOFT_SLAB_Y + 1, x1 - x0, 1);
+  };
+  slab(HOME_STAIR_X + STAIR_RUN + 1, HOME_W - 2);      // home loft
+  slab(ox + 2, ox + OFFICE_W - 18);                    // office loft
+  // support posts down to the floor
+  ctx.fillStyle = ATTIC_POST;
+  for (let x = HOME_STAIR_X + STAIR_RUN + 7; x < HOME_W - 4; x += 24)
+    ctx.fillRect(x, LOFT_SLAB_Y + 2, 1, 21 - LOFT_SLAB_Y - 2);
+  for (let x = ox + 8; x < ox + OFFICE_W - 22; x += 24)
+    ctx.fillRect(x, LOFT_SLAB_Y + 2, 1, 21 - LOFT_SLAB_Y - 2);
+  drawStairs(ctx, HOME_STAIR_X, 1);                     // left of home
+  drawStairs(ctx, officeStairTop() - 1, -1);            // right of office
+}
+
+function drawLoftRail(ctx) {
+  if (!loftVisible()) return;
+  const ox = officeX();
+  const rail = (x0, x1) => {
+    ctx.fillStyle = "#7a5a3a";
+    ctx.fillRect(x0, LOFT_SLAB_Y - 2, x1 - x0, 1);       // handrail
+    for (let x = x0; x <= x1; x += 6) ctx.fillRect(x, LOFT_SLAB_Y - 1, 1, 1);
+  };
+  rail(HOME_STAIR_X + STAIR_RUN + 1, HOME_W - 2);
+  rail(ox + 2, ox + OFFICE_W - 18);
 }
 
 // The rare ambient events, drawn over the garden: a bird hops across on
@@ -3300,7 +3510,11 @@ export function initPet() {
     if (!engine) return;
     const m = e.detail || getPetMode();
     if (m === "focus") engine.stop();
-    else { engine.start(); render(); }
+    else {
+      // the loft is off-screen in compact — never leave him hidden up there
+      if (m !== "expanded" && engine.level === 1) engine.descendSnap();
+      engine.start(); render();
+    }
   });
 }
 

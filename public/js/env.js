@@ -113,6 +113,13 @@ export function activeEvents(now = Date.now()) {
   return out;
 }
 
+// Test hook (probe.mjs): clear every event's active window and cooldown so a
+// scheduling check starts from a known-clean state instead of racing whatever
+// the live engine tick happened to start moments ago.
+export function resetEvents() {
+  for (const ev of Object.values(events)) { ev.until = 0; ev.nextAt = 0; }
+}
+
 // Called from the pet tick (cheap; only runs when the companion is active).
 // Returns the name of an event that just started, so the journal can note it.
 export function tickEvents(now = Date.now(), ctx = {}) {

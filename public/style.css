@@ -741,7 +741,7 @@ body:not(.pixel-mode) .set-pixel-only { display: none; }
 #pet-expand-btn:hover, #pet-expand-btn:focus-visible { opacity: 1; border-color: var(--border); }
 body.pet-expanded #pet-expand-btn { display: none; }
 body.pet-expanded #pet-row { height: auto; flex-direction: column; align-items: stretch; }
-body.pet-expanded #pet-canvas { height: 168px; } /* 42 art px @ SCALE 4 — matches EXPANDED_VIEW_H in pet.js */
+body.pet-expanded #pet-canvas { height: 232px; } /* 58 art px @ SCALE 4 — matches EXPANDED_VIEW_H in pet.js */
 body.pet-focus #pet-row { display: none; }
 /* Focus restores the conventional agent busy/status indicator */
 body.bread-on.pet-focus #busy-status { display: flex; }
