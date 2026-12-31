@@ -1846,6 +1846,14 @@ function drawCouchFront(ctx, x) {
   box(ctx, "#472a12", x + 1, 20, 1, 1); box(ctx, "#472a12", x + 16, 20, 1, 1);
 }
 
+function drawEnvelope(ctx, x, y) {
+  box(ctx, "#8a929c", x - 1, y, 8, 5);
+  box(ctx, "#fffaf0", x, y, 6, 4);
+  box(ctx, "#c9b896", x, y, 1, 1); box(ctx, "#c9b896", x + 5, y, 1, 1);
+  box(ctx, "#c9b896", x + 1, y + 1, 1, 1); box(ctx, "#c9b896", x + 4, y + 1, 1, 1);
+  box(ctx, PAL.R, x + 2, y + 2, 2, 1);                             // the seal
+}
+
 function drawBird(ctx, x, y, dir, peck, col) {
   const head = dir > 0 ? x + 2 : x - 1, hy = peck ? y + 1 : y - 1;
   box(ctx, col, x, y, 3, 2);
@@ -2290,13 +2298,13 @@ function drawGridSquash(ctx, grid, pal, ox, oy) {
 // face stamping with a gaze shift: the top three rows (brows + eyes) move by
 // gx pixels so he can glance at the monitor or scan a document; the mouth
 // (lower rows) stays put
-function drawFaceGrid(ctx, grid, pal, ox, oy, gx) {
+function drawFaceGrid(ctx, grid, pal, ox, oy, gx, gy = 0) {
   for (let y = 0; y < grid.length; y++) {
     const row = grid[y];
     const shift = y <= 2 ? gx : 0;
     for (let x = 0; x < row.length; x++) {
       const col = pal[row[x]];
-      if (col) { ctx.fillStyle = col; ctx.fillRect(ox + x + shift, oy + y, 1, 1); }
+      if (col) { ctx.fillStyle = col; ctx.fillRect(ox + x + shift, oy + y + (y <= 2 ? gy : 0), 1, 1); }
     }
   }
 }
@@ -2538,6 +2546,9 @@ class BreadEngine {
     this.nextHopAt = 0;
     this.drag = null;             // { grabX, grabY } while the pointer holds him
     this.act = null;              // idle act (T21): { type, until }
+    this.listenUntil = 0;         // you're typing: he stops and looks down at the composer
+    this.mailAt = 0;              // carrying the message you just sent
+    this.outcome = null;          // how the last run went: done / stopped / failed
     this.snowman = 0;             // how much of the garden's snowman is built (0–3)
     this.recordUntil = 0;         // the record player is spinning until this
     this.notedAt = {};            // last journal line per outing
@@ -2747,6 +2758,8 @@ class BreadEngine {
       } else if (this.level === 1) { this.level = 0; this.yOff = 0; }
     }
 
+    // the letter is delivered once he's sat down with it (or it's gone stale)
+    if (this.mailAt && ((this.sitting && now - this.mailAt > 900) || now - this.mailAt > (this.agentRunning ? 25000 : 8000))) this.mailAt = 0;
     if (sc === "sleep" && this.act?.outing) this.act = null;   // bed wins
     if (this.snowman && !["snow", "frost"].includes(weatherKind(getWeather()))) this.snowman = 0;   // it thawed
 
@@ -3018,6 +3031,7 @@ class BreadEngine {
 
   onAgentStart() {
     this.wake(); this.override = null; this.agentRunning = true;
+    this.outcome = null; this.listenUntil = 0;
     this.homeReturnAt = 0; this.inBed = false;
     this.act = null; this.snack = null;   // work first (T21)
     this.runStartedAt = Date.now(); this.coffeeTaken = false;
@@ -3048,6 +3062,19 @@ class BreadEngine {
     if (mqReduce.matches) { this.standAt(t, 0); return; }
     this.goTo(t, 0);
   }
+  // Typing in the composer gets his attention: up from a nap, feet still, eyes
+  // on what you're writing. Never interrupts a run.
+  listen() {
+    if (this.agentRunning || this.drag) return;
+    const now = Date.now();
+    this.wake();
+    this.listenUntil = now + 2500;
+    this.nextWanderAt = Math.max(this.nextWanderAt, now + 3000);
+    this.nextActAt = Math.max(this.nextActAt, now + 3000);
+    // drop a stroll, or the walk to bed; an errand or a flight of stairs finishes first
+    if (!this.act && !this.climb) { this.loftTrip = null; this.walking = false; }
+  }
+
   onAgentSettled() {
     this.wake(); this.agentRunning = false; this.workStart = null;
     this.coffee = null;             // a finished run earns no coffee break (T23)
@@ -3057,6 +3084,11 @@ class BreadEngine {
     this.activeTools.clear();
     // a beat at the desk, then home to relax (T18)
     if (this.zone === "office") this.homeReturnAt = Date.now() + 2500;
+    this.mailAt = 0;
+    // no party for a run that was stopped or fell over
+    if (this.outcome === "stopped") { this.emitBubble(pick(["ok. stopping.", "fine. dropped it.", "right. what then?"])); return; }
+    if (this.outcome === "failed") return;
+    this.outcome = "done";
     // a small shower of sparks: the job is (vaguely) done
     if (!mqReduce.matches) {
       for (let i = 0; i < 5; i++) {
@@ -3346,7 +3378,7 @@ class BreadEngine {
       addJournal("session", "Helped tidy a cluttered workspace.", { minGapSec: 600 });
     }
   }
-  onError() { this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(this.personality.grumbles.smug)); }
+  onError() { if (this.agentRunning) this.outcome = "failed"; this.errorUntil = Date.now() + 2200; this.react("error", 2000, pick(this.personality.grumbles.smug)); }
 
   poke() {
     this.wake();
@@ -3673,7 +3705,8 @@ function render() {
       : engine.act?.type === "windowWatch" ? 0
       : engine.lookDx;
   }
-  if (!behind) drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, gazeDx);
+  const listening = now < engine.listenUntil && scene === "idle" && !engine.walking && !engine.climb;
+  if (!behind) drawFaceGrid(ctx, faceGrid, PAL, faceDrawX, oy + FACE_Y, listening ? 0 : gazeDx, listening ? 1 : 0);
 
   // blush when annoyed/poked (tracks the centred face)
   if (!behind && (engine.face === "annoyed" || engine.personality.blush)) {
@@ -3691,6 +3724,12 @@ function render() {
   }
   // a pencil chewed on while thinking (T40)
   if (scene === "thinking" && !behind) drawThinkingPencil(ctx, faceDrawX, oy + FACE_Y);
+
+  // your message: up out of the composer, then under his arm to the desk
+  if (engine.mailAt && !behind) {
+    const t = mqReduce.matches ? 1 : Math.min(1, (now - engine.mailAt) / 500);
+    drawEnvelope(ctx, ox + (engine.dir > 0 ? 15 : -4), Math.round(shY + 16 + (oy + 9 - shY - 16) * t));
+  }
 
   // headphones when he's on call with the Telegram bridge (T41)
   if (bridgeOnCall() && scene !== "sleep") drawHeadphones(ctx, ox, oy);
@@ -3770,6 +3809,10 @@ function render() {
   ctx.fillRect(stationX() + 13, MONITOR_Y + 8, 1, 1);
   ctx.restore();
   drawMonitorScreen(ctx, engine, now, -LOFT_RISE);
+  // messages waiting their turn, stacked on top of the monitor
+  upstairs(ctx, () => {
+    for (let i = 0; i < Math.min(3, app.queuedPrompts?.length || 0); i++) drawEnvelope(ctx, stationX() + 1 + i * 5, MONITOR_Y - 4 - (i % 2));
+  });
 
   // whiteboard doodles (T35c): fresh marker strokes accumulate while he
   // hunches over the board — the room's own scribble pad
@@ -4127,15 +4170,6 @@ export function initPet() {
   bubbleEl = el("div", "pet-bubble");
   stageEl.appendChild(canvas);
   stageEl.appendChild(bubbleEl);
-  // discreet expand control (compact mode): grows the strip into the expanded
-  // world + management panel. Keyboard-accessible button, hidden when expanded.
-  const expandBtn = el("button", null, "⤢ expand");
-  expandBtn.id = "pet-expand-btn";
-  expandBtn.type = "button";
-  expandBtn.title = "Expand the companion world";
-  expandBtn.setAttribute("aria-label", "Expand companion world");
-  expandBtn.onclick = () => setPetMode("expanded");
-  stageEl.appendChild(expandBtn);
   row.appendChild(stageEl);
 
   // The stage band sits directly above #composer-row: the composer's top edge
@@ -4182,4 +4216,43 @@ export function petEvent(ev) {
     case "compaction_end": engine.onCompactEnd(Boolean(ev.aborted)); break;
     case "error": engine.onError(); break;
   }
+}
+
+// ---------- the chat link (chatlink.js) ----------
+export function petListen() { engine?.listen(); }
+
+// a message went out: "send" starts a run, "steer"/"queue" join one
+export function petMail(kind) {
+  if (!engine || !companionActive()) return;
+  engine.wake();
+  engine.listenUntil = 0;
+  engine.mailAt = Date.now();
+  if (kind !== "queue") engine.hopSmall();
+}
+export function petStopped() { if (engine?.agentRunning) engine.outcome = "stopped"; }
+
+// What Pi is doing, as he sees it: the newest running tool, or writing.
+export function companionWork() {
+  if (!engine) return null;
+  const [id, t] = [...engine.activeTools].pop() || [];
+  return { id, tool: t?.name, args: t?.args, count: engine.activeTools.size,
+    writing: Date.now() - engine.lastStreamAt < 1500, outcome: engine.outcome };
+}
+
+// The server's word on whether a run is up. Events normally keep him in step;
+// this covers what they can't: a page opened mid-run (straight to the desk, he's
+// been there a while) and a run that ended while the connection was down.
+let synced = false;
+export function petSync(busy) {
+  if (!engine) return;
+  if (busy && !engine.agentRunning) {
+    if (!synced) engine.standAt(sitX(), 1);
+    engine.onAgentStart();
+  } else if (!busy && engine.agentRunning) {
+    engine.agentRunning = false; engine.workStart = null; engine.coffee = null;
+    engine.activeTools.clear();
+    engine.outcome = "done"; engine.mailAt = 0;
+    engine.homeReturnAt = Date.now() + 2500;
+  }
+  synced = true;
 }

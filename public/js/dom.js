@@ -16,6 +16,13 @@ export function el(tag, cls, text) {
   return e;
 }
 
+// One labelled control in a settings list
+export function settingsRow(label, control) {
+  const r = el("label", "set-row");
+  r.append(el("span", "set-label", label), control);
+  return r;
+}
+
 // SVG icon from the index.html sprite (stroke inherits currentColor via .ic)
 export function svgIcon(name) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");

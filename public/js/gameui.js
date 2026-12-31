@@ -6,7 +6,6 @@ import { isPixelMode } from "./pixel.js";
 import { getGameState, xpProgress, rankName, getAchievements, flameGrid } from "./game.js";
 import { sndClick, sndLevelUp, sndAchievement, sndStreak } from "./sound.js";
 import { companionActive } from "./pet.js";
-import { setPetMode } from "./petmode.js";
 import { openPanelTab } from "./petpanel.js";
 
 let hud, hudFill, hudLabel, overlay, panel;
@@ -147,10 +146,9 @@ function buildHud() {
   hud.onclick = () => {
     sndClick();
     // The sidebar level indicator is the convenient door into the companion
-    // management experience (Expanded mode ▸ Trophies). With the companion
+    // management panel (Trophies tab). With the companion
     // off it falls back to the plain status sheet.
     if (isPixelMode() && companionActive()) {
-      setPetMode("expanded");
       openPanelTab("trophies");
     } else openGameModal();
   };

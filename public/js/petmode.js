@@ -1,12 +1,12 @@
 // Companion display modes — how much of the screen the diorama takes.
-//   compact  (default) — the existing ~88px strip above the composer, plus a
-//                        discreet expand control. Untouched look and feel.
-//   expanded           — the strip grows into a taller world + the management
-//                        panel (World / Decor / Trophies / Journal).
+//   compact  (default) — an 88px strip above the composer: one floor, and the
+//                        camera follows him
+//   expanded           — the strip grows into the whole house
 //   focus              — the diorama and its controls hide; the conventional
 //                        busy-status line returns; the conversation reclaims
 //                        the space. The companion's state is preserved and the
 //                        engine is suspended (no canvas work while hidden).
+// The buttons are in petbar.js.
 // Per-browser preference (localStorage), same pattern as pixel mode and the
 // companion toggle. The engine itself never moves here: pet.js owns the one
 // BreadEngine and listens for the piweb-petmode event this module dispatches,

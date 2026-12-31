@@ -41,18 +41,24 @@ your sessions, your skills.
   outings with the unlocked furniture and the garden — one `OUTINGS` table in `public/js/pet.js`), the
   furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
-- **Companion display modes** (Settings → Appearance → Companion view, per browser):
-  - **Compact** (default) — the classic ~88px strip above the composer, one floor tall: its camera
-    follows him up and down the spiral stairs. Has a discreet expand control
-  - **Expanded** — the whole house at once: living room and bedroom, break room and office, with
-    the garden between them, plus the management panel (hidden until you open it)
-  - **Focus** — the diorama hides and the conventional busy-status line returns; the companion's
+- **Chat link** (`public/js/chatlink.js`): his strip shows what Pi is doing and for how long, and
+  clicking it jumps to that step; when a run ends it says so, and stays up until you've seen the
+  reply. He looks up while you type, carries your message to the desk, stacks queued ones on his
+  monitor, and doesn't celebrate a run you stopped or one that failed
+- **Companion display modes** (the hide / strip / house buttons under the message box, which never
+  move; per browser):
+  - **Strip** (default) — the classic ~88px strip above the composer, one floor tall: its camera
+    follows him up and down the spiral stairs
+  - **House** — the whole house at once: living room and bedroom, break room and office, with
+    the garden between them
+  - **Hide** — the diorama hides and the conventional busy-status line returns; the companion's
     state, XP and position are preserved and the engine is suspended, so restoring is instant
-- **Companion management panel** (Expanded mode): **World** (current activity, room, time of day,
+- **Companion management panel** (the manage button beside them, in either view): **World** (current activity, room, time of day,
   weather, season, server health, and click-a-furniture details), **Decor** (unlocked cosmetics
   for every room, plus the furniture still to come),
   **Trophies** (the existing level/rank/XP/achievement state — reused, never a second progression
-  system) and **Journal** (a bounded, clearable activity log). The sidebar level indicator opens
+  system) **Journal** (a bounded, clearable activity log) and **Settings** (personality, weather
+  place, pet studio, reset). The sidebar level indicator opens
   the panel directly
 - **Night sky & seasons**: the world keeps a fixed night backdrop, with seasonal garden tints
   (spring flowers, autumn leaves, winter greens) layered over the artwork. The weather system

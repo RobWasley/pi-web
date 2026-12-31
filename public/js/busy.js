@@ -60,6 +60,7 @@ export function setBusy(b) {
   $("#busy-dot").classList.toggle("hidden", !b);
   setBusyStatus(b);
   updateSendArea();
+  window.dispatchEvent(new CustomEvent("piweb-busy"));
 }
 
 // Send-area buttons. Idle: just Send. Busy: Stop always, plus Steer/Queue once

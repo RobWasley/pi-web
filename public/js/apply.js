@@ -20,6 +20,7 @@ export function applyState(next) {
   $("#session-title").textContent = currentTitle();
   $("#ws-path").textContent = app.state.workspace;
   setBusy(app.state.busy);
+  window.dispatchEvent(new CustomEvent("piweb-state")); // the companion catches up with the real run state
   forceBottom(); // land at the newest message, not the top
   fetchStats();
   syncTodosFromState(); // rebuild the todos widget from message history

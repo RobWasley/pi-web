@@ -1,13 +1,11 @@
-// Companion management panel — the Expanded mode's control surface.
-// Four sections: World (what the companion is doing + the room's readings),
+// Companion management panel: World (what he is doing + the room's readings),
 // Decor (unlocked cosmetics), Trophies (the EXISTING level/XP/achievement
-// state, reused — never a second progression system) and Journal (the
-// bounded activity log). Presentation only: all state lives in pet.js,
-// game.js, env.js, telemetry.js and journal.js.
+// state, reused, never a second progression system), Journal (the bounded
+// activity log) and Settings (petsettings.js). Presentation only: all state
+// lives in pet.js, game.js, env.js, telemetry.js and journal.js.
 //
-// The panel is visible only in Expanded mode (body.pet-expanded, CSS-gated);
-// its refresh timer runs only while that mode is active, so Compact and Focus
-// pay nothing for it.
+// Opens above the strip or the house, whichever is showing; petbar.js has the
+// button. Its refresh timer runs only while the World tab is on screen.
 import { $, el } from "./dom.js";
 import { getPetMode, setPetMode } from "./petmode.js";
 import { companionActivity } from "./pet.js";
@@ -18,6 +16,7 @@ import { getGameState, getAchievements, xpProgress, rankName,
   COSMETICS, cosmeticUnlocked, getDecorSelected, setDecorSelected, FURNITURE, furnitureOwned, DECOR_SLOTS } from "./game.js";
 import { getJournal, clearJournal } from "./journal.js";
 import { drawBadge } from "./gameui.js";
+import { companionSettings } from "./petsettings.js";
 
 const SCENE_WORDS = {
   idle: "pottering about", thinking: "thinking", talking: "listening",
@@ -34,7 +33,17 @@ const ACT_WORDS = {
 let panelEl, bodyEl, tabBtns = {}, activeTab = "world";
 let furnitureNote = null;   // { zone, at }
 let refreshTimer = null;
-let syncPanel = () => {};    // set by initPetPanel: button label + refresh timer follow the open state
+
+const PANEL_KEY = "piweb-pet-panel";
+const isOpen = () => document.body.classList.contains("pet-panel-open");
+/** Open and actually on screen (hiding the companion hides it too). */
+export function isPanelOpen() { return isOpen() && getPetMode() !== "focus"; }
+export function setPanelOpen(open) {
+  if (open && getPetMode() === "focus") setPetMode("compact");   // nothing to manage while he's hidden
+  document.body.classList.toggle("pet-panel-open", open);
+  try { localStorage.setItem(PANEL_KEY, open ? "1" : "0"); } catch { /* private mode */ }
+  window.dispatchEvent(new CustomEvent("piweb-petpanel"));
+}
 
 export function initPetPanel() {
   const row = $("#pet-row");
@@ -43,63 +52,47 @@ export function initPetPanel() {
   panelEl.id = "pet-panel";
 
   const tabs = el("div", "panel-tabs");
-  for (const [id, label] of [["world", "World"], ["decor", "Decor"], ["trophies", "Trophies"], ["journal", "Journal"]]) {
+  for (const [id, label] of [["world", "World"], ["decor", "Decor"], ["trophies", "Trophies"], ["journal", "Journal"], ["settings", "Settings"]]) {
     const b = el("button", "panel-tab", label);
     b.type = "button";
     b.setAttribute("aria-label", `${label} section`);
     b.onclick = () => showTab(id);
-    tabs.appendChild(b);    tabBtns[id] = b;
+    tabs.appendChild(b);
+    tabBtns[id] = b;
   }
-  const collapse = el("button", "panel-collapse", "⤡ collapse");
-  collapse.type = "button";
-  collapse.title = "Back to the compact strip";
-  collapse.setAttribute("aria-label", "Collapse companion to compact mode");
-  collapse.onclick = () => setPetMode("compact");
-  tabs.appendChild(collapse);
+  const close = el("button", "panel-close", "✕");
+  close.type = "button";
+  close.title = "Close";
+  close.setAttribute("aria-label", "Close companion management");
+  close.onclick = () => setPanelOpen(false);
+  tabs.appendChild(close);
 
   bodyEl = el("div", "panel-body");
   panelEl.append(tabs, bodyEl);
 
-  // The management panel is hidden by default: its own expand/collapse
-  // control sits beside the stage, and the choice persists per browser.
-  const btn = el("button", "panel-toggle");
-  btn.id = "pet-panel-btn";
-  btn.type = "button";
-  syncPanel = () => {
-    const open = document.body.classList.contains("pet-panel-open");
-    btn.textContent = open ? "▾ hide management" : "▸ manage";
-    btn.setAttribute("aria-expanded", String(open));
-    ensure();
-  };
-  btn.onclick = () => {
-    const open = document.body.classList.toggle("pet-panel-open");
-    try { localStorage.setItem("piweb-pet-panel", open ? "1" : "0"); } catch { /* private mode */ }
-    syncPanel();
-  };
-  row.append(btn, panelEl);
-  try { if (localStorage.getItem("piweb-pet-panel") === "1") document.body.classList.add("pet-panel-open"); } catch { /* ignore */ }
+  row.prepend(panelEl);
+  try { if (localStorage.getItem(PANEL_KEY) === "1") document.body.classList.add("pet-panel-open"); } catch { /* ignore */ }
 
   window.addEventListener("piweb-furniture", (e) => {
     furnitureNote = { zone: e.detail?.zone, at: Date.now() };
-    if (activeTab === "world" && getPetMode() === "expanded") renderWorld();
+    if (activeTab === "world" && isPanelOpen()) renderWorld();
   });
-  window.addEventListener("piweb-journal", () => { if (activeTab === "journal" && getPetMode() === "expanded") renderJournal(); });
-  window.addEventListener("piweb-decor", () => { if (activeTab === "decor" && getPetMode() === "expanded") renderDecor(); });
-  window.addEventListener("piweb-xp", () => { if (activeTab === "trophies" && getPetMode() === "expanded") renderTrophies(); });
-  window.addEventListener("piweb-telemetry", () => { if (activeTab === "world" && getPetMode() === "expanded") renderWorld(); });
+  window.addEventListener("piweb-journal", () => { if (activeTab === "journal" && isPanelOpen()) renderJournal(); });
+  window.addEventListener("piweb-decor", () => { if (activeTab === "decor" && isPanelOpen()) renderDecor(); });
+  window.addEventListener("piweb-xp", () => { if (activeTab === "trophies" && isPanelOpen()) renderTrophies(); });
+  window.addEventListener("piweb-telemetry", () => { if (activeTab === "world" && isPanelOpen()) renderWorld(); });
 
-  // Refresh only while the panel is actually on screen
-  const ensure = () => {
-    const want = getPetMode() === "expanded" && companionVisible() && !document.hidden
-      && document.body.classList.contains("pet-panel-open");
-    if (want && !refreshTimer) { refreshTimer = setInterval(renderActive, 1500); renderActive(); }
-    else if (!want && refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
-  };
-  window.addEventListener("piweb-petmode", ensure);
-  window.addEventListener("piweb-bread", ensure);
-  document.addEventListener("visibilitychange", ensure);
+  document.addEventListener("visibilitychange", ensureTimer);
+  for (const ev of ["piweb-petmode", "piweb-petpanel", "piweb-bread"]) window.addEventListener(ev, () => { ensureTimer(); if (isPanelOpen()) renderActive(); });
   showTab(activeTab);
-  syncPanel();
+}
+
+// Only World changes by itself; the other tabs redraw on their own events, so a
+// half-typed setting or an armed "click again" is never redrawn away.
+function ensureTimer() {
+  const want = activeTab === "world" && isPanelOpen() && companionVisible() && !document.hidden;
+  if (want && !refreshTimer) refreshTimer = setInterval(renderWorld, 1500);
+  else if (!want && refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
 }
 
 function companionVisible() {
@@ -107,18 +100,14 @@ function companionVisible() {
 }
 
 export function openPanelTab(tab) {
-  // opened from the sidebar HUD: make sure the panel is actually visible
-  if (!document.body.classList.contains("pet-panel-open")) {
-    document.body.classList.add("pet-panel-open");
-    try { localStorage.setItem("piweb-pet-panel", "1"); } catch { /* ignore */ }
-    syncPanel();
-  }
+  setPanelOpen(true);
   if (tabBtns[tab]) showTab(tab);
 }
 
 function showTab(id) {
   activeTab = id;
-  for (const [k, b] of Object.entries(tabBtns)) b.classList.toggle("active", k === id);
+  for (const [k, b] of Object.entries(tabBtns)) { b.classList.toggle("active", k === id); b.setAttribute("aria-pressed", String(k === id)); }
+  ensureTimer();
   renderActive();
 }
 
@@ -127,6 +116,7 @@ function renderActive() {
   else if (activeTab === "decor") renderDecor();
   else if (activeTab === "trophies") renderTrophies();
   else if (activeTab === "journal") renderJournal();
+  else if (activeTab === "settings") bodyEl.replaceChildren(companionSettings());
 }
 
 // ---------- World ----------

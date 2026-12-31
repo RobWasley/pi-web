@@ -44,7 +44,7 @@ function d0Open(body) {
   return !!d && d.open;
 }
 
-function handleEvent(ev) {
+export function handleEvent(ev) {   // exported for the regression suite
   if (app.viewerMode) return; // live events belong to the real session, not the viewer
   if (!ev || !ev.type) return;
   petEvent(ev); // the pet watches every event, whatever this switch does with it

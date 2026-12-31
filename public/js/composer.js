@@ -163,6 +163,7 @@ export async function doPrompt(text, images, mode = "steer") {
   // drains. The mirror is synced on the same SSE stream, so ordering holds —
   // hence the chip is pushed synchronously, BEFORE the await.
   const willQueue = app.isBusy;
+  window.dispatchEvent(new CustomEvent("piweb-sent", { detail: willQueue ? mode : "send" }));
   if (willQueue) { app.queuedPrompts.push({ text, mode }); renderQueue(); }
   try {
     await api("/api/prompt", {
@@ -307,7 +308,10 @@ export function initComposer() {
   sendBtn.onclick = () => send();
   steerBtn.onclick = () => send("steer");
   queueBtn.onclick = () => send("queue");
-  stopBtn.onclick = () => api("/api/stop", { method: "POST" });
+  stopBtn.onclick = () => {
+    window.dispatchEvent(new CustomEvent("piweb-stop"));
+    api("/api/stop", { method: "POST" });
+  };
 
   $("#attach-btn").onclick = () => $("#file-input").click();
   $("#file-input").onchange = (e) => {

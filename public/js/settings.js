@@ -2,15 +2,13 @@
 // write-only (masked after save, never echoed by the server). Telegram changes
 // restart the bridge; everything else applies live or at the next session
 // creation.
-import { $, el } from "./dom.js";
+import { $, el, settingsRow } from "./dom.js";
 import { api } from "./api.js";
 import { applyState } from "./apply.js";
-import { isBreadEnabled, setBreadEnabled, PERSONALITIES, getPersonality, setPersonality } from "./pet.js";
-import { getPetMode, setPetMode } from "./petmode.js";
-import { resetGame } from "./game.js";
+import { isBreadEnabled, setBreadEnabled } from "./pet.js";
+import { openPanelTab } from "./petpanel.js";
 import { isPixelMode, setPixelMode } from "./pixel.js";
 import { isSoundOn, setSoundOn, sndClick } from "./sound.js";
-import { getWeatherLocation, setWeatherLocation } from "./weather.js";
 
 let settingsPayload = null; // last GET /api/settings
 
@@ -19,13 +17,6 @@ function settingsSection(title) {
   s.appendChild(el("div", "set-section-title", title));
   return s;
 }
-function settingsRow(label, control) {
-  const r = el("label", "set-row");
-  r.appendChild(el("span", "set-label", label));
-  r.appendChild(control);
-  return r;
-}
-
 async function openSettings() {
   const body = $("#settings-body");
   body.innerHTML = "";
@@ -42,7 +33,7 @@ async function openSettings() {
     pixelCb.onchange = () => setPixelMode(pixelCb.checked);
     appear.appendChild(settingsRow("Pixel mode", pixelCb));
     appear.appendChild(el("div", "set-note", "Full pixel-art theme: retro fonts, PICO-8 palette, blocky chrome, XP/levels, achievements and streaks. The companion and sound live inside it — with pixel mode off, pi-web is office-plain. Saved per browser, applies immediately."));
-    // Companion/sound/personality controls only exist in pixel mode; the CSS
+    // Companion and sound controls only exist in pixel mode; the CSS
     // hides the wrapper when the body class flips, so toggling inside an
     // open modal updates the list live.
     const pixelOnly = el("div", "set-pixel-only");
@@ -55,78 +46,15 @@ async function openSettings() {
     const breadCb = el("input");
     breadCb.type = "checkbox";
     breadCb.checked = isBreadEnabled();
-    breadCb.onchange = () => setBreadEnabled(breadCb.checked);
+    breadCb.onchange = () => { setBreadEnabled(breadCb.checked); petBtn.disabled = !breadCb.checked; };
     pixelOnly.appendChild(settingsRow("Companion", breadCb));
-    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. The companion and the busy-status line are alternatives — companion on hides the status line; with pixel mode off the status line returns. Saved per browser."));
-    // Companion display mode: compact strip / expanded world + panel / focus
-    const modeSel = el("select");
-    for (const [v, label] of [["compact", "Compact strip"], ["expanded", "Expanded world"], ["focus", "Focus (hide)"]]) {
-      const o = el("option", null, label); o.value = v; modeSel.appendChild(o);
-    }
-    modeSel.value = getPetMode();
-    modeSel.onchange = () => setPetMode(modeSel.value);
-    pixelOnly.appendChild(settingsRow("Companion view", modeSel));
-    pixelOnly.appendChild(el("div", "set-note", "How much screen the diorama takes: the compact strip, the expanded world with its management panel, or focus mode — which hides the companion and restores the busy-status line while keeping all progress. Saved per browser."));
-    // T35d: the garden's weather follows a place you choose (Open-Meteo,
-    // geocoded on save; London until then)
-    const locInput = el("input");
-    locInput.className = "set-alias"; locInput.maxLength = 48;
-    locInput.placeholder = "town or city";
-    locInput.value = getWeatherLocation().name;
-    const locBtn = el("button", "set-add", "Set");
-    const locNote = el("div", "set-note");
-    locNote.textContent = "Pixel mode only. Where the garden's weather comes from — geocoded via Open-Meteo on save. Gloucester until you choose.";
-    const applyLoc = async () => {
-      locBtn.disabled = true; locNote.textContent = "Looking up…";
-      const hit = await setWeatherLocation(locInput.value);
-      locBtn.disabled = false;
-      if (hit) { locInput.value = hit.name; locNote.textContent = "Weather now follows " + hit.name + "."; }
-      else locNote.textContent = "No match for that — try another spelling or a nearby town.";
-    };
-    locBtn.onclick = applyLoc;
-    locInput.onkeydown = (e) => { if (e.key === "Enter") applyLoc(); };
-    const locRow = el("div", "set-row");
-    locRow.appendChild(locInput); locRow.appendChild(locBtn);
-    pixelOnly.appendChild(locRow);
-    pixelOnly.appendChild(locNote);
-    // T34: wipe the companion's progress — two-step arm/confirm instead of a
-    // blocking dialog, and sprite/personality/pixel-mode settings are kept.
-    const resetBtn = el("button");
-    resetBtn.type = "button";
-    resetBtn.textContent = "Reset companion";
-    let armed = 0;
-    resetBtn.onclick = () => {
-      if (Date.now() > armed) {
-        armed = Date.now() + 4000;
-        resetBtn.textContent = "click again to wipe";
-        setTimeout(() => { resetBtn.textContent = "Reset companion"; }, 4000);
-        return;
-      }
-      armed = 0;
-      resetBtn.textContent = "Reset companion";
-      resetGame();
-      $("#settings-msg").textContent = "Companion wiped — fresh start at Lv1. Sprite and personality kept.";
-    };
-    pixelOnly.appendChild(settingsRow("Reset", resetBtn));
-    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. Wipes XP, level, counters, streak and achievements. The custom sprite, personality and pixel-mode setting survive."));
-    // Studio link — relative href keeps it on the SAME origin as the app tab
-    // (a body saved via a different address/proxy would not sync back).
-    const links = el("div", "set-row");
-    links.appendChild(el("span", "set-label", "Customise"));
-    const lw = el("span", "set-note");
-    const st = el("a", null, "pet studio — draw your own body & watch it react"); st.href = "pet-studio.html"; st.target = "_blank"; st.rel = "noopener";
-    lw.appendChild(st);
-    links.appendChild(lw);
-    pixelOnly.appendChild(links);
-    pixelOnly.appendChild(el("div", "set-note", "Opens in a new tab on this same address; a saved body syncs back here live."));
-    const pers = el("select"); pers.id = "set-personality";
-    for (const [id, p] of Object.entries(PERSONALITIES)) {
-      const o = el("option", null, p.label); o.value = id; pers.appendChild(o);
-    }
-    pers.value = getPersonality();
-    pers.onchange = () => setPersonality(pers.value);
-    pixelOnly.appendChild(settingsRow("Personality", pers));
-    pixelOnly.appendChild(el("div", "set-note", "How he carries it — faces, fidgets and grumbles. Saved per browser."));
+    pixelOnly.appendChild(el("div", "set-note", "Pixel mode only. While Pi works, the companion's strip shows what it is doing and for how long; without him the plain status line does. Saved per browser."));
+    const petBtn = el("button", "set-action", "Open");
+    petBtn.type = "button";
+    petBtn.disabled = !isBreadEnabled();
+    petBtn.onclick = () => { closeSettings(); openPanelTab("settings"); };
+    pixelOnly.appendChild(settingsRow("Companion settings", petBtn));
+    pixelOnly.appendChild(el("div", "set-note", "His personality, weather, look and progress live with him: manage ▸ Settings, under the message box. The size buttons are there too."));
     appear.appendChild(pixelOnly);
     body.appendChild(appear);
 

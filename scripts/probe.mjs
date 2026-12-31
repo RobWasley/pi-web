@@ -19,7 +19,7 @@
 //               multi-tab sync, personality, custom sprite round-trip
 //   hygiene   — mobile overflow (compact + expanded), pet studio, console
 //
-// Usage:  npm run probe            (node scripts/probe.mjs [--port N] [--part 1-3] [--keep])
+// Usage:  npm run probe            (node scripts/probe.mjs [--port N] [--part 1-4] [--keep])
 // Needs:  the agent-browser CLI on PATH (see the browser-check skill) and a
 //         node 22+ on the box for the server (PROBE_NODE overrides discovery).
 // Each in-page payload stays well under the CDP evaluate timeout, so the
@@ -36,9 +36,9 @@ const portArg = argv.indexOf("--port");
 const PORT = portArg >= 0 ? Number(argv[portArg + 1]) : 8093;
 const KEEP = argv.includes("--keep");
 
-// The suite is three independent parts, each with its own server, browser
-// session and state. With no --part they run side by side on PORT..PORT+2.
-const PARTS = 3;
+// The suite is four independent parts, each with its own server, browser
+// session and state. With no --part they run side by side on PORT..PORT+3.
+const PARTS = 4;
 const partArg = argv.indexOf("--part");
 const PART = partArg >= 0 ? Number(argv[partArg + 1]) : 0;
 if (!PART) {
@@ -227,8 +227,8 @@ try {
     const L = m.getLayout(); const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
     park(30); e.stop(); await new Promise(r=>setTimeout(r,120));
-    e.face = 'grumpy'; e.lookDx = 0; e.act = null; e.onRender();
-    out.ink = count(cx(e.xF + 3), 12, 12, 6, '#3b2a1a');   // solid ink, not a leftover fill
+    e.face = 'grumpy'; e.lookDx = 0; e.act = null; e.override = null; e.hopUntil = e.landUntil = e.jumpY = 0; e.onRender();
+    out.ink = count(cx(e.xF + 2), 9, 14, 11, '#3b2a1a');   // solid ink, not a leftover fill
     out.door = count(cx(L.HOME_W-4),5,6,17,'#14161f') === 102 && count(cx(L.HOME_W-6),4,2,18,'#5a4632') === 36
       && count(cx(L.HOME_W+2),5,2,17,'#3a3f47') === 33 && count(cx(L.HOME_W+2),13,1,1,'#ffd166') === 1
       && count(cx(L.HOME_W+4),4,2,18,'#5a4632') === 36 && count(cx(A.ox+2),5,2,17,'#3a3f47') === 33;
@@ -585,27 +585,47 @@ try {
   check("outings: only what's unlocked and in season is on offer", outings.locked && outings.offered, JSON.stringify(outings));
   check("outings: umbrella in the rain, snowman until the thaw", outings.brolly && outings.built && outings.thawed, JSON.stringify(outings));
 
-  // the panel is hidden by default and has its own persisting toggle
-  const panel = ev(`
+  // one bar, always in the same place: every view and the panel, there and back
+  const bar = ev(`
   (async () => {
-    const out = {};
-    const btn = document.getElementById('pet-panel-btn');
-    const panelEl = document.getElementById('pet-panel');
-    out.btnExists = Boolean(btn);
-    out.hiddenByDefault = getComputedStyle(panelEl).display === 'none'
-      && !document.body.classList.contains('pet-panel-open');
-    btn.click();
-    await new Promise(r=>setTimeout(r,150));
-    out.shown = getComputedStyle(panelEl).display !== 'none';
-    out.persisted = localStorage.getItem('piweb-pet-panel') === '1';
-    btn.click();
-    await new Promise(r=>setTimeout(r,150));
-    out.hiddenAgain = getComputedStyle(panelEl).display === 'none';
-    localStorage.setItem('piweb-pet-panel', '0');
-    return out;
+    const o = {}, wait = (ms) => new Promise(r=>setTimeout(r,ms));
+    const pm = await import('/js/petmode.js'); const { scroll } = await import('/js/scroll.js'); const { addMessage } = await import('/js/transcript.js');
+    const q = (s) => document.querySelector(s), view = (v) => q('.pet-bar-btn[data-view=' + v + ']'), manage = q('#pet-panel-btn'), panel = q('#pet-panel');
+    const shown = (n) => n.getClientRects().length > 0;
+    for (let i = 0; i < 40; i++) addMessage('user', [{type:'text', text:'line ' + i}], {});
+    const chat = q('#chat'); chat.scrollTop = chat.scrollHeight; await wait(150);
+    const spots = new Set(); const spot = () => { const b = view('compact').getBoundingClientRect(); spots.add(Math.round(b.left) + ',' + Math.round(b.top)); };
+    const go = async (b) => { b.click(); await wait(200); spot(); };
+    o.closed = !shown(panel) && manage.getAttribute('aria-expanded') === 'false';
+    await go(view('compact')); o.strip = pm.getPetMode() === 'compact' && q('#pet-canvas').clientHeight === 88;
+    await go(view('expanded')); o.house = pm.getPetMode() === 'expanded' && q('#pet-canvas').clientHeight === 232 && view('expanded').getAttribute('aria-pressed') === 'true';
+    o.stuck = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+    await go(view('compact')); o.back = pm.getPetMode() === 'compact';
+    await go(manage); o.panel = shown(panel) && pm.getPetMode() === 'compact' && localStorage.getItem('piweb-pet-panel') === '1';
+    await go(view('focus')); o.hidden = !shown(q('#pet-canvas')) && !shown(panel) && shown(view('compact')) && manage.getAttribute('aria-expanded') === 'false';
+    await go(manage); o.unhides = shown(panel) && shown(q('#pet-canvas'));
+    // settings tab: nothing you're typing gets redrawn away
+    [...document.querySelectorAll('.panel-tab')].find((b) => b.textContent === 'Settings').click();
+    const loc = panel.querySelector('.panel-place input'), pers = q('#set-personality'); loc.value = 'half typ'; await wait(1800);
+    o.typing = loc.isConnected && loc.value === 'half typ';
+    const was = pers.value, other = [...pers.options].map((x) => x.value).find((v) => v !== was);
+    const pet = await import('/js/pet.js');
+    pers.value = other; pers.dispatchEvent(new Event('change')); o.pers = pet.getPersonality() === other; pet.setPersonality(was);
+    await go(q('.panel-close')); o.closes = !shown(panel) && localStorage.getItem('piweb-pet-panel') === '0';
+    o.still = spots.size === 1; o.spots = [...spots].join(' ');
+    // the app's Settings leads there
+    q('#settings-btn').click(); for (let i = 0; i < 30 && q('#settings-overlay').classList.contains('hidden'); i++) await wait(100);
+    [...document.querySelectorAll('#settings-body button')].find((b) => b.closest('.set-row')?.textContent.startsWith('Companion settings')).click(); await wait(150);
+    o.fromSettings = shown(q('.panel-settings')) && q('#settings-overlay').classList.contains('hidden');
+    q('.panel-close').click(); document.querySelectorAll('.panel-tab')[0].click();
+    document.getElementById('messages').replaceChildren();
+    pm.setPetMode('expanded'); await wait(350);
+    return o;
   })()`);
-  check("panel: hidden by default + own toggle + persists",
-    panel.btnExists && panel.hiddenByDefault && panel.shown && panel.persisted && panel.hiddenAgain);
+  check("controls: each view is one click there and back", bar.strip && bar.house && bar.back && bar.hidden, JSON.stringify(bar));
+  check("controls: buttons never move, chat stays at the newest message", bar.still && bar.stuck, JSON.stringify(bar));
+  check("panel: closed by default, opens in any view, remembers", bar.closed && bar.panel && bar.unhides && bar.closes, JSON.stringify(bar));
+  check("panel: settings tab works and is reachable from Settings", bar.typing && bar.pers && bar.fromSettings, JSON.stringify(bar));
 
   // expanded scenery: trees reach the new height; the wall wash spans floors
   const tall = ev(`
@@ -903,6 +923,61 @@ try {
 
   const errs = (ab("errors").stdout || "").split("\n").filter((l) => l.trim() && !/favicon/i.test(l));
   check("console: no errors", errs.length === 0, errs.slice(0, 3).join(" | "));
+  }
+  if (PART === 4) {
+  // ---------- chat link: the chat's own events, end to end ----------
+  await loadPage(null);
+  const link = ev(`
+  (async () => {
+    const {m, e, count} = window.__p; const L = m.getLayout(), A = m.getAnchors();
+    const { handleEvent } = await import('/js/events.js'); const { app } = await import('/js/store.js');
+    const { applyState } = await import('/js/apply.js'); const { addMessage } = await import('/js/transcript.js');
+    const wait = (ms) => new Promise(r=>setTimeout(r,ms)); const o = {};
+    const tag = document.getElementById('pet-status'), input = document.getElementById('input');
+    const says = () => tag.classList.contains('show') ? tag.textContent : '';
+    o.quiet = says() === '';
+    // typing: he wakes, stops and looks down
+    window.__park(60); e.lastActivityAt = Date.now() - 95000; e.lastWakeAt = 0; await wait(200);
+    o.slept = e.computeScene(Date.now()) === 'sleep';
+    input.value = 'hello'; input.dispatchEvent(new Event('input')); await wait(300);
+    o.listens = e.computeScene(Date.now()) === 'idle' && e.listenUntil > Date.now() && !e.walking;
+    input.value = '';
+    // send → letter → run → tool → tag, click → the right block opens
+    for (let i = 0; i < 40; i++) addMessage('user', [{type:'text', text:'line ' + i}], {});
+    window.dispatchEvent(new CustomEvent('piweb-sent', {detail:'send'})); o.mail = e.mailAt > 0;
+    handleEvent({type:'agent_start'});
+    handleEvent({type:'tool_execution_start', toolCallId:'t1', toolName:'bash', args:{command:'npm test\\nmore'}}); await wait(1500);
+    o.tool = /^bash: npm test1s$|^bash: npm test2s$/.test(says());
+    const chat = document.getElementById('chat'); chat.scrollTop = 0; await wait(100);
+    tag.click(); await wait(900);
+    const d = app.live.toolEls.t1.closest('details'), box = d.getBoundingClientRect(), view = chat.getBoundingClientRect();
+    o.jump = d.open && box.top >= view.top - 1 && box.top < view.bottom;
+    handleEvent({type:'queue_update', steering:[], followUp:['later']}); await wait(400);
+    o.queued = says().includes('1 waiting');
+    // settles while you're scrolled up: it waits for you, then leaves
+    handleEvent({type:'tool_execution_end', toolCallId:'t1', result:'ok'});
+    chat.scrollTop = 0; await wait(100);
+    handleEvent({type:'agent_settled'}); await wait(500);
+    o.done = /done in \\ds.*read it/.test(says()) && e.outcome === 'done';
+    tag.click(); await wait(500); o.seen = document.getElementById('scroll-bottom').classList.contains('hidden');
+    // stop and failure: no sparks, no "done"
+    e.sparkles = []; handleEvent({type:'agent_start'}); window.dispatchEvent(new CustomEvent('piweb-stop')); handleEvent({type:'agent_settled'}); await wait(400);
+    o.stopped = says().includes('stopped') && e.sparkles.length === 0;
+    handleEvent({type:'agent_start'}); handleEvent({type:'error', message:'boom'}); handleEvent({type:'agent_settled'}); await wait(400);
+    o.failed = says().includes('error') && e.sparkles.length === 0;
+    // the server's state wins when events were missed
+    applyState({...app.state, busy:true}); await wait(100); o.joins = e.agentRunning && !/\\ds/.test(says());
+    applyState({...app.state, busy:false}); await wait(100); o.leaves = !e.agentRunning;
+    return o;
+  })()`);
+  check("chat link: quiet until there's something to say", link.quiet, JSON.stringify(link));
+  check("chat link: typing wakes him and he listens", link.slept && link.listens, JSON.stringify(link));
+  check("chat link: shows the running tool, click opens it", link.mail && link.tool && link.jump && link.queued, JSON.stringify(link));
+  check("chat link: done waits until the reply is seen", link.done && link.seen, JSON.stringify(link));
+  check("chat link: no party for stopped or failed runs", link.stopped && link.failed, JSON.stringify(link));
+  check("chat link: catches up with the server's run state", link.joins && link.leaves, JSON.stringify(link));
+  const errs4 = (ab("errors").stdout || "").split("\n").filter((l) => l.trim() && !/favicon/i.test(l));
+  check("chat link: console clean", errs4.length === 0, errs4.slice(0, 3).join(" | "));
   }
 } catch (err) {
   check("suite ran", false, String(err.message || err).slice(0, 400));
