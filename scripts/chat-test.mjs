@@ -62,7 +62,7 @@ async function boot(port) {
   symlinkSync(join(homedir(), ".pi/agent/install"), join(agent, "install"));
   writeFileSync(join(agent, "mcp.json"), JSON.stringify({ mcpServers: { one: { command: "true", enabled: false }, two: { command: "true", enabled: false } } }));
   writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${model.address().port}/v1`, api: "openai-completions", apiKey: "none",
-    models: [{ id: "fake", name: "Fake", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] } } }));
+    models: [{ id: "other", name: "Other", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, { id: "fake", name: "Fake", reasoning: false, input: ["text"], contextWindow: 100000, maxTokens: 4000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] } } }));
   writeFileSync(join(agent, "piweb.yaml"), "defaults:\n  model: fake/fake\n");
   const log = join(tmp, "server.log"), url = `http://localhost:${port}`;
   let child;
@@ -114,6 +114,16 @@ async function api() {
   const upd = a.events.filter((m) => m.event?.type === "message_update");
   check("run: stream carries only what's new", upd.length > 0 && upd.every((m) => !m.event.message && !m.event.assistantMessageEvent.partial));
   const p1 = st.sessions.find((s) => s.id === s1)?.path;
+
+  // opening an old chat only opens it
+  await a.call("/api/model", { provider: "fake", id: "other" });
+  const before = readFileSync(p1, "utf8");
+  await a.call("/api/sessions/new", {}); const fresh = (await a.state()).model.id;
+  await a.call("/api/sessions/open", { path: p1 });
+  check("sessions: an old chat keeps its model, and isn't written to", (await a.state()).model.id === "other" && fresh === "fake" && readFileSync(p1, "utf8") === before, fresh);
+  check("run: a page that fell behind can't send to the wrong chat", (await a.call("/api/prompt", { text: "x", sessionId: "older" })).conflict === "stale");
+  const junk = await fetch(`${srv.url}/api/prompt`, { method: "POST", headers: { "content-type": "application/json" }, body: "{bad" });
+  check("server: malformed requests get a plain error", junk.status === 400 && !/node_modules/.test(await junk.text()));
 
   // several first requests at once share one session
   const c = device(srv, "dev-c");
@@ -245,6 +255,13 @@ async function browser() {
   const n = await ev(`const o={};$('#new-chat').click();await until(()=>!$('.msg'));say('second chat');await until(()=>last()?.textContent.includes('reply to second'));await idle();await until(()=>item('second chat'));
     window.prompt=()=>'Renamed one';item('html').querySelector('[aria-label="Rename session"]').click();o.renamed=!!await until(()=>item('Renamed one'));o.other=!!item('second chat')?.classList.contains('active');o.title=$('#session-title').textContent;return o;`);
   check("page: rename changes the session you clicked", n.renamed && n.other && n.title === "second chat", JSON.stringify(n));
+
+  // the server moved on and this page missed it
+  const w = await ev(`const o={},shown=app.state.sessionId;app.state.sessionId='missed';say('stray');o.told=!!await until(()=>$('.msg.error')?.textContent.includes('Not sent'));o.back=app.state.sessionId===shown;
+    o.sent=[...document.querySelectorAll('.msg.user')].some(x=>x.textContent.includes('stray'));$('.retry-btn').click();o.retry=!!await until(()=>last()?.textContent.includes('reply to stray'));await idle();
+    const {applyState}=await import('/js/apply.js');applyState({...app.state,build:'newer'});o.update=!!await until(()=>[...document.querySelectorAll('.note')].find(x=>x.textContent.includes('updated')));return o;`);
+  check("page: a missed switch is caught before sending", w.told && w.back && !w.sent && w.retry, JSON.stringify(w));
+  check("page: says when pi-web has been updated", w.update, JSON.stringify(w));
 
   // another device takes the session this page has open
   const phone = device(srv, "phone"); const path = (await phone.state()).sessions.find((s) => s.firstMessage === "second chat").path;

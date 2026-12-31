@@ -5,6 +5,7 @@ import { api } from "./api.js";
 import { renderSidebar } from "./sidebar.js";
 import { gameCompact } from "./game.js";
 import { setSessionStats } from "./pet.js";
+import { resync } from "./apply.js";
 
 function renderStats(stats) {
   setSessionStats(stats); // the diorama reads the session (T35): ctx%, turns, switch detection
@@ -52,6 +53,7 @@ export async function runCompact() {
 export async function fetchStats() {
   try {
     const st = await api("/api/stats");
+    if (app.state && !app.viewerMode && st.sessionId !== app.state.sessionId) { resync(); return; }
     renderStats(st);
     // Refresh sidebar when the session list changed (new session appeared,
     // message counts moved, a title landed) without a full transcript re-render
@@ -62,7 +64,6 @@ export async function fetchStats() {
       });
       if (!same) {
         app.state.sessions = st.sessions;
-        app.state.sessionId = st.sessionId ?? app.state.sessionId;
         renderSidebar();
       }
     }

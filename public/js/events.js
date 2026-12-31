@@ -12,7 +12,7 @@ import { fetchStats } from "./stats.js";
 import { renderQueue } from "./composer.js";
 import { runFinishedNotify } from "./notify.js";
 import { scrollDown } from "./scroll.js";
-import { applyState } from "./apply.js";
+import { applyState, resync } from "./apply.js";
 import { todoEvent, hideTodosOnSettle } from "./todos.js";
 import { gameTurnSettled, gameToolDone } from "./game.js";
 import { petEvent } from "./pet.js";
@@ -223,7 +223,10 @@ export function handleEvent(ev) {   // exported for the regression suite
 // Tells the server this page is awake, so a sleeping device doesn't keep a
 // session to itself. If the server had let go of us, catch up.
 async function ping() {
-  try { if (!(await api("/api/ping", { method: "POST" })).ok) applyState(await api("/api/state")); } catch { /* offline */ }
+  try {
+    const r = await api("/api/ping", { method: "POST" });
+    if (!r.ok || r.sessionId !== app.state?.sessionId) resync();
+  } catch { /* offline */ }
 }
 
 export function connectSSE() {
@@ -234,7 +237,7 @@ export function connectSSE() {
   es.onopen = () => {
     if (!opened) { opened = true; return; }
     // Reconnected after a drop or server restart: resync so the tab isn't stale
-    api("/api/state").then(applyState).catch(() => {});
+    resync();
   };
   es.onmessage = (e) => {
     const msg = JSON.parse(e.data);

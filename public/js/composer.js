@@ -12,6 +12,7 @@ import { setModelByName, setThinkingByName } from "./chips.js";
 import { viewerExit } from "./viewer.js";
 import { gameMessageSent } from "./game.js";
 import { sndSend, sndError } from "./sound.js";
+import { resync } from "./apply.js";
 
 export function autoresize() {
   input.style.height = "auto";
@@ -168,11 +169,14 @@ export async function doPrompt(text, images, mode = "steer") {
   try {
     await api("/api/prompt", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, images, mode }),
+      body: JSON.stringify({ text, images, mode, sessionId: app.state?.sessionId }),
     });
   } catch (e) {
     if (willQueue) { app.queuedPrompts.shift(); renderQueue(); } // never queued; drop the chip
-    addErrorWithRetry(e.message);
+    if (e.body?.conflict === "stale") {
+      await resync();
+      addErrorWithRetry("Not sent: a different chat was open by then. This is the one open now; retry to send it here.");
+    } else addErrorWithRetry(e.message);
     sndError();
   }
 }

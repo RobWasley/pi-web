@@ -88,8 +88,9 @@ async function makeSession(sessionManager, opts = {}) {
   });
   await resourceLoader.reload();
   const { session: s } = await createAgentSession({ resourceLoader, sessionManager, cwd: WORKSPACE });
-  if (!opts.bridge) {
-    // Settings-page defaults for new web sessions (session-scoped, not persisted)
+  if (!opts.bridge && !s.messages.some((m) => m.role === "user")) {
+    // Settings-page defaults, for new sessions only: one with a conversation in it
+    // keeps the model it was using (setting it would also write to the file)
     const modelSpec = String(cfg.defaults.model ?? "").trim();
     if (modelSpec && s.modelRuntime) {
       const slash = modelSpec.indexOf("/");
@@ -353,7 +354,7 @@ function slim(event) {
 
 // Start a run and see it through, whoever is watching by the time it ends.
 function startPrompt(live, text, opts) {
-  const run = live.prompt(text, opts);
+  const run = live.during((s) => s.prompt(text, opts));
   run.catch((err) => {
     console.error(`pi-web: [${live.owner.slice(0, 8)}] prompt run failed: ${err?.stack?.split("\n")[0] ?? err}`);
     if (live.client) broadcast(live.client, { type: "error", message: String(err) });
@@ -426,6 +427,17 @@ async function switchToNew(e, mgrFactory, extra) {
 const heldError = (h) => Object.assign(new Error("session is open in another client"), {
   status: 409, body: { conflict: "holder", holder: { connected: isThere(h.client), busy: h.busy } } });
 
+// The session a client had was taken or deleted: give it a new one, or if that
+// fails (or nobody's there) forget the client, so its next request starts clean.
+async function moveOff(e, notice) {
+  e.live = null;
+  try {
+    if (e.sse.size) return await switchToNew(e, () => SessionManager.create(WORKSPACE), notice && { notice });
+  } catch (err) { console.error(`pi-web: couldn't open a new session: ${err}`); }
+  clients.delete(e.cid);
+  for (const res of e.sse) res.end();
+}
+
 // Switch a client to a session file, taking over the live session if there is one.
 async function switchToPath(e, path, { force = false } = {}) {
   if (e.live?.path === path) return announceSwitch(e);
@@ -435,12 +447,8 @@ async function switchToPath(e, path, { force = false } = {}) {
   if (from && isThere(from) && !force) throw heldError(held);
   const before = e.live;
   show(e, held);
-  if (from) {
-    from.live = null;
-    if (from.sse.size) await switchToNew(from, () => SessionManager.create(WORKSPACE), { notice: "This session was opened on another device, so here's a new one." });
-    else clients.delete(from.cid);
-  }
   await leave(before);
+  if (from) await moveOff(from, "This session was opened on another device, so here's a new one.");
   writeOpenLedger();
   await announceSwitch(e);
 }
@@ -581,6 +589,10 @@ function userInfo(s) {
   return out;
 }
 
+// Changes when the page's own files do, so an open tab can tell it's out of date
+const newest = (dir) => Math.max(...readdirSync(dir, { withFileTypes: true }).map((f) => f.isDirectory() ? newest(join(dir, f.name)) : statSync(join(dir, f.name)).mtimeMs));
+const BUILD = String(Math.round(newest(join(__dirname, "public"))));
+
 async function statePayload(e) {
   const s = e.session;
   const uinfo = s ? userInfo(s) : [];
@@ -588,6 +600,7 @@ async function statePayload(e) {
   const cfg = getCfg();
   return {
     workspace: WORKSPACE,
+    build: BUILD,
     sessionId: s?.sessionId ?? null,
     sessionName: s?.sessionManager.getSessionName() ?? null,
     telegram: { enabled: !!cfg.telegram.enabled, bridgePath: bridgeSessionPath() },
@@ -734,7 +747,7 @@ app.get("/api/events", async (req, res) => {
 app.post("/api/ping", (req, res) => {
   const e = clients.get(cidOf(req));
   if (e) e.lastSeen = Date.now();
-  res.json({ ok: !!e });
+  res.json({ ok: !!e, sessionId: e?.session?.sessionId ?? null });
 });
 
 app.post("/api/sessions/new", async (req, res) => {
@@ -805,9 +818,7 @@ app.delete("/api/sessions/:id", async (req, res) => {
       }
       unlinkSync(info.path);
       unread.get(e.cid)?.delete(info.id);
-      if (holder?.sse.size || holder === e) {
-        await switchToNew(holder, () => SessionManager.create(WORKSPACE), holder === e ? {} : { notice: "That session was deleted on another device." });
-      } else if (holder) clients.delete(holder.cid);
+      if (holder) await moveOff(holder, holder !== e && "That session was deleted on another device.");
       writeOpenLedger();
     });
     res.json({ ok: true });
@@ -818,7 +829,7 @@ app.delete("/api/sessions/:id", async (req, res) => {
 
 app.post("/api/prompt", async (req, res) => {
   try {
-    const { text, images, mode } = req.body ?? {};
+    const { text, images, mode, sessionId } = req.body ?? {};
     if (typeof text !== "string" || (!text.trim() && !images?.length)) {
       return res.status(400).json({ error: "empty prompt" });
     }
@@ -829,6 +840,10 @@ app.post("/api/prompt", async (req, res) => {
       opts.images = images.map((i) => ({ type: "image", mimeType: i.mimeType, data: i.dataBase64 }));
     }
     const e = await getEntry(cidOf(req));
+    // A page that missed a switch must not send into whatever is open now
+    if (sessionId && sessionId !== e.session.sessionId) {
+      return res.status(409).json({ error: "this page had fallen behind", conflict: "stale" });
+    }
     const wasBusy = e.busy;
     res.json({ ok: true, busy: wasBusy });
     // Fire and forget: run progress arrives via SSE. Log the interaction (not the
@@ -854,14 +869,15 @@ app.post("/api/compact", async (req, res) => {
   try {
     const e = await getEntry(cidOf(req));
     if (e.busy) return res.status(409).json({ error: "wait for the current run to finish" });
-    const result = await e.session.compact();
+    const live = e.live;
+    const result = await live.during((s) => s.compact()).finally(() => settleBackground(live));
     res.json({
       ok: true,
       tokensBefore: result?.tokensBefore ?? null,
       estimatedTokensAfter: result?.estimatedTokensAfter ?? null,
     });
     // Compaction changes the visible projection — push the new state out
-    await announceSwitch(e);
+    if (e.live === live) await announceSwitch(e);
   } catch (e) { sendError(res, e); }
 });
 
@@ -985,11 +1001,11 @@ app.post("/api/edit-resend", async (req, res) => {
     if (!entry || entry.type !== "message" || entry.message?.role !== "user") {
       return res.status(400).json({ error: "not a user message in this session" });
     }
-    await e.session.navigateTree(entryId); // leaf moves to the entry's parent; next prompt branches
-    const s = e.session;
+    const live = e.live;
+    await live.session.navigateTree(entryId); // leaf moves to the entry's parent; next prompt branches
     res.json({ ok: true });
-    await announceSwitch(e, { branchUser: text });
-    startPrompt(e.live, text);
+    if (e.live === live) await announceSwitch(e, { branchUser: text });
+    startPrompt(live, text);
   } catch (e) { sendError(res, e); }
 });
 
@@ -1268,6 +1284,13 @@ setInterval(() => {
     if (e.live) e.live.close().then(writeOpenLedger);
   }
 }, 2 * 60 * 1000).unref();
+
+// Malformed or oversized bodies and the like: say so in JSON, without a stack trace
+app.use("/api", (_req, res) => res.status(404).json({ error: "no such endpoint" }));
+app.use((err, _req, res, _next) => {
+  if (!err.status) console.error(`pi-web: ${err.stack ?? err}`);
+  if (!res.headersSent) res.status(err.status ?? 500).json({ error: err.status ? err.message : "server error" });
+});
 
 // Extensions and MCP servers run in this process: one loose promise in any of them
 // must not take down everybody's runs.

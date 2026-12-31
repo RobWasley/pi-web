@@ -16,7 +16,7 @@ export class LiveSession {
     this.client = null;          // the client showing it; null = in the background
     this.session = null;
     this.busy = false;           // a run is on (between the SDK's agent_start and agent_settled)
-    this.prompts = 0;            // prompts handed over and not finished
+    this.jobs = 0;               // prompts and compactions handed over and not finished
     this.partial = null;         // the reply being written right now
     this.failed = false;
     this.startedAt = Date.now(); // stamped before the SDK spawns this session's children
@@ -26,7 +26,7 @@ export class LiveSession {
     lives.add(this);
   }
   // a prompt just handed over counts, or switching away in that instant would lose it
-  get active() { return this.busy || this.prompts > 0; }
+  get active() { return this.busy || this.jobs > 0; }
   get path() { return this.session?.sessionFile ?? null; }
 
   bind(session, onEvent) {
@@ -42,11 +42,11 @@ export class LiveSession {
     });
   }
 
-  async prompt(text, opts) {
-    this.prompts++;
-    try { await this.session.prompt(text, opts); }
+  async during(job) {
+    this.jobs++;
+    try { return await job(this.session); }
     catch (err) { this.failed = true; throw err; }
-    finally { this.prompts--; }
+    finally { this.jobs--; }
   }
 
   async close({ abort = false } = {}) {
@@ -67,10 +67,12 @@ export const liveFor = (path) => allLive().find((l) => path && l.path === path) 
 // ---- one at a time ----
 // Opening, switching and deleting all look at who holds what and then act on it
 // after an await; run them strictly in turn so two can't pick the same file.
+// Normally milliseconds each; one that hangs only holds the others up so long.
+const TURN_MAX_MS = 30_000;
 let tail = Promise.resolve();
 export function inTurn(fn) {
-  const run = tail.then(fn, fn);
-  tail = run.catch(() => {});
+  const run = tail.then(fn);
+  tail = Promise.race([run.catch(() => {}), tail.then(() => new Promise((r) => setTimeout(r, TURN_MAX_MS).unref()))]);
   return run;
 }
 

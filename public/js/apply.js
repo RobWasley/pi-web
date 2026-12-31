@@ -10,9 +10,20 @@ import { forceBottom } from "./scroll.js";
 import { fetchStats } from "./stats.js";
 import { syncTodosFromState } from "./todos.js";
 import { resumeLive } from "./events.js";
+import { api } from "./api.js";
+import { toast } from "./toast.js";
 
+/** Fetch the real state and show it: this page missed something. */
+export const resync = () => api("/api/state").then(applyState).catch(() => {});
+
+let build = null, told = false;
 export function applyState(next) {
   if (app.viewerMode) return; // a read-only view is on screen; don't clobber it
+  build ??= next.build;
+  if (next.build !== build && !told) {
+    told = true;
+    toast("Pi Web has been updated.", { action: "refresh", onAction: () => location.reload(), ms: 3600e3 });
+  }
   app.state = next;
   renderSidebar();
   renderTranscript();
