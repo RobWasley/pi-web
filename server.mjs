@@ -88,7 +88,7 @@ async function makeSession(sessionManager, opts = {}) {
   });
   await resourceLoader.reload();
   const { session: s } = await createAgentSession({ resourceLoader, sessionManager, cwd: WORKSPACE });
-  if (!opts.bridge && !s.messages.some((m) => m.role === "user")) {
+  if (!opts.bridge && !s.sessionManager.getEntries().some((x) => x.type === "message" && x.message?.role === "user")) {
     // Settings-page defaults, for new sessions only: one with a conversation in it
     // keeps the model it was using (setting it would also write to the file)
     const modelSpec = String(cfg.defaults.model ?? "").trim();
