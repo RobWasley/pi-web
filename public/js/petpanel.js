@@ -145,7 +145,7 @@ function renderWorld() {
   const wk = weatherKind(w);
   const band = timeBand();
 
-  wrap.appendChild(kv("Activity", act ? `${SCENE_WORDS[act.scene] || act.scene}${act.act ? " — " + (ACT_WORDS[act.act] || act.act) : ""}` : "—"));
+  wrap.appendChild(kv("Activity", act ? `${SCENE_WORDS[act.scene] || act.scene}${act.act ? " — " + (act.doing || ACT_WORDS[act.act] || act.act) : ""}` : "—"));
   wrap.appendChild(kv("Room", act ? act.room : "—"));
   wrap.appendChild(kv("Time of day", band));
   wrap.appendChild(kv("Weather", wk ? `${wk}${w.temp != null ? ` · ${w.temp}°C` : ""}${w.wind != null ? ` · wind ${w.wind}` : ""} · ${getWeatherLocation().name}` : "unknown (offline)"));

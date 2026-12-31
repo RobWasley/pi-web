@@ -88,6 +88,9 @@
   .sbtn:hover { background: rgba(255,255,255,.12); }
   .sbtn.on { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.5); }
   .sbtn.danger:hover { background: rgba(224,96,90,.25); border-color: #e0605a; }
+  .act-row { display: flex; gap: 12px; align-items: center; width: 100%; padding: 3px 0; }
+  .act-area { flex: 0 0 84px; text-align: right; font-size: 13px; opacity: .6; }
+  .act-btns { display: flex; gap: 6px; flex-wrap: wrap; }
   .note { font-size: 11px; opacity: .55; max-width: 400px; text-align: center; }
 
   /* ---- draw pane ---- */
@@ -190,14 +193,6 @@
 
       <div class="grp" id="act-grp">
         <div class="grp-label">things he does</div>
-        <button class="sbtn" data-act="coffeeBreak">☕ coffee</button>
-        <button class="sbtn" data-act="feedFish">🐟 feed the fish</button>
-        <button class="sbtn" data-act="tendPlants">🪴 tend the plant</button>
-        <button class="sbtn" data-act="windowWatch">🪟 window</button>
-        <button class="sbtn" data-act="doodle">🖍 whiteboard</button>
-        <button class="sbtn" data-act="pace">pace</button>
-        <button class="sbtn" data-act="flop">flop</button>
-        <button class="sbtn" data-act="stretch">stretch</button>
       </div>
 
       <div class="grp" id="room-grp">
@@ -297,7 +292,7 @@
       BREAD_W, BREAD_H, getDefaultBread, PRESETS, PERSONALITIES,
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
-      getCamX, initPet, getAnchors, getLayout, companionActivity,
+      getCamX, initPet, getAnchors, getLayout, companionActivity, OUTINGS,
     } from "./js/pet.js";
     import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
     import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
@@ -386,8 +381,41 @@
       if (b.agentRunning) b.onAgentSettled();
       b.wake(); b.homeReturnAt = 0; b.override = null; b.coffee = null; b.act = null;
     };
+    // one row per area; outings file themselves by where their furniture lives
+    const AREAS = {
+      "living room": [["feedFish", "🐟 feed the fish"], ["tendPlants", "🪴 tend the plant"], ["windowWatch", "🪟 window"]],
+      bedroom: [],
+      garden: [],
+      "break room": [["coffeeBreak", "☕ coffee"], ["doodle", "🖍 whiteboard"]],
+      office: [],
+      anywhere: [["pace", "pace"], ["flop", "flop"], ["stretch", "stretch"]],
+    };
+    for (const [id, o] of Object.entries(OUTINGS))
+      AREAS[FURNITURE.find((f) => f.id === o.need)?.room || "garden"].push([id, `${o.icon} ${o.label}`]);
+    for (const [area, acts] of Object.entries(AREAS)) {
+      const row = document.createElement("div");
+      row.className = "act-row";
+      const name = document.createElement("span");
+      name.className = "act-area"; name.textContent = area;
+      const btns = document.createElement("div");
+      btns.className = "act-btns";
+      for (const [id, text] of acts) {
+        const bt = document.createElement("button");
+        bt.className = "sbtn"; bt.dataset.act = id; bt.textContent = text;
+        btns.appendChild(bt);
+      }
+      row.append(name, btns);
+      document.getElementById("act-grp").appendChild(row);
+    }
     for (const btn of document.querySelectorAll("#act-grp [data-act]"))
-      btn.onclick = () => { idleNow(); b.startAct(Date.now(), btn.dataset.act); };
+      btn.onclick = () => {
+        // set the scene first: the right sky, and a level that has the furniture
+        const o = OUTINGS[btn.dataset.act];
+        if (o?.weather) document.querySelector(`[data-wx=${o.weather}]`).click();
+        const lvl = FURNITURE.find((f) => f.id === o?.need)?.level;
+        if (lvl > currentLevel()) document.querySelector(`[data-lvl="${lvl}"]`).click();
+        idleNow(); b.startAct(Date.now(), btn.dataset.act);
+      };
     const ROOMS = {
       living: (A) => [A.rug, 0], bedroom: (A) => [A.wardrobe, 1], break: (A) => [A.board, 0], office: (A) => [A.arcade, 1],
       garden: (A) => [(getLayout().HOME_W + A.ox - BREAD_W) / 2, 0],

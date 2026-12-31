@@ -82,13 +82,12 @@ const PAL = {
 // ---------- sprites ----------
 export const BREAD_W = 18, BREAD_H = 16;
 
-// The shipped default body: Rob's own bread, drawn in the editor and exported
-// 2026-12-27, baked in so every browser wears it out of the box. Sprite format
+// Rob's own bread, drawn in the editor and exported 2026-12-27, baked in so every browser wears it out of the box. Sprite format
 // (same as the editor's): 0 = transparent, 1..N index into colors. A saved
 // custom body still overrides this per browser. (Until this commit the default
 // was a procedurally generated slice — distance-to-background crust ring plus
 // hash-scattered speckle; that machinery is gone.)
-const DEFAULT_SPRITE = {
+const ORIGINAL_SPRITE = {
   v: 1, w: BREAD_W, h: BREAD_H,
   colors: [
     "#472a12",
@@ -127,13 +126,12 @@ const DEFAULT_SPRITE = {
     [0,0,1,2,2,2,2,2,2,2,2,2,2,2,2,1,0,0]
   ],
 };
-const DEFAULT_PAL = buildSpritePal(DEFAULT_SPRITE);
 
 // ---------- preset bodies ----------
 // Ready-made bodies, stored as char art for readability: "." = transparent,
 // letters index into the legend. Converted to the numeric sprite format at
 // load. The face is stamped over rows 6-11 (ink ~cols 4-13), so every preset
-// keeps that zone a plain body colour.
+// keeps that zone a plain, light body colour, and the bottom row is his feet.
 function charSprite(legend, art) {
   const chars = Object.keys(legend);
   const idx = Object.fromEntries(chars.map((ch, i) => [ch, i + 1]));
@@ -145,148 +143,372 @@ function charSprite(legend, art) {
   return { v: 1, w: BREAD_W, h: BREAD_H, colors: chars.map((ch) => legend[ch]), rows };
 }
 
+// The shipped default body: Rob's bread with the outline closed, the crust lit
+// from the top left, toasted edges and a few more speckles. Same silhouette;
+// the original is a preset. Its palette leads with the original's colours so
+// the editor still offers them all.
+const DEFAULT_SPRITE = (() => {
+  const s = charSprite(
+    { o: "#472a12", c: "#a45d25", b: "#f6d8a4", p: "#c99f6a", H: "#c98240", D: "#7f431a", T: "#e8c081" },
+    [
+      "...oooooooooooo...",
+      "..oHHHHHHHccccco..",
+      ".oHcTbbbbbbbTpcDo.",
+      "oHcTbbbbbbbbbbpcDo",
+      "oHTbbpbbbbbbbbbpDo",
+      "ocTbbbbbbbbbbbbTDo",
+      ".ocTbbbbbbbbbbTDo.",
+      ".oHbbbbbbbbbbbbDo.",
+      ".oHbbbbbbbbbbbpDo.",
+      ".oHbbbbbbbbbbbbDo.",
+      ".oHpbbbbbbbbbbbDo.",
+      ".ocbbbbbbbbbbbbDo.",
+      ".ocbbbbbbbbbbbTDo.",
+      ".ocTTbbpbbbbTTcDo.",
+      ".occccccccccccDDo.",
+      "..oooooooooooooo..",
+    ]
+  );
+  const colors = [...new Set([...ORIGINAL_SPRITE.colors, ...s.colors])];
+  return { ...s, colors, rows: s.rows.map((row) => row.map((v) => (v ? colors.indexOf(s.colors[v - 1]) + 1 : 0))) };
+})();
+const DEFAULT_PAL = buildSpritePal(DEFAULT_SPRITE);
+
 export const PRESETS = [
+  { id: "original", name: "original bread", emoji: "🍞", sprite: ORIGINAL_SPRITE },
   {
     id: "cat", name: "cat", emoji: "🐱",
     sprite: charSprite(
-      { o: "#e8944a", d: "#a4562a", w: "#fff6ea" },
+      { d: "#7a3d1c", o: "#f0a050", s: "#c8702e", w: "#fff0dc", p: "#f2a9a0" },
       [
         "...d..........d...",
-        "..odo........odo..",
-        "..ood........doo..",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oodooodooodoo...",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oooooooooooooo..",
-        "..oodooodooodoo...",
-        "..owwooooooooowwo.",
-        "...d...dddd...d...",
-        "..................",
+        "..dod........dod..",
+        "..dpod......dopd..",
+        "..dpooddddddoopd..",
+        "..dooosossosoood..",
+        "..dooooossoooood..",
+        "..dooooooooooood.s",
+        "..doooooooooooodss",
+        "..dsoooooooooosdoo",
+        "..doooooooooooodss",
+        "..dsoooooooooosdoo",
+        "..doooooooooooodoo",
+        "..dooowwwwwwooodoo",
+        "..doowwwwwwwwoodo.",
+        "..dooowwwwwwoood..",
+        "..dwwddddddddwwd..",
       ]
     ),
   },
   {
     id: "ghost", name: "ghost", emoji: "👻",
     sprite: charSprite(
-      { g: "#f2f0e8" },
+      { g: "#f8f8ff", s: "#b9c3e0", p: "#f2b8c6" },
       [
-        "..................",
-        ".....gggggggg.....",
-        "....gggggggggg....",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gggggggggggggg..",
-        "..gg..gg..gg..gg..",
-        "..gg..gg..gg..gg..",
-        "..................",
+        "......gggggg......",
+        "....gggggggggs....",
+        "...ggggggggggss...",
+        "..ggggggggggggss..",
+        "..ggggggggggggss..",
+        "..ggggggggggggss..",
+        "..ggggggggggggss..",
+        "g.gggggggggggggg.s",
+        "gggggggggggggggggs",
+        ".gggggggggggggggs.",
+        "..gpggggggggggps..",
+        "..ggggggggggggss..",
+        "..ggggggggggggss..",
+        "..ggggggggggggss..",
+        "..ggg.ggggggggss..",
+        "...g...ggss...g...",
       ]
     ),
   },
   {
     id: "invader", name: "invader", emoji: "👾",
     sprite: charSprite(
-      { x: "#58c896" },
+      { x: "#58c896", d: "#2f8f68", h: "#b4f0d2" },
       [
-        "..................",
-        "...x..........x...",
-        "....x........x....",
-        "..xxxxxxxxxxxxxx..",
-        "...xx.xxxxxx.xx...",
-        "..xxxxxxxxxxxxxx..",
-        "..xxxxxxxxxxxxxx..",
-        "..xxxxxxxxxxxxxx..",
-        "..xxxxxxxxxxxxxx..",
-        "..xxxxxxxxxxxxxx..",
-        "...xx.xxxxxx.xx...",
-        "...xx.xxxxxx.xx...",
-        "...xx........xx...",
+        "...hx........x....",
         "....xx......xx....",
-        "..................",
-        "..................",
+        "...xxxxxxxxxxxd...",
+        "..hhxxxxxxxxxxxd..",
+        "x.hxxxxxxxxxxxxh.d",
+        "x.xxxxxxxxxxxxxx.d",
+        "xxxxxxxxxxxxxxxxxd",
+        "xxxxxxxxxxxxxxxxxd",
+        "xxxxxxxxxxxxxxxxxd",
+        ".xxxxxxxxxxxxxxxd.",
+        "..xxxxxxxxxxxxxd..",
+        "..xxxxxxxxxxxxxd..",
+        "..dddddddddddddd..",
+        "...dd..dddd..dd...",
+        "..xx..xx..xx..xx..",
+        ".xx............xx.",
       ]
     ),
   },
   {
     id: "robot", name: "robot", emoji: "🤖",
     sprite: charSprite(
-      { r: "#b8bec8", d: "#7d848f", t: "#10a37f" },
+      { d: "#5b6675", m: "#9aa7b8", h: "#dbe3ec", l: "#bfe8dc", w: "#eafaf5", r: "#e0605a", y: "#ffd166", t: "#10a37f" },
       [
-        "........tt........",
-        "........tt........",
-        "..rrrrrrrrrrrrrr..",
-        "..rddddddddddddr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rdrrrrrrrrrrdr..",
-        "..rddddddddddddr..",
-        "..rrrrrrrrrrrrrr..",
-        "..dd..........dd..",
-        "..................",
+        "........rr........",
+        "........dd........",
+        "...dddddddddddd...",
+        "..dhhhhhmmmmmmmd..",
+        "..dmddddddddddmd..",
+        "..dmllllllllwwmd..",
+        "..dmlllllllllwmd..",
+        "mmdmllllllllllmdmm",
+        "mmdmllllllllllmdmm",
+        "mmdmllllllllllmdmm",
+        "..dmllllllllllmd..",
+        "..dmllllllllllmd..",
+        "..dmddddddddddmd..",
+        "..dmmrmymtmmmmmd..",
+        "..dddddddddddddd..",
+        "...ddd......ddd...",
       ]
     ),
   },
   {
     id: "pumpkin", name: "pumpkin", emoji: "🎃",
     sprite: charSprite(
-      { p: "#e8862e", d: "#b55f17", g: "#5d8a3c" },
+      { o: "#a04e12", p: "#f0913a", r: "#d97724", h: "#ffc67d", g: "#6fa045", G: "#3f6027", l: "#8fbf5f" },
       [
-        "........gg........",
-        "........gg........",
-        "...pppppppppppp...",
-        "..pppppppdpppppp..",
-        "..pppppppdpppppp..",
-        "..pppppppdpppppp..",
-        "..pppppppppppppp..",
-        "..pppppppppppppp..",
-        "..pppppppppppppp..",
-        "..pppppppppppppp..",
-        "..pppppppppppppp..",
-        "..pppppppppppppp..",
-        "..pppppppdpppppp..",
-        "..pppppppdpppppp..",
-        "...pppppppppppp...",
-        "..................",
+        ".........Gg.......",
+        "....lgg.Gg........",
+        "...ooogoGGooooo...",
+        ".ooprpppppppprpoo.",
+        "ophhrpppppppprpppo",
+        "ophprpppppppprppro",
+        "ophprpppppppprppro",
+        "ophprpppppppprppro",
+        "oppprpppppppprppro",
+        "oppprpppppppprppro",
+        "oppprpppppppprppro",
+        "oppprpppppppprppro",
+        "oppprpppppppprppro",
+        "ooprpppppppppprpoo",
+        ".oopprpppppprppoo.",
+        "..oooooooooooooo..",
       ]
     ),
   },
   {
     id: "shroom", name: "shroom", emoji: "🍄",
     sprite: charSprite(
-      { r: "#e0605a", w: "#fff6ea", c: "#f0e0c0", d: "#c9b896" },
+      { R: "#9c3535", r: "#e0605a", h: "#f2938c", w: "#fff6ea", g: "#dcc79c", c: "#f6e8cc", d: "#c2a878" },
       [
-        ".....rrrrrrrr.....",
-        "..rrrrrrrrrrrrrr..",
-        "..rrwwrrrrrrwwrr..",
-        "..rrrrrrwwrrrrrr..",
-        "..rrrrrrrrrrrrrr..",
-        "...rrrrrrrrrrrr...",
-        "....cccccccccc....",
-        "....cccccccccc....",
-        "....cccccccccc....",
-        "....cccccccccc....",
-        "....cccccccccc....",
-        "....cccccccccc....",
-        "....cccccccccc....",
+        ".....RRRRRRRR.....",
+        "...RRrhhrrwwrRR...",
+        "..RrhrrrrwwwrrrR..",
+        ".RhwwrrrrrwwrrrrR.",
+        "RrwwwrrrrrrrwwrrrR",
+        "RRrwrrrrrrrrwwrrRR",
+        ".RRggggggggggggRR.",
+        "...dccccccccccd...",
+        "...dccccccccccd...",
+        "...dccccccccccd...",
+        "...dccccccccccd...",
+        "...dccccccccccd...",
+        "...dccccccccccd...",
+        "..dccccccccccccd..",
+        "..dccccccccccccd..",
+        "..dddddddddddddd..",
+      ]
+    ),
+  },
+  {
+    id: "onigiri", name: "onigiri", emoji: "🍙",
+    sprite: charSprite(
+      { w: "#f7f3ea", n: "#2f3f3a" },
+      [
+        ".......wwww.......",
+        "......wwwwww......",
+        ".....wwwwwwww.....",
+        ".....wwwwwwww.....",
+        "....wwwwwwwwww....",
+        "...wwwwwwwwwwww...",
+        "...wwwwwwwwwwww...",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        ".wwwwwwwwwwwwwwww.",
+        ".wwwwwwwwwwwwwwww.",
+        ".wwwwwwwwwwwwwwww.",
+        ".wwwwnnnnnnnnwwww.",
+        ".wwwwnnnnnnnnwwww.",
+        ".wwwwnnnnnnnnwwww.",
+        "..wwwnnnnnnnnwww..",
+      ]
+    ),
+  },
+  {
+    id: "avocado", name: "avocado", emoji: "🥑",
+    sprite: charSprite(
+      { d: "#4a6b2f", l: "#d6e08a", p: "#8a5a33" },
+      [
+        ".......dddd.......",
+        "......dddddd......",
+        ".....dlllllld.....",
+        "....ddlllllldd....",
+        "....dlllllllld....",
+        "...ddlllllllldd...",
+        "...dlllllllllld...",
+        "..ddlllllllllldd..",
+        "..dlllllllllllld..",
+        ".ddlllllllllllldd.",
+        ".dlllllllllllllld.",
+        ".dlllllllllllllld.",
+        ".dllllpppppplllld.",
+        ".ddlllppppppllldd.",
+        "..dddlpppppplddd..",
         "....dddddddddd....",
-        "..................",
-        "..................",
+      ]
+    ),
+  },
+  {
+    id: "toaster", name: "toaster", emoji: "🔌",
+    sprite: charSprite(
+      { c: "#a45d25", b: "#f6d8a4", s: "#c3cad4", d: "#7d848f", r: "#e0605a", k: "#3a3f47" },
+      [
+        "..ccccc....ccccc..",
+        "..cbbbc....cbbbc..",
+        "..cbbbc....cbbbc..",
+        "..cbbbc....cbbbc..",
+        ".dddddddddddddddd.",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dssssssssssssssssd",
+        "dsssssssrrsssssssd",
+        "dddddddddddddddddd",
+        ".kkk..........kkk.",
+      ]
+    ),
+  },
+  {
+    id: "frog", name: "frog", emoji: "🐸",
+    sprite: charSprite(
+      { g: "#7fb85a", l: "#d9ecb0", d: "#4f7d38" },
+      [
+        "..ggg........ggg..",
+        ".gglgg......gglgg.",
+        ".ggggg......ggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggggggggggggggg.",
+        ".gggllllllllllggg.",
+        "ggggllllllllllgggg",
+        "ggggllllllllllgggg",
+        "dddd..........dddd",
+      ]
+    ),
+  },
+  {
+    id: "penguin", name: "penguin", emoji: "🐧",
+    sprite: charSprite(
+      { k: "#33415c", w: "#f4f4f0", f: "#f4a261" },
+      [
+        "......kkkkkk......",
+        "....kkkkkkkkkk....",
+        "...kkkkkkkkkkkk...",
+        "...kkkkkkkkkkkk...",
+        "..kkkkkkkkkkkkkk..",
+        "..kkwwwwkkwwwwkk..",
+        "..kwwwwwwwwwwwwk..",
+        "..kwwwwwwwwwwwwk..",
+        "..kwwwwwwwwwwwwk..",
+        "..kwwwwwwwwwwwwk..",
+        ".kkwwwwwwwwwwwwkk.",
+        ".kkwwwwwwwwwwwwkk.",
+        "kkkwwwwwwwwwwwwkkk",
+        "k.kkwwwwwwwwwwkk.k",
+        "..kkkwwwwwwwwkkk..",
+        "...ffff....ffff...",
+      ]
+    ),
+  },
+  {
+    id: "bunny", name: "bunny", emoji: "🐰",
+    sprite: charSprite(
+      { w: "#efe6dc", p: "#f0a8b0", s: "#c9bcae" },
+      [
+        "....ww......ww....",
+        "...wppw....wppw...",
+        "...wppw....wppw...",
+        "...wppw....wppw...",
+        "...wwwwwwwwwwww...",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..wwwwwwwwwwwwww..",
+        "..ssss......ssss..",
+      ]
+    ),
+  },
+  {
+    id: "octopus", name: "octopus", emoji: "🐙",
+    sprite: charSprite(
+      { x: "#e58fb0", h: "#f7c3d6" },
+      [
+        ".....xxxxxxxx.....",
+        "...xxxxxxxxxxxx...",
+        "..xxxxxxxxxxxxxx..",
+        ".xxhxxxxxxxxxxhxx.",
+        ".xhxxxxxxxxxxxxhx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxxxx.",
+        ".xx.xx.xxxx.xx.xx.",
+        "xx.xx..xxxx..xx.xx",
+        "x..x...x..x...x..x",
+      ]
+    ),
+  },
+  {
+    id: "burger", name: "burger", emoji: "🍔",
+    sprite: charSprite(
+      { b: "#e0a050", t: "#fff0cc", g: "#6fa83f", m: "#6b3f26", u: "#c98638" },
+      [
+        "......bbbbbb......",
+        "...bbbbbbbbbbbb...",
+        "..bbtbbbttbbbtbb..",
+        ".bbbbbtbbbbtbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbbbb.",
+        "gg.ggg.gggg.ggg.gg",
+        "mmmmmmmmmmmmmmmmmm",
+        ".uuuuuuuuuuuuuuuu.",
+        "..uuuuuuuuuuuuuu..",
       ]
     ),
   },
@@ -985,6 +1207,7 @@ function drawMemoryBoxes(ctx, n, bx = SHELF_X) {
 // snow drift and dusting, frost sparkle on clear cold mornings, canopies
 // that lean into a gust. The rooms stay dry — he watches it all from the
 // window. Data: js/weather.js (Open-Meteo, cached 30 min, silent offline).
+let umbrellaOver = null;   // { x0, x1, y } while his umbrella is up — set by render()
 function drawWeather(ctx, now) {
   const kind = weatherKind(getWeather());
   if (!kind) return;
@@ -996,7 +1219,9 @@ function drawWeather(ctx, now) {
   // are spread over the whole world (low-discrepancy, so no stripes or clumps)
   // and only drawn where it's actually outside and on screen.
   const top = -(EXPANDED_VIEW_H - ROOM_H), H = 22 - top;
-  const outside = (x, y) => y < ROOF_Y || (x >= gx && x < gx + gw);
+  const dry = umbrellaOver;
+  const outside = (x, y) => (y < ROOF_Y || (x >= gx && x < gx + gw))
+    && !(dry && x >= dry.x0 && x < dry.x1 && y >= dry.y);
   const fall = (n, speed, drift, h) => {
     for (let i = 0; i < n; i++) {
       const x = Math.floor((((i * 0.618034) % 1) * ROOM_W + drift(i)) % ROOM_W);
@@ -1432,6 +1657,7 @@ function drawGarden(ctx, now) {
     drawTree(ctx, gx + t, sway);
   }
   drawGardenDressing(ctx, gx, gw, L);
+  if (engine?.snowman) drawSnowman(ctx, snowmanX(), engine.snowman);
   // stars over the garden — expanded has the whole sky for that (drawSkyExtension)
   if (!isExpanded()) {
     ctx.fillStyle = PAL.w;
@@ -1586,8 +1812,15 @@ function drawRecordPlayer(ctx, x, now) {
   box(ctx, "#472a12", x, 20, 1, 1); box(ctx, "#472a12", x + 9, 20, 1, 1);
   box(ctx, "#a33b3b", x + 1, 13, 8, 2);                               // the deck
   box(ctx, PAL.K, x + 2, 12, 5, 1);                                   // the record
-  box(ctx, PAL.w, x + 2 + (mqReduce.matches ? 2 : Math.floor(now / 200) % 5), 12, 1, 1);
+  const playing = engine && engine.recordUntil > now, still = mqReduce.matches || !playing;
+  box(ctx, PAL.w, x + 2 + (still ? 2 : Math.floor(now / 200) % 5), 12, 1, 1);
   box(ctx, PAL.g, x + 7, 11, 1, 2);
+  if (playing) for (let i = 0; i < 3; i++) {                          // notes drift up off the deck
+    const t = mqReduce.matches ? i / 3 : (now / 2600 + i / 3) % 1;
+    const nx = x + 2 + i * 3 + Math.round(Math.sin(t * 6 + i) * 1.5), ny = 10 - Math.round(t * 9);
+    const col = [PAL.y, "#f5a6d8", PAL.q][i];
+    box(ctx, col, nx, ny, 1, 1); box(ctx, col, nx + 1, ny - 2, 1, 3);
+  }
 }
 
 function drawBeanbag(ctx, x) {
@@ -1596,6 +1829,57 @@ function drawBeanbag(ctx, x) {
   box(ctx, "#6f5296", x + 1, 17, 9, 2);
   box(ctx, "#533c73", x, 19, 11, 2);
   box(ctx, "#8e6ab0", x + 3, 15, 2, 1);
+}
+
+// the front lip of each seat, drawn over him once he's in it
+function drawBeanbagFront(ctx, x) {
+  box(ctx, "#6f5296", x - 2, 18, 15, 1);
+  box(ctx, "#6f5296", x - 3, 19, 17, 1);
+  box(ctx, "#533c73", x - 3, 20, 17, 2);
+  box(ctx, "#8e6ab0", x, 18, 3, 1);
+}
+function drawCouchFront(ctx, x) {
+  box(ctx, "#4f837d", x + 1, 18, 16, 1);
+  box(ctx, "#355a56", x + 1, 19, 16, 1);
+  box(ctx, "#3f6b66", x - 1, 15, 3, 5); box(ctx, "#3f6b66", x + 16, 15, 3, 5);
+  box(ctx, "#4f837d", x - 1, 14, 3, 1); box(ctx, "#4f837d", x + 16, 14, 3, 1);
+  box(ctx, "#472a12", x + 1, 20, 1, 1); box(ctx, "#472a12", x + 16, 20, 1, 1);
+}
+
+function drawBird(ctx, x, y, dir, peck, col) {
+  const head = dir > 0 ? x + 2 : x - 1, hy = peck ? y + 1 : y - 1;
+  box(ctx, col, x, y, 3, 2);
+  box(ctx, col, head, hy, 2, 1);
+  box(ctx, PAL.w, dir > 0 ? head + 1 : head, hy, 1, 1);             // eye
+  box(ctx, PAL.f, dir > 0 ? head + 2 : head - 1, hy, 1, 1);         // beak
+}
+
+function drawSnowman(ctx, x, stage) {
+  const ball = (y, w) => {
+    const l = x + (8 - w) / 2;
+    box(ctx, "#e8f0f8", l + 1, y, w - 2, 4); box(ctx, "#e8f0f8", l, y + 1, w, 2);
+    box(ctx, "#b9cadb", l + 1, y + 3, w - 2, 1);
+  };
+  if (stage >= 1) ball(17, 8);
+  if (stage >= 2) { ball(13, 6); box(ctx, PAL.K, x + 3, 14, 1, 1); box(ctx, PAL.K, x + 3, 16, 1, 1); }
+  if (stage >= 3) {
+    box(ctx, "#6b4a2f", x - 1, 13, 2, 1); box(ctx, "#6b4a2f", x + 7, 13, 2, 1);   // twig arms
+    box(ctx, "#e8f0f8", x + 2, 9, 4, 4);
+    box(ctx, PAL.K, x + 2, 10, 1, 1); box(ctx, PAL.K, x + 4, 10, 1, 1);
+    box(ctx, PAL.f, x + 1, 11, 2, 1);                                               // carrot, at him
+    box(ctx, PAL.R, x + 1, 12, 6, 1); box(ctx, PAL.R, x + 5, 13, 1, 2);             // scarf
+    box(ctx, PAL.K, x + 1, 8, 6, 1); box(ctx, PAL.K, x + 2, 6, 4, 2);               // hat
+  }
+}
+
+// Up whenever he's out in the rain. The canopy keeps the drops off him:
+// drawWeather skips whatever it covers.
+function drawUmbrella(ctx, ox, oy) {
+  box(ctx, "#8a929c", ox + 18, oy - 2, 1, 12); box(ctx, "#6b4a2f", ox + 18, oy + 10, 1, 2);
+  box(ctx, "#c94f4f", ox + 5, oy - 5, 11, 1);
+  box(ctx, "#c94f4f", ox + 1, oy - 4, 19, 1);
+  box(ctx, "#a33b3b", ox - 2, oy - 3, 25, 1);
+  for (let x = ox - 2; x < ox + 23; x += 6) box(ctx, "#a33b3b", x, oy - 2, 1, 1);
 }
 
 // The rack's LEDs are busy when he is: they race while tools are running.
@@ -1875,6 +2159,103 @@ const arcadeX = () => officeX() + 46;
 const chairX = () => stationX() - 13;
 const sitX = () => chairX() + 3;
 
+// ---------- outings: things he does with the furniture and the garden ----------
+// One entry per outing; the idle routine, the renderer, the World tab and the
+// studio's buttons all read this table. He walks to `at` ([x, floor]), then
+// for `ms` holds the pose while `step` runs every tick:
+//   need  — furniture that must be unlocked    when — is it on offer right now?
+//   dir   — which way he faces                 face — expression while at it
+//   dy    — how far he sinks into the seat     front — drawn over him
+// `weather` tells the studio which sky to hang for it.
+const beat = (a, now, ms) => { if (now < (a.beatAt || 0)) return false; a.beatAt = now + ms; return true; };
+const wetOut = () => ["rain", "snow"].includes(weatherKind(getWeather()));
+const spray = (e, n, x, y, cols, up = 0.7) => {
+  if (mqReduce.matches) return;
+  for (let i = 0; i < n; i++) e.crumbs.push({
+    x: x + (Math.random() - 0.5) * 8, y, vx: (Math.random() - 0.5) * 1.4,
+    vy: -up - Math.random() * up, life: 12 + Math.floor(Math.random() * 6), col: pick(cols),
+  });
+};
+const gardenAt = (f) => [HOME_W + f(gardenLayout(OUT_W, 0)), 0];
+const snowmanX = () => gardenAt((L) => L.pondX + L.pondW + 8)[0];
+export const OUTINGS = {
+  stargaze: { icon: "🔭", label: "telescope", doing: "stargazing", need: "telescope", weight: 10,
+    when: () => !wetOut() && ["evening", "night"].includes(timeBand()),
+    at: () => [SCOPE_X - BREAD_W + 1, 1], dir: 1, face: "focused", ms: [9000, 14000],
+    say: ["…huh. stars.", "still there. good.", "that one's a plane."], journal: "Spent a while at the telescope." },
+  arcade: { icon: "🕹", label: "arcade", doing: "on the arcade", need: "arcade", weight: 9,
+    at: () => [arcadeX() - BREAD_W + 1, 1], dir: 1, face: "focused", ms: [9000, 15000],
+    say: ["one more go.", "insert coin.", "that was lag."], journal: "Defended a high score on the arcade.",
+    step(e, a, now) { e.arcadeUntil = now + 300; if (beat(a, now, 2600)) e.hopSmall(); } },
+  records: { icon: "🎵", label: "records", doing: "listening to records", need: "recordplayer", weight: 9,
+    at: () => [RECORD_X - BREAD_W, 1], dir: 1, face: "content", ms: [10000, 15000],
+    say: ["this is the good bit.", "…tune.", "proper vinyl."], journal: "Put a record on.",
+    step(e, a, now) { e.recordUntil = now + 15000; } },         // it plays on after he wanders off
+  beanbag: { icon: "🫘", label: "beanbag", doing: "dozing on the beanbag", need: "beanbag", weight: 8,
+    at: () => [BEANBAG_X - 4, 1], dir: 1, face: "sleep", dy: 2, ms: [12000, 18000],
+    say: ["just resting my eyes.", "five minutes."], front: (ctx) => upstairs(ctx, () => drawBeanbagFront(ctx, BEANBAG_X)) },
+  couch: { icon: "🛋", label: "couch", doing: "on the couch", need: "couch", weight: 9,
+    at: () => [couchX(), 0], dir: 1, face: "content", dy: -2, ms: [10000, 16000],
+    say: ["ahh.", "break. official one.", "comfy. whatever."], front: (ctx) => drawCouchFront(ctx, couchX()) },
+  vending: { icon: "🥤", label: "vending machine", doing: "getting a drink", need: "vending", weight: 8,
+    at: () => [vendingX() - BREAD_W, 0], dir: 1, ms: [7000, 9000], say: ["B4. always B4.", "exact change only. typical."],
+    step(e, a, now) {
+      if (!a.can && now - a.t0 > 1600) { a.can = true; spray(e, 3, vendingX() + 4, 18, [PAL.w]); e.hopSmall(); }
+    },
+    front(ctx, now, a, ox, oy) {                                // the can he bought
+      if (!a.can) return;
+      box(ctx, PAL.s, ox - 2, oy + 9, 2, 3); box(ctx, PAL.w, ox - 2, oy + 9, 2, 1);
+    } },
+  birds: { icon: "🐦", label: "feed the birds", doing: "feeding the birds", weight: 10,
+    when: () => !wetOut() && timeBand() !== "night",
+    at: () => gardenAt((L) => L.trees[0] + 11), dir: 1, face: "content", ms: [12000, 15000],
+    say: ["it's bread. don't think about it.", "one each.", "oi. share."], journal: "Fed the birds in the garden.",
+    step(e, a, now) {
+      if (now < a.until - 4000 && beat(a, now, 1900) && !mqReduce.matches)
+        for (let i = 0; i < 3; i++) e.crumbs.push({ x: e.xF + 17, y: 14, vx: 0.5 + Math.random() * 1.1, vy: -0.6, life: 16, col: PAL.p });
+    },
+    front(ctx, now, a, ox) {                                    // they drop in one by one, peck, and leave together
+      for (let i = 0; i < 3; i++) {
+        const t = mqReduce.matches ? 1 : Math.min((now - a.t0 - 1200 - i * 900) / 900, (a.until - now - i * 150) / 900, 1);
+        if (t <= 0) continue;
+        const peck = t === 1 && !mqReduce.matches && Math.floor(now / 260 + i * 1.7) % 4 === 0;
+        drawBird(ctx, ox + 21 + i * 7 + Math.round((1 - t) * 14), 19 - Math.round((1 - t) * 20), -1, peck, ["#3a3f47", "#6b4a2f", "#4a5f7a"][i]);
+      }
+    } },
+  pond: { icon: "🪨", label: "by the pond", doing: "skimming stones", need: "pond", weight: 9, when: () => !wetOut(),
+    at: () => gardenAt((L) => L.pondX - BREAD_W + 1), dir: 1, ms: [10000, 14000], say: ["plop.", "three skips. ask anyone.", "peaceful. ish."],
+    step(e, a, now) {
+      if (now - a.t0 < 800 || !beat(a, now, 2600)) return;
+      a.stoneAt = now;
+      if (!mqReduce.matches) e.crumbs.push({ x: e.xF + 17, y: 14, vx: 1, vy: -1.2, life: 9, col: PAL.w });
+    },
+    front(ctx, now, a, ox) {                                    // rings spreading where it went in
+      const t = (now - (a.stoneAt || -1e9) - 800) / 1200;
+      if (t < 0 || t > 1) return;
+      const r = 1 + Math.round(t * 4), x = ox + 26;
+      box(ctx, "#cfe9ff", x - r, 20, 2, 1); box(ctx, "#cfe9ff", x + r - 1, 20, 2, 1);
+    } },
+  puddles: { icon: "☔", label: "puddles", doing: "splashing about", weather: "rain", weight: 14,
+    when: () => weatherKind(getWeather()) === "rain",
+    at: () => [HOME_W + Math.round(OUT_W * 0.45) - 8, 0], dir: 1, face: "content", ms: [8000, 12000],
+    say: ["…don't tell anyone.", "splash. hmph.", "soggy. worth it."], journal: "Went splashing in the rain.",
+    step(e, a, now) {
+      if (a.up && !e.airborne) { a.up = false; spray(e, 8, e.xF + 9, 19, ["#9ecbff", PAL.w, PAL.q], 0.9); }
+      if (!a.up && !mqReduce.matches && beat(a, now, 1400)) { a.up = e.airborne = true; e.jumpV = 2; }
+    } },
+  snowman: { icon: "⛄", label: "snowman", doing: "building a snowman", weather: "snow", weight: 20,
+    when: () => weatherKind(getWeather()) === "snow" && !(engine.snowman >= 3),
+    at: () => [snowmanX() - BREAD_W + 1, 0], dir: 1, face: "focused", ms: [12500, 12500],
+    say: ["needs more snow.", "he looks smug. good.", "don't melt."], journal: "Built a snowman.",
+    step(e, a, now) {                                           // 1 base · 2 body · 3 head, hat and scarf
+      if (a.t0 === now && e.snowman >= 3) e.snowman = 0;
+      if (now - a.t0 > 2500 && e.snowman < 3 && beat(a, now, 3000)) {
+        e.snowman++; e.hopSmall();
+        spray(e, 6, snowmanX() + 4, 21 - e.snowman * 4, [PAL.w, "#d5e2ee"]);
+      }
+    } },
+};
+
 // ---------- grumble lines (the bread's disposition) ----------
 const GRUMBLE_IDLE = ["hmph.", "*sigh*", "unimpressed.", "…", "what.", "tch.", "hmmph."];
 const GRUMBLE_SMUG = ["told you so.", "hmph. knew it.", "*smug*", "oops?"];
@@ -1915,7 +2296,7 @@ function drawFaceGrid(ctx, grid, pal, ox, oy, gx) {
     const shift = y <= 2 ? gx : 0;
     for (let x = 0; x < row.length; x++) {
       const col = pal[row[x]];
-      if (col) ctx.fillRect(ox + x + shift, oy + y, 1, 1);
+      if (col) { ctx.fillStyle = col; ctx.fillRect(ox + x + shift, oy + y, 1, 1); }
     }
   }
 }
@@ -2075,6 +2456,7 @@ export function companionActivity() {
   return {
     scene: engine.computeScene(now),
     act: engine.act?.type || null,
+    doing: (engine.act?.outing && OUTINGS[engine.act.type].doing) || null,
     room,
     running: engine.agentRunning,
   };
@@ -2156,6 +2538,9 @@ class BreadEngine {
     this.nextHopAt = 0;
     this.drag = null;             // { grabX, grabY } while the pointer holds him
     this.act = null;              // idle act (T21): { type, until }
+    this.snowman = 0;             // how much of the garden's snowman is built (0–3)
+    this.recordUntil = 0;         // the record player is spinning until this
+    this.notedAt = {};            // last journal line per outing
     this.snack = null;            // { x } crumb waiting to be snacked (T21)
     this.hurry = false;           // sprinting to the desk (T22)
     this.hurryUntil = 0;
@@ -2362,6 +2747,9 @@ class BreadEngine {
       } else if (this.level === 1) { this.level = 0; this.yOff = 0; }
     }
 
+    if (sc === "sleep" && this.act?.outing) this.act = null;   // bed wins
+    if (this.snowman && !["snow", "frost"].includes(weatherKind(getWeather()))) this.snowman = 0;   // it thawed
+
     // idle acts (T21): occasional bits of business — flop, stretch, watching
     // the fish, snacking a crumb. Never mid-run, never asleep, never dragged.
     if (sc === "idle" && !this.agentRunning && !this.inBed && !this.drag) {
@@ -2374,7 +2762,8 @@ class BreadEngine {
           this.eatSnack(now); this.act = null;
         } else if (a.type === "carryBox" && arrived && !this.walking) {
           this.dustPuff(this.xF); this.act = null;   // the box goes out with him (T40)
-        } else if (a.type === "coffeeBreak") this.stepCoffeeBreak(a, now, arrived);
+        } else if (a.outing) this.stepOuting(a, now);
+        else if (a.type === "coffeeBreak") this.stepCoffeeBreak(a, now, arrived);
         else if (a.type === "windowWatch") this.stepWindowWatch(a, now, arrived);
         else if (a.type === "doodle") this.stepDoodle(a, now, arrived);
         else if (a.type === "tendPlants") this.stepTendPlants(a, now, arrived);
@@ -2724,12 +3113,21 @@ class BreadEngine {
          ["windowWatch", 27], ["doodle", 8], ["tendPlants", 7], ["pace", 7], ["feedFish", 8]]
       : [["flop", 12], ["stretch", 10], ["fishWatch", 10], ["snack", 10], ["coffeeBreak", 10],
          ["windowWatch", 8], ["doodle", 8], ["tendPlants", 8], ["pace", 8], ["feedFish", 8], ["none", 8]];
-    const roll = Math.random() * 100;
-    let acc = 0, type = "none";
-    for (const [t, wt] of table) { acc += wt; if (roll < acc) { type = t; break; } }
+    // nothing locked: no doodling on a whiteboard that isn't there yet
+    const needs = { doodle: "whiteboard", tendPlants: "plant" };
+    const options = table.filter(([t]) => !needs[t] || owned(needs[t]));
+    for (const [id, o] of Object.entries(OUTINGS))
+      if ((!o.need || owned(o.need)) && (!o.when || o.when())) options.push([id, o.weight]);
+    let roll = Math.random() * options.reduce((n, [, wt]) => n + wt, 0), type = "none";
+    for (const [t, wt] of options) { roll -= wt; if (roll < 0) { type = t; break; } }
     if (forced) type = forced;   // the studio's buttons
 
-    if (type === "flop") {
+    if (OUTINGS[type]) {
+      const [x, level] = OUTINGS[type].at();
+      this.act = { type, outing: true, phase: "going", x, level, until: now + 70000 };   // it can be a long way
+      if (mqReduce.matches) this.standAt(x, level);
+      else this.goTo(x, level);
+    } else if (type === "flop") {
       this.act = { type, until: now + 2200 + Math.random() * 1500 };
     } else if (type === "stretch") {
       this.act = { type, until: now + 1600 + Math.random() * 800 };
@@ -2814,6 +3212,24 @@ class BreadEngine {
     } else if (a.phase === "back" && arrived && !this.walking) {
       this.act = null;
     }
+  }
+
+  stepOuting(a, now) {
+    const o = OUTINGS[a.type];
+    if (a.phase === "going") {
+      if (this.walking || this.climb || this.loftTrip) return;
+      // sent somewhere else on the way? then that's that
+      if (this.level !== a.level || Math.abs(this.xF - a.x) > 3) { this.act = null; return; }
+      a.phase = "doing"; a.t0 = now; a.until = now + rand(o.ms);
+      this.xF = a.x; this.dir = o.dir;
+      this.emitBubble(pick(o.say));
+      if (o.journal && now - (this.notedAt[a.type] || 0) > 3600_000) {
+        this.notedAt[a.type] = now;
+        addJournal("act", o.journal);
+      }
+    }
+    o.step?.(this, a, now);
+    if (now >= a.until) this.act = null;
   }
 
   stepWindowWatch(a, now, arrived) {
@@ -3101,6 +3517,7 @@ function furnitureTap(ax, ay) {
     }
   }
   if (zone === "arcade") engine.arcadeUntil = now + 2500;   // someone put a coin in
+  if (zone === "records") engine.recordUntil = now + 8000;  // needle down
   // The management panel (World tab) listens for taps so it can show what the
   // object is reporting — existing click/drag behaviour is untouched.
   window.dispatchEvent(new CustomEvent("piweb-furniture", { detail: { zone, ax, ay } }));
@@ -3182,8 +3599,12 @@ function render() {
   // (back turned, pole and near steps in front of him), and round again
   const turn = engine.climb ? stairAngle(engine.yOff) : 0;
   const behind = Math.cos(turn) < -0.01;
+  // at an outing: its pose, and whatever is drawn over him
+  const outing = engine.act?.outing && engine.act.phase === "doing" && !engine.drag && scene !== "sleep"
+    ? OUTINGS[engine.act.type] : null;
+  const sway = engine.act?.type === "records" && outing && !mqReduce.matches ? Math.round(Math.sin(now / 380)) : 0;
   const swing = Math.round(Math.sin(turn) * STAIR_SWING * (homeSide(engine.xF) ? 1 : -1));
-  const ox = Math.round(engine.xF) + swing + (engine.hurry && engine.walking ? engine.dir : 0)
+  const ox = Math.round(engine.xF) + swing + sway + (engine.hurry && engine.walking ? engine.dir : 0)
     - (deskIdle ? engine.dir : 0);
   const air = Math.round(engine.jumpY);
   const sink = now < engine.landUntil ? 1 : 0;
@@ -3196,7 +3617,8 @@ function render() {
   const yOff = Math.round(engine.yOff || 0);   // whole pixels, even mid-flight
   const oy = BREAD_Y + yOff - hopY - air + sink + (engine.sitting ? 2 : 0) + (engine.inBed ? 3 : 0)
     - (stretching ? 2 : 0) + dozeBob + typeJig + slump
-    + (engine.act?.type === "tendPlants" && engine.act.phase === "tending" ? 2 : 0);
+    + (engine.act?.type === "tendPlants" && engine.act.phase === "tending" ? 2 : 0)
+    + (outing?.dy || 0);
 
   // ground shadow (subtle, grounds the bread) — stays on his floor line, so on
   // the loft it lands on the slab instead of the room floor
@@ -3223,7 +3645,7 @@ function render() {
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
   // instead of leaning to one side and reading as "looking away"
-  const faceGrid = (flopping ? FACES.content : FACES[engine.face]) || FACES.grumpy;
+  const faceGrid = (flopping ? FACES.content : scene === "idle" && outing?.face ? FACES[outing.face] : FACES[engine.face]) || FACES.grumpy;
   let fMin = Infinity, fMax = -Infinity;
   for (const row of faceGrid)
     for (let c = 0; c < row.length; c++)
@@ -3246,7 +3668,8 @@ function render() {
   } else if (engine.walking || engine.climb) {
     gazeDx = engine.dir;
   } else if (scene === "idle") {
-    gazeDx = engine.act?.type === "fishWatch" ? -1
+    gazeDx = outing ? outing.dir
+      : engine.act?.type === "fishWatch" ? -1
       : engine.act?.type === "windowWatch" ? 0
       : engine.lookDx;
   }
@@ -3284,6 +3707,15 @@ function render() {
     const cx = ox + (engine.dir > 0 ? 18 : -2);
     ctx.fillStyle = "#6b4a2f"; ctx.fillRect(cx, oy + 9, 2, 1);   // coffee
     ctx.fillStyle = "#e8e2d6"; ctx.fillRect(cx, oy + 10, 2, 2);  // cup
+  }
+
+  outing?.front?.(ctx, now, engine.act, ox, oy);
+  // out in the rain, up goes the umbrella (not mid-sprint, nor in a doorway)
+  umbrellaOver = null;
+  if (weatherKind(getWeather()) === "rain" && engine.level === 0 && !engine.climb && !engine.drag && !engine.hurry
+      && ox > HOME_W + 7 && ox + BREAD_W < officeX() - 7) {
+    drawUmbrella(ctx, ox, oy);
+    umbrellaOver = { x0: ox - 2, x1: ox + 23, y: oy - 5 };
   }
 
   // foreground trees (T35d): the edge trees draw over everything in the
@@ -3498,13 +3930,7 @@ function drawAmbientEvents(ctx, now) {
     const bx = Math.round(gx + 2 + p * (gw - 8));
     // reduced motion: the visitor stands still rather than hopping
     const by = Math.round(19 - (reduce ? 0 : Math.abs(Math.sin(p * Math.PI * 6)) * 2));
-    ctx.fillStyle = "#3a3f47";
-    ctx.fillRect(bx, by, 3, 2);          // body
-    ctx.fillRect(bx + 2, by - 1, 2, 1);  // head
-    ctx.fillStyle = PAL.f;
-    ctx.fillRect(bx + 4, by - 1, 1, 1);  // beak
-    ctx.fillStyle = PAL.w;
-    ctx.fillRect(bx + 3, by - 1, 1, 1);  // eye
+    drawBird(ctx, bx, by, 1, false, "#3a3f47");
   }
   const star = getEvent("shootingStar");
   if (star.until > now) {

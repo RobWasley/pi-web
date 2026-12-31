@@ -19,7 +19,7 @@
 //               multi-tab sync, personality, custom sprite round-trip
 //   hygiene   — mobile overflow (compact + expanded), pet studio, console
 //
-// Usage:  npm run probe            (node scripts/probe.mjs [--port N] [--keep])
+// Usage:  npm run probe            (node scripts/probe.mjs [--port N] [--part 1-3] [--keep])
 // Needs:  the agent-browser CLI on PATH (see the browser-check skill) and a
 //         node 22+ on the box for the server (PROBE_NODE overrides discovery).
 // Each in-page payload stays well under the CDP evaluate timeout, so the
@@ -35,6 +35,27 @@ const argv = process.argv.slice(2);
 const portArg = argv.indexOf("--port");
 const PORT = portArg >= 0 ? Number(argv[portArg + 1]) : 8093;
 const KEEP = argv.includes("--keep");
+
+// The suite is three independent parts, each with its own server, browser
+// session and state. With no --part they run side by side on PORT..PORT+2.
+const PARTS = 3;
+const partArg = argv.indexOf("--part");
+const PART = partArg >= 0 ? Number(argv[partArg + 1]) : 0;
+if (!PART) {
+  const self = fileURLToPath(import.meta.url);
+  const runs = await Promise.all(Array.from({ length: PARTS }, (_, i) => new Promise((done) => {
+    const child = spawn(process.execPath, [self, "--part", String(i + 1), "--port", String(PORT + i), ...(KEEP ? ["--keep"] : [])],
+      { stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("close", () => done(out));
+  })));
+  const lines = runs.join("\n").split("\n").filter((l) => /^(PASS|FAIL) /.test(l));
+  runs.forEach((out, i) => { if (!/checks passed/.test(out)) lines.push(`FAIL  part ${i + 1} finished`); });
+  const passed = lines.filter((l) => l.startsWith("PASS")).length;
+  console.log(lines.join("\n") + `\n\n${passed}/${lines.length} checks passed`);
+  process.exit(passed === lines.length ? 0 : 1);
+}
 
 const bin = [process.env.AGENT_BROWSER, join(homedir(), ".local/bin/agent-browser")]
   .find((p) => p && existsSync(p)) || "agent-browser";
@@ -60,7 +81,7 @@ server.stdout.pipe(createWriteStream(logPath));
 server.stderr.pipe(createWriteStream(logPath));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const session = "piweb-probe";
+const session = `piweb-probe-${PART}`;
 const ab = (...args) => spawnSync(bin, ["--session", session, ...args], { encoding: "utf8", timeout: 120000 });
 const ev = (code) => {
   const r = ab("eval", code);
@@ -122,6 +143,7 @@ async function loadPage(seed, opts = {}) {
 try {
   if (!await waitForHealth()) throw new Error("server never became healthy:\n" + readFileSync(logPath, "utf8").slice(-800));
 
+  if (PART === 1) {
   // ---------- mechanics (neutral weather), as a chain of small evals ----------
   await loadPage(null);
   const mech = {};
@@ -205,6 +227,8 @@ try {
     const L = m.getLayout(); const A = m.getAnchors();
     const now = () => Date.now(); const out = {};
     park(30); e.stop(); await new Promise(r=>setTimeout(r,120));
+    e.face = 'grumpy'; e.lookDx = 0; e.act = null; e.onRender();
+    out.ink = count(cx(e.xF + 3), 12, 12, 6, '#3b2a1a');   // solid ink, not a leftover fill
     out.door = count(cx(L.HOME_W-4),5,6,17,'#14161f') === 102 && count(cx(L.HOME_W-6),4,2,18,'#5a4632') === 36
       && count(cx(L.HOME_W+2),5,2,17,'#3a3f47') === 33 && count(cx(L.HOME_W+2),13,1,1,'#ffd166') === 1
       && count(cx(L.HOME_W+4),4,2,18,'#5a4632') === 36 && count(cx(A.ox+2),5,2,17,'#3a3f47') === 33;
@@ -259,6 +283,7 @@ try {
   check("sleep: expired nap self-wakes", mech.napWake);
   check("sleep: wake yawn bubbles", mech.napBubble);
   check("sleep: cooldown after waking", mech.cooldown);
+  check("face: drawn in solid ink", mech.ink === 12, String(mech.ink));
   check("act: feedFish tosses + fish darts", mech.feedFish && mech.feedFishDone);
   check("act: pace runs full sequence", mech.pace);
   check("act: tendPlants sparkles", mech.tend);
@@ -300,6 +325,8 @@ try {
     check(`weather: ${label}`, ok(w), JSON.stringify(w));
   }
 
+  }
+  if (PART === 2) {
   // ---------- companion evolution (display modes, panel, environment,
   // telemetry, persistence) — the v0.7+ layer ----------
   await loadPage(null, { mode: "expanded" });
@@ -522,6 +549,42 @@ try {
   check("life: hours of routine without walking on air or getting stuck",
     !life.sky && !life.stuck && !life.out && life.naps > 0 && life.up > 0 && life.runs > 3 && life.desk === life.runs && life.coffee > 0, JSON.stringify(life));
 
+  // every outing, start to finish on a fast clock: he gets there, does it, and
+  // moves on; locked or out-of-season ones are never picked
+  const outings = ev(`
+  (async () => {
+    const {m, g, e} = window.__p; const w = await import('/js/weather.js');
+    const real = Date.now, paint = e.onRender; e.stop(); e.onRender = null;
+    let t = real(); Date.now = () => t;
+    const bad = [], o = {};
+    try {
+      for (const [id, spec] of Object.entries(m.OUTINGS)) {
+        w.previewWeather(spec.weather || 'clear'); g.previewLevel(12);
+        window.__park(60); e.agentRunning = false; e.override = null; e.wake(); e.startAct(t, id);
+        const [x, lvl] = spec.at(); let did = false;
+        for (let i = 0; i < 1200 && e.act?.type === id; i++) {
+          t += 90; e.nextWanderAt = e.nextActAt = t + 1e9; e.lastActivityAt = t; e.tick();
+          if (e.act?.phase === 'doing') did = e.xF === x && e.level === lvl;
+          if (id === 'snowman') o.built = e.snowman === 3;
+          if (id === 'puddles' && e.act?.phase === 'doing') { paint(); o.brolly = o.brolly || window.__p.count(0, 0, window.__p.c.width, window.__p.c.height, '#c94f4f') > 20; }
+        }
+        if (!did || e.act) bad.push(id);
+      }
+      w.previewWeather('clear'); t += 90; e.tick(); o.thawed = e.snowman === 0;
+      const picked = (lvl, wx) => { g.previewLevel(lvl); w.previewWeather(wx); const s = new Set();
+        for (let i = 0; i < 1500; i++) { window.__park(60); e.act = null; e.startAct(t); if (e.act) s.add(e.act.type); } return s; };
+      const low = picked(1, 'rain'), high = picked(12, 'snow');
+      o.locked = Object.entries(m.OUTINGS).every(([id, s]) => !s.need || !low.has(id)) && !low.has('doodle');
+      o.offered = low.has('puddles') && !low.has('snowman') && high.has('snowman') && high.has('arcade') && !high.has('birds') && !high.has('stargaze');
+    } finally { Date.now = real; e.onRender = paint; g.previewLevel(null); w.previewWeather(null); }
+    e.act = null; e.snowman = 0; e.snack = null; e.crumbs = []; e.sparkles = []; e.recordUntil = e.arcadeUntil = e.hopUntil = e.landUntil = 0;
+    e.airborne = false; e.jumpY = 0; e.override = null; e.lastWakeAt = 0; e.notedAt = {}; window.__park(60); e.start();
+    return { ...o, bad: bad.join() };
+  })()`);
+  check("outings: he gets to and finishes every one", !outings.bad, JSON.stringify(outings));
+  check("outings: only what's unlocked and in season is on offer", outings.locked && outings.offered, JSON.stringify(outings));
+  check("outings: umbrella in the rain, snowman until the thaw", outings.brolly && outings.built && outings.thawed, JSON.stringify(outings));
+
   // the panel is hidden by default and has its own persisting toggle
   const panel = ev(`
   (async () => {
@@ -577,6 +640,8 @@ try {
   })()`);
   check("env: fixed night sky renders with stars", sky.dark > 500 && sky.stars > 0, JSON.stringify(sky));
 
+  }
+  if (PART === 3) {
   // rain falls on everything outdoors — full garden height and above the roofs —
   // and never inside the house
   await loadPage(`JSON.stringify({ts: Date.now(), code: 61, temp: 7, wind: 10})`, { mode: "expanded" });
@@ -810,12 +875,35 @@ try {
     o.follows = m.getLayout().viewOffset === m.getLayout().LOFT_RISE;
     return o;
   })()`);
+  // every preset loads from its button, stands on the floor, and leaves the
+  // face readable: ink on a filled cell with real contrast
+  const presets = ev(`
+  (async () => {
+    const m = await import('/js/pet.js'); const st = window.__studio; const bad = [];
+    const lum = (h) => { const [r,g,b] = [1,3,5].map(i => { const c = parseInt(h.slice(i,i+2),16)/255; return c <= .03928 ? c/12.92 : ((c+.055)/1.055)**2.4; }); return .2126*r+.7152*g+.0722*b; };
+    const ink = lum('#3b2a1a');
+    for (const p of m.PRESETS) {
+      const s = p.sprite, why = [];
+      const btn = [...document.querySelectorAll('#ed-presets button')].find(b => b.title.includes('the ' + p.name + ' preset'));
+      btn?.click();
+      if (!btn || JSON.stringify(st.grid) !== JSON.stringify(s.rows) || !st.validateSprite(st.toSprite())) why.push('load');
+      if (!s.rows[15].some(Boolean)) why.push('floats');
+      for (let y = 6; y < 12; y++) for (let x = 4; x < 14; x++) {
+        const v = s.rows[y][x];
+        if (!v || (lum(s.colors[v-1]) + .05) / (ink + .05) < 3) { why.push('face ' + x + ',' + y); y = 99; break; }
+      }
+      if (why.length) bad.push(p.id + ': ' + why.join(' '));
+    }
+    return { n: m.PRESETS.length, bad: bad.join(' | ') };
+  })()`);
+  check("pet studio: every preset loads, stands and shows his face", presets.n >= 14 && !presets.bad, JSON.stringify(presets));
   check("pet studio: both views undistorted", studio.one && studio.house && studio.back, JSON.stringify(studio));
   check("pet studio: previews never touch saved progress", studio.preview && studio.safe, JSON.stringify(studio));
   check("pet studio: controls drive him, view follows", studio.sleep && studio.room && studio.follows, JSON.stringify(studio));
 
   const errs = (ab("errors").stdout || "").split("\n").filter((l) => l.trim() && !/favicon/i.test(l));
   check("console: no errors", errs.length === 0, errs.slice(0, 3).join(" | "));
+  }
 } catch (err) {
   check("suite ran", false, String(err.message || err).slice(0, 400));
 } finally {

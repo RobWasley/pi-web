@@ -37,7 +37,8 @@ your sessions, your skills.
 - **Pixel companion & diorama** (opt-in per browser, Settings → Appearance → Pixel mode): a grumpy
   slice of bread lives beside the composer — XP, levels and achievements; the room reacts to the
   session (context clutter, comfort tiers, compaction memory shelves, a todo whiteboard), naps are
-  capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles), the
+  capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles, and
+  outings with the unlocked furniture and the garden — one `OUTINGS` table in `public/js/pet.js`), the
   furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
 - **Companion display modes** (Settings → Appearance → Companion view, per browser):
