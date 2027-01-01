@@ -678,7 +678,7 @@
       // body from its own ink bounds, FACE_Y rows down
       const faces = getFaceSet(face);
       const rows = faces.cheery || faces.grumpy;
-      const PALF = { e: "#3b2a1a", w: "#ffffff", r: "#e89b7e", o: "#472a12", f: "#f4a261", y: "#ffd166", p: "#c99f6a" };
+      const PALF = { e: "#3b2a1a", w: "#ffffff", r: "#e89b7e", P: "#ff5c8a", o: "#472a12", f: "#f4a261", y: "#ffd166", p: "#c99f6a" };
       let fMin = 99, fMax = -1;
       for (const r of rows) for (let x = 0; x < r.length; x++) if (r[x] !== ".") { fMin = Math.min(fMin, x); fMax = Math.max(fMax, x); }
       const ox = Math.round((BREAD_W - 1) / 2 - (fMin + fMax) / 2);
