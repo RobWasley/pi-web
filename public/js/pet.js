@@ -1131,6 +1131,9 @@ export function activeFaces() {
 
 export const FACE_SET_IDS = Object.keys(FACE_SETS);
 
+// the studio previews a face set on the body before saving
+export function getFaceSet(id) { return FACE_SETS[id] || BREAD_FACES; }
+
 // PC monitor on the desk beside the bread — not a laptop in its face. Shown
 // while a run is in progress: dark frame, 10×7 screen (content drawn live by
 // drawMonitorScreen), grey stand, green power LED on the bottom bezel.

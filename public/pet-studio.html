@@ -92,6 +92,14 @@
   .act-btns { display: flex; gap: 6px; flex-wrap: wrap; }
   .note { font-size: 11px; opacity: .55; max-width: 400px; text-align: center; }
 
+  /* cluster of related groups, hairline-separated so the live pane scans as
+     sections instead of one long list */
+  .cl {
+    width: 100%; display: flex; flex-direction: column; gap: 10px; align-items: center;
+    border-top: 1px solid rgba(255,255,255,.08); padding-top: 12px;
+  }
+  .cl:first-of-type { border-top: 0; padding-top: 0; }
+
   /* ---- draw pane ---- */
   #grid-canvas {
     image-rendering: pixelated; image-rendering: crisp-edges;
@@ -150,111 +158,123 @@
         <span class="note" style="max-width:200px">applies live, saves for this browser</span>
       </div>
 
-      <div class="grp">
-        <div class="grp-label">run</div>
-        <button class="sbtn" id="btn-run">▶ run starts</button>
-        <button class="sbtn" id="btn-settle">■ run settles</button>
-        <button class="sbtn" id="btn-talk">💬 talking</button>
+      <div class="cl">
+        <div class="grp">
+          <div class="grp-label">run</div>
+          <button class="sbtn" id="btn-run">▶ run starts</button>
+          <button class="sbtn" id="btn-settle">■ run settles</button>
+          <button class="sbtn" id="btn-talk">💬 talking</button>
+        </div>
+
+        <div class="grp" id="tool-grp">
+          <div class="grp-label">tool screens (each runs for 5s)</div>
+          <button class="sbtn" data-tool="bash">bash</button>
+          <button class="sbtn" data-tool="edit">edit</button>
+          <button class="sbtn" data-tool="read">read</button>
+          <button class="sbtn" data-tool="write">write</button>
+          <button class="sbtn" data-tool="grep">grep</button>
+          <button class="sbtn" data-tool="ls">ls</button>
+          <button class="sbtn" data-tool="mcp__crw__web_fetch">web fetch</button>
+          <button class="sbtn" data-tool="frobnicate_3000">mystery tool</button>
+          <button class="sbtn" id="btn-stop-tool">stop tool</button>
+          <button class="sbtn" id="btn-error">✗ tool error</button>
+        </div>
+
+        <div class="grp">
+          <div class="grp-label">garnish</div>
+          <button class="sbtn" id="btn-poke">poke</button>
+          <button class="sbtn" id="btn-blink">blink</button>
+          <button class="sbtn" id="btn-glint">crust glint</button>
+          <button class="sbtn" id="btn-surprised">surprised</button>
+          <button class="sbtn" id="btn-tidy">tidy (compaction)</button>
+          <button class="sbtn" id="btn-sleep">sleep (zZ)</button>
+          <button class="sbtn" id="btn-wake">wake</button>
+        </div>
+
+        <div class="grp">
+          <div class="grp-label">idle animations — fire one now</div>
+          <button class="sbtn" id="btn-dart">👀 dart eyes</button>
+          <button class="sbtn" id="btn-grumble">💬 grumble</button>
+          <button class="sbtn" id="btn-wink">😉 wink</button>
+          <button class="sbtn" id="btn-yawn">🥱 yawn</button>
+        </div>
+
+        <div class="grp" id="act-grp">
+          <div class="grp-label">things he does</div>
+        </div>
       </div>
 
-      <div class="grp" id="tool-grp">
-        <div class="grp-label">tool screens (each runs for 5s)</div>
-        <button class="sbtn" data-tool="bash">bash</button>
-        <button class="sbtn" data-tool="edit">edit</button>
-        <button class="sbtn" data-tool="read">read</button>
-        <button class="sbtn" data-tool="write">write</button>
-        <button class="sbtn" data-tool="grep">grep</button>
-        <button class="sbtn" data-tool="ls">ls</button>
-        <button class="sbtn" data-tool="mcp__crw__web_fetch">web fetch</button>
-        <button class="sbtn" data-tool="frobnicate_3000">mystery tool</button>
-        <button class="sbtn" id="btn-stop-tool">stop tool</button>
-        <button class="sbtn" id="btn-error">✗ tool error</button>
+      <div class="cl">
+        <div class="grp" id="room-grp">
+          <div class="grp-label">send him to</div>
+          <button class="sbtn" data-room="living">living room</button>
+          <button class="sbtn" data-room="bedroom">bedroom</button>
+          <button class="sbtn" data-room="garden">garden</button>
+          <button class="sbtn" data-room="break">break room</button>
+          <button class="sbtn" data-room="office">office</button>
+        </div>
       </div>
 
-      <div class="grp">
-        <div class="grp-label">garnish</div>
-        <button class="sbtn" id="btn-poke">poke</button>
-        <button class="sbtn" id="btn-blink">blink</button>
-        <button class="sbtn" id="btn-glint">crust glint</button>
-        <button class="sbtn" id="btn-surprised">surprised</button>
-        <button class="sbtn" id="btn-tidy">tidy (compaction)</button>
-        <button class="sbtn" id="btn-sleep">sleep (zZ)</button>
-        <button class="sbtn" id="btn-wake">wake</button>
+      <div class="cl">
+        <div class="grp" id="wx-grp">
+          <div class="grp-label">weather (preview only)</div>
+          <button class="sbtn on" data-wx="">real</button>
+          <button class="sbtn" data-wx="clear">clear</button>
+          <button class="sbtn" data-wx="rain">rain</button>
+          <button class="sbtn" data-wx="snow">snow</button>
+          <button class="sbtn" data-wx="frost">frost</button>
+        </div>
+
+        <div class="grp" id="time-grp">
+          <div class="grp-label">time of day (preview only)</div>
+          <button class="sbtn on" data-time="">real</button>
+          <button class="sbtn" data-time="dawn">dawn</button>
+          <button class="sbtn" data-time="day">day</button>
+          <button class="sbtn" data-time="dusk">dusk</button>
+          <button class="sbtn" data-time="night">night</button>
+        </div>
+
+        <div class="grp" id="lvl-grp">
+          <div class="grp-label">level — which furniture is in (preview only, your real level is safe)</div>
+        </div>
+        <div class="note" id="lvl-note"></div>
+
+        <div class="grp" id="decor-grp">
+          <div class="grp-label">try on decor (preview only — place it for real in the app's Decor tab)</div>
+        </div>
       </div>
 
-      <div class="grp">
-        <div class="grp-label">idle animations — fire one now</div>
-        <button class="sbtn" id="btn-dart">👀 dart eyes</button>
-        <button class="sbtn" id="btn-grumble">💬 grumble</button>
-        <button class="sbtn" id="btn-wink">😉 wink</button>
-        <button class="sbtn" id="btn-yawn">🥱 yawn</button>
-      </div>
+      <div class="cl">
+        <div class="grp">
+          <div class="grp-label">everything, in order</div>
+          <button class="sbtn" id="btn-cycle">🎬 cycle all (~1 min)</button>
+        </div>
 
-      <div class="grp" id="act-grp">
-        <div class="grp-label">things he does</div>
-      </div>
-
-      <div class="grp" id="room-grp">
-        <div class="grp-label">send him to</div>
-        <button class="sbtn" data-room="living">living room</button>
-        <button class="sbtn" data-room="bedroom">bedroom</button>
-        <button class="sbtn" data-room="garden">garden</button>
-        <button class="sbtn" data-room="break">break room</button>
-        <button class="sbtn" data-room="office">office</button>
-      </div>
-
-      <div class="grp" id="wx-grp">
-        <div class="grp-label">weather (preview only)</div>
-        <button class="sbtn on" data-wx="">real</button>
-        <button class="sbtn" data-wx="clear">clear</button>
-        <button class="sbtn" data-wx="rain">rain</button>
-        <button class="sbtn" data-wx="snow">snow</button>
-        <button class="sbtn" data-wx="frost">frost</button>
-      </div>
-
-      <div class="grp" id="time-grp">
-        <div class="grp-label">time of day (preview only)</div>
-        <button class="sbtn on" data-time="">real</button>
-        <button class="sbtn" data-time="dawn">dawn</button>
-        <button class="sbtn" data-time="day">day</button>
-        <button class="sbtn" data-time="dusk">dusk</button>
-        <button class="sbtn" data-time="night">night</button>
-      </div>
-
-      <div class="grp" id="face-grp">
-        <div class="grp-label">face — which face set he wears, whatever the body is</div>
-      </div>
-
-      <div class="grp" id="lvl-grp">
-        <div class="grp-label">level — which furniture is in (preview only, your real level is safe)</div>
-      </div>
-      <div class="note" id="lvl-note"></div>
-
-      <div class="grp" id="decor-grp">
-        <div class="grp-label">try on decor (preview only — place it for real in the app's Decor tab)</div>
-      </div>
-
-      <div class="grp">
-        <div class="grp-label">everything, in order</div>
-        <button class="sbtn" id="btn-cycle">🎬 cycle all (~1 min)</button>
-      </div>
-
-      <div class="note">
-        Click the pet to poke it, drag to throw. Everything honours
-        prefers-reduced-motion. Driven by the real engine
-        (<code>window.__bread</code>) — nothing is faked here.
+        <div class="note">
+          Click the pet to poke it, drag to throw. Everything honours
+          prefers-reduced-motion. Driven by the real engine
+          (<code>window.__bread</code>) — nothing is faked here.
+        </div>
       </div>
     </section>
 
     <!-- ============ DRAW: customise the body ============ -->
     <section class="pane" id="pane-draw">
-      <h2>the draw — customise the body</h2>
+      <h2>the draw — body &amp; face</h2>
+
+      <div class="ed-row">
+        <canvas id="ed-preview" width="144" height="128"></canvas>
+        <span class="note" style="max-width:220px">body + chosen face, actual size (8×) — what the app draws once you save</span>
+      </div>
 
       <canvas id="grid-canvas"></canvas>
       <label class="ed-check"><input type="checkbox" id="ed-ghost"> ghost of the default body behind</label>
-      <div class="ed-row">
-        <canvas id="ed-preview" width="72" height="64"></canvas>
-        <span class="note" style="max-width:220px">actual size, as the app draws it (4×)</span>
+
+      <div class="ed-row" id="ed-presets">
+        <div class="ed-label">body — click a preset to load, then edit &amp; save</div>
+      </div>
+      <div class="grp" id="face-grp">
+        <div class="grp-label">face — worn by whatever body; see it in the preview, save to wear it</div>
       </div>
 
       <div class="ed-row">
@@ -268,9 +288,6 @@
         <button class="sbtn" id="ed-undo" title="Ctrl+Z">↩ undo</button>
         <button class="sbtn danger" id="ed-clear">🗑 clear</button>
         <button class="sbtn" id="ed-default">🍞 start from default</button>
-      </div>
-      <div class="ed-row" id="ed-presets">
-        <div class="ed-label">presets — click to load, then edit &amp; save</div>
       </div>
       <div class="ed-row" id="ed-palette">
         <div class="ed-label">colours</div>
@@ -305,7 +322,7 @@
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
       getCamX, initPet, getAnchors, getLayout, companionActivity, OUTINGS, ERRANDS,
-      FACE_SET_IDS,
+      FACE_SET_IDS, getFaceSet,
     } from "./js/pet.js";
     import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
     import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
@@ -347,8 +364,8 @@
       b.title = `the ${id} face set`;
       faceGrp.appendChild(b);
     }
-    const faceLight = radio("#face-grp", "face", (v) => { face = v; });
-    const setFace = (v) => { face = v; faceLight(v); };
+    const faceLight = radio("#face-grp", "face", (v) => { face = v; drawPreview(); });
+    const setFace = (v) => { face = v; faceLight(v); drawPreview(); };
 
     // ---------- personality picker ----------
     const persSel = document.getElementById("sel-personality");
@@ -633,10 +650,24 @@
     function drawPreview() {
       pctx.fillStyle = "#1a1d23";
       pctx.fillRect(0, 0, preview.width, preview.height);
+      const Z = 8;
       for (let y = 0; y < BREAD_H; y++)
         for (let x = 0; x < BREAD_W; x++) {
           const v = grid[y][x];
-          if (v) { pctx.fillStyle = colors[v - 1]; pctx.fillRect(x * 4, y * 4, 4, 4); }
+          if (v) { pctx.fillStyle = colors[v - 1]; pctx.fillRect(x * Z, y * Z, Z, Z); }
+        }
+      // the chosen face set, stamped the way pet.js stamps it: centred on the
+      // body from its own ink bounds, FACE_Y rows down
+      const faces = getFaceSet(face);
+      const rows = faces.cheery || faces.grumpy;
+      const PALF = { e: "#3b2a1a", w: "#ffffff", r: "#e89b7e", o: "#472a12", f: "#f4a261", y: "#ffd166", p: "#c99f6a" };
+      let fMin = 99, fMax = -1;
+      for (const r of rows) for (let x = 0; x < r.length; x++) if (r[x] !== ".") { fMin = Math.min(fMin, x); fMax = Math.max(fMax, x); }
+      const ox = Math.round((BREAD_W - 1) / 2 - (fMin + fMax) / 2);
+      for (let y = 0; y < rows.length; y++)
+        for (let x = 0; x < rows[y].length; x++) {
+          const c = PALF[rows[y][x]];
+          if (c) { pctx.fillStyle = c; pctx.fillRect((ox + x) * Z, (6 + y) * Z, Z, Z); }
         }
     }
 
