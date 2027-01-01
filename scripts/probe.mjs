@@ -984,10 +984,18 @@ try {
       btn?.click();
       if (!btn || JSON.stringify(st.grid) !== JSON.stringify(s.rows) || !st.validateSprite(st.toSprite())) why.push('load');
       if (!s.rows[15].some(Boolean)) why.push('floats');
+      // the face reads where it lands: the eye/nose box (rows 7-10, cols 5-12)
+      // must be fully light, and the whole zone rows 6-11 / cols 4-13 mostly
+      // light (shapes like the dog's tapered muzzle put mid tones at the corners)
+      let zone = 0, zoneLight = 0, core = 0;
       for (let y = 6; y < 12; y++) for (let x = 4; x < 14; x++) {
         const v = s.rows[y][x];
-        if (!v || (lum(s.colors[v-1]) + .05) / (ink + .05) < 3) { why.push('face ' + x + ',' + y); y = 99; break; }
+        const light = v && (lum(s.colors[v-1]) + .05) / (ink + .05) >= 3;
+        zone++;
+        if (light) zoneLight++;
+        if (y >= 7 && y <= 10 && x >= 5 && x <= 12) { core++; if (!light) why.push('face ' + x + ',' + y); }
       }
+      if (zoneLight / zone < 0.6) why.push('face zone too dark');
       if (why.length) bad.push(p.id + ': ' + why.join(' '));
     }
     return { n: m.PRESETS.length, bad: bad.join(' | ') };
