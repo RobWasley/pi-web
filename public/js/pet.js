@@ -59,7 +59,7 @@ const PAL = {
   e: "#3b2a1a",       // face (dark brown)
   w: "#ffffff",       // white (eye shine)
   r: "#e89b7e",       // blush
-  P: "#ff5c8a",       // bright pink — the cat's nose, lost on ginger with r
+  P: "#ff69b4",       // bright pink — the cat's nose, lost on ginger with r
   k: "#3a3f47",       // monitor frame
   K: "#23262c",       // monitor screen (dark)
   g: "#8b929c",       // monitor stand
