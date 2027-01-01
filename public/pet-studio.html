@@ -15,7 +15,7 @@
   body {
     height: auto; min-height: 100vh; overflow: auto;
     display: flex; flex-direction: column; align-items: center;
-    gap: 14px; padding: 22px 16px 48px;
+    gap: 14px; padding: 22px 16px 0;
   }
   /* force pixel dressing on this page regardless of the stored preference */
   html.pixel-always body {
@@ -38,13 +38,22 @@
   .studio-title a:hover { opacity: 1; }
 
   .studio {
-    display: grid; grid-template-columns: minmax(0, auto) minmax(0, auto);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px; align-items: start; justify-content: center; width: 100%;
   }
-  @media (max-width: 900px) { .studio { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1100px) { .studio { grid-template-columns: minmax(0, 1fr); } }
 
-  /* the scene band runs the whole width of the screen (T30) */
-  #composer-wrap.scene-band { width: 100%; margin: 0 -16px; }
+  /* the scene docks at the bottom and sticks there while you scroll the
+     columns, so the pet's reaction is always on screen */
+  .dock {
+    position: sticky; bottom: 0; z-index: 5;
+    width: 100%; margin: 4px -16px 0;
+    background: var(--bg); border-top: 1px solid var(--border);
+    padding: 8px 16px 12px;
+    display: flex; flex-direction: column; gap: 6px; align-items: center;
+  }
+  .dock-row { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; width: 100%; }
+  .dock-row #scene-readout { width: auto; }
 
   .pane {
     background: var(--panel); border: 1px solid var(--border);
@@ -138,25 +147,10 @@
     <a href="/">← pi-web app</a>
   </div>
 
-  <!-- T30: the scene runs the whole width of the screen at the top —
-       initPet() hangs the pet band off #composer-wrap; the composer stays hidden -->
-  <div id="composer-wrap" class="scene-band"><div id="composer-row"><div id="composer"></div></div></div>
-  <div class="grp" id="view-grp">
-    <button class="sbtn" data-view="compact">follow him (one floor)</button>
-    <button class="sbtn" data-view="expanded">whole house</button>
-  </div>
-  <div id="scene-readout">scene: —</div>
-
   <div class="studio">
     <!-- ============ LIVE: the controls ============ -->
-    <section class="pane" id="pane-live">
-      <h2>the room — controls</h2>
-
-      <div class="pers-row">
-        <span>personality</span>
-        <select id="sel-personality" title="how he carries it — faces, fidgets, grumbles"></select>
-        <span class="note" style="max-width:200px">applies live, saves for this browser</span>
-      </div>
+    <section class="pane" id="pane-anim">
+      <h2>animations — put on a show</h2>
 
       <div class="cl">
         <div class="grp">
@@ -205,6 +199,24 @@
       </div>
 
       <div class="cl">
+        <div class="grp">
+          <div class="grp-label">everything, in order</div>
+          <button class="sbtn" id="btn-cycle">🎬 cycle all (~1 min)</button>
+        </div>
+
+        <div class="note">
+          Click the pet to poke it, drag to throw. Everything honours
+          prefers-reduced-motion. Driven by the real engine
+          (<code>window.__bread</code>) — nothing is faked here.
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DECOR: the world around him ============ -->
+    <section class="pane" id="pane-decor">
+      <h2>decor — the world around him</h2>
+
+      <div class="cl">
         <div class="grp" id="room-grp">
           <div class="grp-label">send him to</div>
           <button class="sbtn" data-room="living">living room</button>
@@ -244,23 +256,17 @@
         </div>
       </div>
 
-      <div class="cl">
-        <div class="grp">
-          <div class="grp-label">everything, in order</div>
-          <button class="sbtn" id="btn-cycle">🎬 cycle all (~1 min)</button>
-        </div>
-
-        <div class="note">
-          Click the pet to poke it, drag to throw. Everything honours
-          prefers-reduced-motion. Driven by the real engine
-          (<code>window.__bread</code>) — nothing is faked here.
-        </div>
-      </div>
     </section>
 
-    <!-- ============ DRAW: customise the body ============ -->
-    <section class="pane" id="pane-draw">
-      <h2>the draw — body &amp; face</h2>
+    <!-- ============ COMPANION: body & face ============ -->
+    <section class="pane" id="pane-comp">
+      <h2>companion — body &amp; face</h2>
+
+      <div class="pers-row">
+        <span>personality</span>
+        <select id="sel-personality" title="how he carries it — faces, fidgets, grumbles"></select>
+        <span class="note" style="max-width:200px">applies live, saves for this browser</span>
+      </div>
 
       <div class="ed-row">
         <canvas id="ed-preview" width="144" height="128"></canvas>
@@ -312,6 +318,18 @@
         garnish work on whatever you draw.
       </div>
     </section>
+  </div>
+
+  <!-- the scene stays with you: sticky at the bottom of the page -->
+  <div class="dock">
+    <div class="dock-row">
+      <div class="grp" id="view-grp">
+        <button class="sbtn" data-view="compact">follow him (one floor)</button>
+        <button class="sbtn" data-view="expanded">whole house</button>
+      </div>
+      <div id="scene-readout">scene: —</div>
+    </div>
+    <div id="composer-wrap"><div id="composer-row"><div id="composer"></div></div></div>
   </div>
 
   <div id="toast"></div>
