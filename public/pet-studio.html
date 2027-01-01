@@ -556,6 +556,9 @@
     }
 
     // ---- load / save ----
+    // species: which face set the saved body wears. Presets stamp their id;
+    // the renderer falls back to the bread faces for anything it doesn't know.
+    let species = "bread";
     function loadFromSprite(s) {
       colors = s.colors.slice();
       grid = cloneGrid(s.rows);
@@ -564,7 +567,7 @@
       draw(); drawPreview();
     }
     function toSprite() {
-      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid) };
+      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid), species };
     }
     function validateSprite(s) {
       if (!s || s.w !== BREAD_W || s.h !== BREAD_H) return null;
@@ -714,11 +717,11 @@
       bt.className = "sbtn";
       bt.textContent = `${p.emoji} ${p.name}`;
       bt.title = `load the ${p.name} preset`;
-      bt.onclick = () => { pushUndo(); loadFromSprite(p.sprite); toast(`loaded ${p.name} — tweak it, then save`); };
+      bt.onclick = () => { pushUndo(); loadFromSprite(p.sprite); species = p.id; toast(`loaded ${p.name} — tweak it, then save`); };
       presetWrap.appendChild(bt);
     }
     document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
-    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); toast("loaded the default body"); };
+    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); species = "bread"; toast("loaded the default body"); };
     document.getElementById("ed-ghost").onchange = draw;
     document.getElementById("ed-color").oninput = (e) => {
       sel = colorIndex(e.target.value);
@@ -735,6 +738,7 @@
       clearCustomBread();
       reloadCustomSprite();
       loadFromSprite(getDefaultBread());
+      species = "bread";
       toast("custom body removed — default restored");
     };
     document.getElementById("ed-export").onclick = () => {
@@ -756,6 +760,7 @@
           const s = validateSprite(JSON.parse(reader.result));
           if (!s) { toast("that file isn't a pet sprite"); return; }
           loadFromSprite(s);
+          species = s.species || "bread";
           toast("imported — save to wear it");
         } catch { toast("couldn't read that file"); }
       };
@@ -776,7 +781,7 @@
 
     // ---- boot the grid from the saved custom body (or the default) ----
     const saved = getCustomBread();
-    if (saved) loadFromSprite(saved);
+    if (saved) { loadFromSprite(saved); species = saved.species || "bread"; }
     else loadFromSprite(getDefaultBread());
     renderSwatches();
 

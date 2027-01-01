@@ -603,8 +603,14 @@ export function getGardenLayout() { return gardenLayout(OUT_W, 0); }
 // Faces are small grids stamped onto the crumb, 12 wide / 6 tall. The
 // horizontal position is computed at draw time (see render) so every face is
 // centred on the bread from its own ink bounds; FACE_Y is the vertical offset.
+//
+// Face sets: each species gets its own set of grids, but every set carries the
+// SAME expression keys, so the engine (which only ever names expressions) is
+// species-blind. The active set follows the body: pet-studio stamps the
+// preset's id onto the saved sprite as `species`; anything else — custom
+// drawings, old saves, the default bread — falls back to the bread faces.
 const FACE_Y = 6;
-const FACES = {
+const BREAD_FACES = {
   // grumpy baseline: brows angled down-inward, half-lidded eyes, firm frown
   grumpy: [
     ".e......e...",
@@ -719,6 +725,13 @@ const FACES = {
     "....ee......",
   ],
 };
+
+const FACE_SETS = { bread: BREAD_FACES };
+
+// the face grids for whatever body is being worn right now
+export function activeFaces() {
+  return FACE_SETS[(customBread && customBread.species) || "bread"] || BREAD_FACES;
+}
 
 // PC monitor on the desk beside the bread — not a laptop in its face. Shown
 // while a run is in progress: dark frame, 10×7 screen (content drawn live by
@@ -3845,7 +3858,8 @@ function render() {
   // face — centred on the bread from the ink's own bounding box, so every
   // expression (even the deliberately lopsided ones) sits square on the crumb
   // instead of leaning to one side and reading as "looking away"
-  const faceGrid = (flopping ? FACES.content : scene === "idle" && outing?.face ? FACES[outing.face] : FACES[engine.face]) || FACES.grumpy;
+  const faces = activeFaces();
+  const faceGrid = (flopping ? faces.content : scene === "idle" && outing?.face ? faces[outing.face] : faces[engine.face]) || faces.grumpy;
   let fMin = Infinity, fMax = -Infinity;
   for (const row of faceGrid)
     for (let c = 0; c < row.length; c++)
