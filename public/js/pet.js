@@ -1120,17 +1120,16 @@ const MONITOR2 = [
 ];
 
 function drawPlant(ctx, x) {
-  // a breeze leans the whole plant over (T35c)
-  const wl = engine && !mqReduce.matches ? windLevel(getWeather()) : 0;
-  const sway = wl >= 2 ? (Math.floor(Date.now() / 600) % 2 ? 1 : 0) : 0;
+  // Indoor: the plant must NOT react to wind (T35c sway removed — it sits
+  // behind glass; only the outdoor trees/chime respond to windLevel()).
   const sel = getDecorSelected().plant || "plant_classic";
-  if (sel === "plant_cactus") { drawGrid(ctx, CACTUS, PAL, x + sway, 15); return; }
-  drawGrid(ctx, PLANT, PAL, x + sway, 13);
+  if (sel === "plant_cactus") { drawGrid(ctx, CACTUS, PAL, x, 15); return; }
+  drawGrid(ctx, PLANT, PAL, x, 13);
   if (sel === "plant_bloom") {   // cosmetic variant: blooms on the same plant
     ctx.fillStyle = PAL.R;
-    ctx.fillRect(x + sway + 1, 14, 1, 1); ctx.fillRect(x + sway + 4, 15, 1, 1); ctx.fillRect(x + sway + 2, 17, 1, 1);
+    ctx.fillRect(x + 1, 14, 1, 1); ctx.fillRect(x + 4, 15, 1, 1); ctx.fillRect(x + 2, 17, 1, 1);
     ctx.fillStyle = PAL.w;
-    ctx.fillRect(x + sway + 5, 14, 1, 1);
+    ctx.fillRect(x + 5, 14, 1, 1);
   }
 }
 // cosmetic plant variant (v2 decor): a small cactus in a terracotta pot
