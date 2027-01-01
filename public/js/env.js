@@ -9,20 +9,75 @@
 //     because it is December).
 //   - Events are rare, scheduled, and cooldown-gated; no AI involved.
 
+import { getWeatherLocation } from "./weather.js";
+
 // ---- time of day ----
-// Bands (local hours): early morning 5–8, day 8–17, evening 17–20, night the
-// rest.
-export function timeBand(h = new Date().getHours()) {
-  if (h >= 5 && h < 8) return "morning";
-  if (h >= 8 && h < 17) return "day";
-  if (h >= 17 && h < 20) return "evening";
-  return "night";
+// Everything follows the height of the real sun at the weather location, so
+// dusk comes at four in January and ten in June, and the light drifts rather
+// than switching. Two earlier cycles were removed for being jarring: they
+// jumped between fixed palettes and washed the whole canvas. So: only the sky
+// (and what you see through a window) changes colour, and it stays muted.
+const RAD = Math.PI / 180;
+function sunAt(d = new Date()) {
+  const { lat, lon } = getWeatherLocation();
+  const day = (d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5;
+  const b = 2 * Math.PI * (day - 81) / 365;
+  const eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);   // minutes
+  const decl = -23.44 * RAD * Math.cos(2 * Math.PI * (day + 10) / 365);
+  let ha = (((day % 1) * 24 - 12) * 15 + lon + eot / 4);                          // degrees past local noon
+  ha = ((ha + 540) % 360) - 180;
+  const sin = Math.sin(lat * RAD) * Math.sin(decl) + Math.cos(lat * RAD) * Math.cos(decl) * Math.cos(ha * RAD);
+  return { elev: Math.asin(sin) / RAD, ha };
 }
 
-// The dynamic day/night lighting layer (preview override, ambient tints,
-// band-driven skies) was removed on Rob's request (2026-12-31, again): the
-// diorama keeps the original FIXED night backdrop. timeBand() survives only
-// as real-clock information (World panel text, event gating in tickEvents).
+// The studio can hold any time of day; null goes back to the real sun.
+const SUNS = { dawn: { elev: 0, ha: -60 }, day: { elev: 25, ha: 15 }, dusk: { elev: 0, ha: 60 }, night: { elev: -30, ha: 180 } };
+let heldSun = null;
+export function previewTime(name) { heldSun = SUNS[name] || null; }
+const sunNow = () => heldSun || sunAt();
+
+export function timeBand() {
+  const { elev, ha } = sunNow();
+  return elev < -6 ? "night" : elev >= 6 ? "day" : ha < 0 ? "morning" : "evening";
+}
+
+// Sky colours by sun height in degrees, blended in between: top of the sky,
+// middle, and down by the grass.
+const SKY = [
+  [-10, "#0a0e22", "#131a34", "#131a34"],
+  [-5, "#10162e", "#1f2444", "#33304e"],
+  [0, "#1b2744", "#37405f", "#6b5566"],
+  [6, "#263a5a", "#426080", "#6d7c8c"],
+  [16, "#2b4565", "#456a8a", "#5f859c"],
+].map(([e, ...cols]) => [e, cols.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)))]);
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const ease = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+
+// light: 0 at night, 1 by day. stars: the other way round, gone by sunrise.
+// cloud (0..1) greys a daytime sky.
+export function skyAt(elev, cloud = 0) {
+  let i = 0;
+  while (i < SKY.length - 2 && elev > SKY[i + 1][0]) i++;
+  const [e0, c0] = SKY[i], [e1, c1] = SKY[i + 1];
+  const t = Math.min(1, Math.max(0, (elev - e0) / (e1 - e0)));
+  const light = ease(-10, 4, elev);
+  const cols = c0.map((c, k) => {
+    const rgb = mix(c, c1[k], t), grey = (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11) * 0.95;
+    return mix(rgb, [grey, grey * 1.02, grey * 1.08], cloud * light * 0.6).map(Math.round);
+  });
+  return { cols, light, stars: 1 - ease(-10, -2, elev) };
+}
+
+// What pet.js draws each frame. Cloud drifts in over a minute or so, so a new
+// weather reading never makes the sky jump.
+let cloud = null, cloudAt = 0;
+export function getSky(weather, now = Date.now()) {
+  const target = weather && weather.code >= 3 ? 1 : weather && weather.code === 2 ? 0.25 : 0;
+  cloud = cloud == null || heldSun ? target : cloud + (target - cloud) * Math.min(1, (now - cloudAt) / 20_000);
+  cloudAt = now;
+  const sun = sunNow();
+  return { ...skyAt(sun.elev, cloud), sun, sunlight: ease(-2, 4, sun.elev) * (1 - cloud) };
+}
 
 // ---- season (UK months) ----
 export function season(d = new Date()) {

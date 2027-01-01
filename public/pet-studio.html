@@ -212,6 +212,15 @@
         <button class="sbtn" data-wx="frost">frost</button>
       </div>
 
+      <div class="grp" id="time-grp">
+        <div class="grp-label">time of day (preview only)</div>
+        <button class="sbtn on" data-time="">real</button>
+        <button class="sbtn" data-time="dawn">dawn</button>
+        <button class="sbtn" data-time="day">day</button>
+        <button class="sbtn" data-time="dusk">dusk</button>
+        <button class="sbtn" data-time="night">night</button>
+      </div>
+
       <div class="grp" id="lvl-grp">
         <div class="grp-label">level — which furniture is in (preview only, your real level is safe)</div>
       </div>
@@ -296,6 +305,7 @@
     import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
     import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
     import { previewWeather } from "./js/weather.js";
+    import { previewTime } from "./js/env.js";
 
     // The pet band is built by initPet() inside the full-width scene band at
     // the top of the page (T30) — nothing to move.
@@ -314,6 +324,7 @@
     };
     radio("#view-grp", "view", setPetMode, getPetMode());
     radio("#wx-grp", "wx", (k) => previewWeather(k || null));
+    radio("#time-grp", "time", previewTime);
 
     // ---------- personality picker ----------
     const persSel = document.getElementById("sel-personality");
@@ -379,6 +390,7 @@
       clearTimeout(toolTimer);
       if (b.agentRunning) b.onAgentSettled();
       b.wake(); b.homeReturnAt = 0; b.override = null; b.errand = null; b.act = null;
+      b.nextActAt = Date.now() + 20_000;   // nothing of his own until he's got there and you've had a look
     };
     // one row per area; outings file themselves by where their furniture lives
     const AREAS = {
@@ -391,7 +403,7 @@
       "mid-run": Object.entries(ERRANDS).map(([id, o]) => [`run:${id}`, `${o.icon} ${o.label}`]),
     };
     for (const [id, o] of Object.entries(OUTINGS))
-      AREAS[FURNITURE.find((f) => f.id === o.need)?.room || "garden"].push([id, `${o.icon} ${o.label}`]);
+      AREAS[o.room || FURNITURE.find((f) => f.id === o.need)?.room || "garden"].push([id, `${o.icon} ${o.label}`]);
     for (const [area, acts] of Object.entries(AREAS)) {
       const row = document.createElement("div");
       row.className = "act-row";

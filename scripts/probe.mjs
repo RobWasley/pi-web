@@ -12,7 +12,7 @@
 //   weather   — seeded Open-Meteo readings rendered over the garden
 //               (rain streaks + puddles, snow flakes, frost sparkle, clear)
 //   evolution — display modes (compact/expanded/focus) + state preservation,
-//               loft storey + stairs + climbing, fixed night sky,
+//               loft storey + stairs + climbing, day/night sky, hat,
 //               weather×lighting combos, seasonal palette,
 //               ambient event scheduling, decor unlocks + painting, achievement
 //               persistence, journal retention, telemetry furniture + endpoint,
@@ -111,8 +111,8 @@ const SETUP = `
 (async () => {
   const m = await import('/js/pet.js');
   const g = await import('/js/game.js');
-  // No lighting pin needed: the dynamic day/night tint layer was removed
-  // (2026-12-31), so exact-colour counts never drift with the wall clock.
+  // hold the sky at night, so colour counts don't drift with the wall clock
+  (await import('/js/env.js')).previewTime('night');
   const e = window.__bread;
   const c = document.getElementById('pet-canvas');
   const ctx = c.getContext('2d');
@@ -604,12 +604,19 @@ try {
         }
         if (!did || e.act) bad.push(id);
       }
+      // a snowfall gets him out of bed to build one; it outlasts the snow until it's mild
+      e.snowman = 0; window.__park(60); e.act = null; w.previewWeather('clear'); t += 90; e.tick();
+      e.lastActivityAt = t - 95000; e.lastWakeAt = 0; const slept = e.computeScene(t) === 'sleep';
+      w.previewWeather('snow');
+      for (let i = 0; i < 900 && e.snowman < 3; i++) { t += 90; e.nextWanderAt = t + 1e9; e.tick(); }
+      o.snowDay = slept && e.snowman === 3;
+      w.previewWeather('frost'); t += 90; e.tick(); o.kept = e.snowman === 3;
       w.previewWeather('clear'); t += 90; e.tick(); o.thawed = e.snowman === 0;
       const picked = (lvl, wx) => { g.previewLevel(lvl); w.previewWeather(wx); const s = new Set();
         for (let i = 0; i < 1500; i++) { window.__park(60); e.act = null; e.startAct(t); if (e.act) s.add(e.act.type); } return s; };
-      const low = picked(1, 'rain'), high = picked(12, 'snow');
+      const low = picked(1, 'rain'), snowy = picked(12, 'snow'); e.snowman = 3; const high = picked(12, 'snow');
       o.locked = Object.entries(m.OUTINGS).every(([id, s]) => !s.need || !low.has(id)) && !low.has('doodle');
-      o.offered = low.has('puddles') && !low.has('snowman') && high.has('snowman') && high.has('arcade') && !high.has('birds') && !high.has('stargaze');
+      o.offered = low.has('puddles') && !low.has('snowman') && [...snowy].join() === 'snowman' && !high.has('snowman') && high.has('arcade') && !high.has('birds') && !high.has('stargaze');
     } finally { Date.now = real; e.onRender = paint; g.previewLevel(null); w.previewWeather(null); }
     e.act = null; e.snowman = 0; e.snack = null; e.crumbs = []; e.sparkles = []; e.recordUntil = e.arcadeUntil = e.hopUntil = e.landUntil = 0;
     e.airborne = false; e.jumpY = 0; e.override = null; e.lastWakeAt = 0; e.notedAt = {}; window.__park(60); e.start();
@@ -617,6 +624,7 @@ try {
   })()`);
   check("outings: he gets to and finishes every one", !outings.bad, JSON.stringify(outings));
   check("outings: only what's unlocked and in season is on offer", outings.locked && outings.offered, JSON.stringify(outings));
+  check("outings: snow means a snowman, even from a nap", outings.snowDay && outings.kept, JSON.stringify(outings));
   check("outings: umbrella in the rain, snowman until the thaw", outings.brolly && outings.built && outings.thawed, JSON.stringify(outings));
 
   // one bar, always in the same place: every view and the panel, there and back
@@ -678,7 +686,7 @@ try {
   check("garden: trees reach the new height in expanded", tall.canopyTop);
   check("house: wall wash spans both storeys", tall.washAlpha > 0);
 
-  // fixed night sky: the band above the room stays dark, stars twinkle in it
+  // night sky: the band above the room stays dark, stars twinkle in it
   const sky = ev(`
   (async () => {
     const {ctx, c} = window.__p; const out = {};
@@ -692,7 +700,26 @@ try {
     out.dark = dark; out.stars = stars;
     return out;
   })()`);
-  check("env: fixed night sky renders with stars", sky.dark > 500 && sky.stars > 0, JSON.stringify(sky));
+  check("env: night sky renders with stars", sky.dark > 500 && sky.stars > 0, JSON.stringify(sky));
+
+  // the cycle: daylight reaches the garden, stars go, and no step is a jump
+  const cycle = ev(`
+  (async () => {
+    const env = await import('/js/env.js'); const {ctx, m, cx} = window.__p; const L = m.getLayout();
+    const px = async (t) => { env.previewTime(t); await new Promise(r=>setTimeout(r,350));
+      return [...ctx.getImageData(cx(L.HOME_W + 40), 14, 1, 1).data].slice(0, 3); };
+    const o = { day: await px('day'), dusk: await px('dusk'), night: await px('night') };
+    o.step = 0; let was = env.skyAt(-20);
+    for (let e = -20; e <= 60; e += 0.25) {           // the sun never climbs faster than this in a minute
+      const s = env.skyAt(e);
+      s.cols.flat().forEach((v, i) => { o.step = Math.max(o.step, Math.abs(v - was.cols.flat()[i])); }); was = s;
+    }
+    o.brightest = Math.max(...env.skyAt(60).cols.flat());
+    o.stars = [env.skyAt(-20).stars, env.skyAt(20).stars];
+    return o;
+  })()`);
+  check("env: day, dusk and night differ, gently", cycle.day[2] > cycle.night[2] + 40 && String(cycle.dusk) !== String(cycle.day)
+    && cycle.step <= 6 && cycle.brightest < 190 && cycle.stars[0] === 1 && cycle.stars[1] === 0, JSON.stringify(cycle));
 
   }
   if (PART === 3) {
@@ -750,6 +777,21 @@ try {
     return { dark, flakes };
   })()`);
   check("env: snow at night combines (flakes + dark sky)", combo.flakes > 0 && combo.dark > 50, JSON.stringify(combo));
+
+  // the bobble hat goes on before the door, stays on outside, comes off indoors
+  const hat = ev(`
+  (async () => {
+    const e = window.__bread, {count, m, cx, c} = window.__p, L = m.getLayout(), o = {};
+    const on = () => count(cx(e.xF) - 2, c.height - 22, 24, 12, '#5e1f26') > 6;
+    window.__park(70); await new Promise(r=>setTimeout(r,500)); o.indoors = on();
+    e.beginWalk(L.HOME_W + 40);
+    for (let i = 0; i < 200 && e.walking; i++) { await new Promise(r=>setTimeout(r,50)); if (on() && o.onAt == null) o.onAt = Math.round(e.xF + 18 - L.HOME_W); }
+    o.outside = on(); e.beginWalk(60);
+    for (let i = 0; i < 200 && e.walking; i++) await new Promise(r=>setTimeout(r,50));
+    await new Promise(r=>setTimeout(r,500)); o.back = on();
+    return o;
+  })()`);
+  check("hat: on before the door, off back inside", !hat.indoors && hat.onAt < -6 && hat.outside && !hat.back, JSON.stringify(hat));
 
   // seasonal palette + deterministic event scheduling
   const envTest = ev(`

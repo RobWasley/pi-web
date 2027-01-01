@@ -67,7 +67,8 @@ your sessions, your skills.
   system) **Journal** (a bounded, clearable activity log) and **Settings** (personality, weather
   place, pet studio, reset). The sidebar level indicator opens
   the panel directly
-- **Night sky & seasons**: the world keeps a fixed night backdrop, with seasonal garden tints
+- **Day, night & seasons**: the sky follows the real sun at your weather location, drifting
+  gradually through dawn, day, dusk and night, with seasonal garden tints
   (spring flowers, autumn leaves, winter greens) layered over the artwork. The weather system
   stays authoritative for precipitation — season never makes it snow. Rare ambient events (a
   garden bird, a shooting star, drifting autumn leaves) come with cooldowns

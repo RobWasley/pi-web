@@ -44,7 +44,7 @@
 import { $, el } from "./dom.js";
 import { app } from "./store.js";
 import { getPetMode, setPetMode } from "./petmode.js";
-import { seasonColors, season, timeBand, tickEvents, getEvent, noteSnow } from "./env.js";
+import { getSky, seasonColors, season, timeBand, tickEvents, getEvent, noteSnow } from "./env.js";
 import { addJournal } from "./journal.js";
 
 // ---------- palette ----------
@@ -845,14 +845,25 @@ function drawDoorFront(ctx, cx) {
   ctx.fillRect(x + 8, 13, 1, 1);       // knob
 }
 
-// a wall window, 14x10, onto the fixed night sky: a few steady stars and
-// the moon. Background, so the pet walks in front of it.
-function drawWallWindow(ctx, x, y) {
+// the sky through a window: dark glass at night, the garden's sky by day
+function drawWindowSky(ctx, x, y) {
   ctx.fillStyle = PAL.K;
   ctx.fillRect(x + 1, y + 1, 12, 8);
+  ctx.fillStyle = rgba(sky.cols[1], sky.light); ctx.fillRect(x + 1, y + 1, 12, 5);
+  ctx.fillStyle = rgba(sky.cols[2], sky.light); ctx.fillRect(x + 1, y + 6, 12, 3);
+}
+
+// a wall window, 14x10: a few steady stars and the moon at night, a wisp of
+// cloud by day. Background, so the pet walks in front of it.
+function drawWallWindow(ctx, x, y) {
+  drawWindowSky(ctx, x, y);
+  ctx.fillStyle = `rgba(255,241,232,${0.3 * sky.light})`;
+  ctx.fillRect(x + 8, y + 3, 4, 1); ctx.fillRect(x + 2, y + 6, 3, 1);
+  ctx.globalAlpha = sky.stars;
   ctx.fillStyle = PAL.w;
   for (const [sx, sy] of [[3, 2], [8, 7], [4, 6]]) ctx.fillRect(x + sx, y + sy, 1, 1);
   ctx.fillRect(x + 10, y + 1, 2, 2);                       // moon
+  ctx.globalAlpha = 1;
   drawWindowFrame(ctx, x, y);
 }
 
@@ -868,15 +879,16 @@ function drawWindowFrame(ctx, x, y) {
 // Lv8 office window: the view upgrades to a city skyline — silhouetted
 // towers with lit windows blinking on and off
 function drawCityWindow(ctx, x, y) {
-  ctx.fillStyle = PAL.K;
-  ctx.fillRect(x + 1, y + 1, 12, 8);
+  drawWindowSky(ctx, x, y);
   ctx.fillStyle = PAL.o;                                     // towers from the sill
   const heights = [4, 6, 3, 5];
   for (let b = 0; b < 4; b++) ctx.fillRect(x + 1 + b * 3, y + 9 - heights[b], 2, heights[b]);
+  ctx.globalAlpha = 1 - 0.7 * sky.light;
   ctx.fillStyle = PAL.y;                                     // lit windows, twinkling
   for (const [sx, sy] of [[1, 6], [2, 5], [4, 4], [5, 6], [7, 7], [8, 6], [10, 5], [11, 6]])
     if (mqReduce.matches || ((engine?.frame || 0) + sx * 5 + sy * 3) % 7 !== 0)
       ctx.fillRect(x + sx, y + sy, 1, 1);
+  ctx.globalAlpha = 1;
   drawWindowFrame(ctx, x, y);
 }
 
@@ -927,7 +939,7 @@ const LAMP_STYLES = {
 function drawLamp(ctx) {
   const st = LAMP_STYLES[getDecorSelected().lamp] || LAMP_STYLES.lamp_classic;
   const x = Math.max(2, stationX() - 20);
-  ctx.globalAlpha = 0.14; ctx.fillStyle = st.glow;   // always lit: it's always night
+  ctx.globalAlpha = 0.14 - 0.08 * sky.light; ctx.fillStyle = st.glow;   // always on, softer by day
   ctx.fillRect(x - 2, 8, 7, 7);
   ctx.globalAlpha = 1;
   ctx.fillStyle = st.shade;   ctx.fillRect(x, 10, 3, 2);     // shade
@@ -1660,14 +1672,16 @@ function drawGarden(ctx, now) {
   }
   drawGardenDressing(ctx, gx, gw, L);
   if (engine?.snowman) drawSnowman(ctx, snowmanX(), engine.snowman);
-  // fireflies over the grass
-  if (!mqReduce.matches) {
+  // fireflies over the grass, once it's dark
+  if (!mqReduce.matches && sky.stars > 0) {
+    ctx.globalAlpha = sky.stars;
     ctx.fillStyle = PAL.y;
     for (let i = 0; i < 2; i++) {
       const fx = gx + gw / 2 + Math.round(Math.sin(now / 1300 + i * 2.5) * Math.max(2, gw / 2 - 4));
       const fy = 17 + Math.round(Math.sin(now / 900 + i) * 2);
       if (((engine?.frame || 0) + i * 3) % 8 !== 0) ctx.fillRect(fx, fy, 1, 1);
     }
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -1722,7 +1736,7 @@ function drawGardenDressing(ctx, gx, gw, L) {
     ctx.fillRect(lx + 1, 10, 1, 11);    // post
     ctx.fillStyle = PAL.w;
     ctx.fillRect(lx, 10, 3, 2);         // glass
-    ctx.globalAlpha = .18; ctx.fillStyle = PAL.y;
+    ctx.globalAlpha = .18 * (1 - sky.light); ctx.fillStyle = PAL.y;
     ctx.fillRect(lx - 2, 8, 7, 7);      // soft glow
     ctx.globalAlpha = 1;
   }
@@ -1753,7 +1767,7 @@ function drawGardenDressing(ctx, gx, gw, L) {
     ctx.fillStyle = "#472a12"; ctx.fillRect(lx + 1, 12, 1, 9);  // post
     ctx.fillStyle = PAL.o; ctx.fillRect(lx, 9, 3, 1);           // cap
     ctx.fillStyle = PAL.y; ctx.fillRect(lx, 10, 3, 2); // glass
-    ctx.globalAlpha = 0.15; ctx.fillStyle = PAL.y; ctx.fillRect(lx - 2, 8, 7, 6); ctx.globalAlpha = 1;
+    ctx.globalAlpha = 0.15 * (1 - sky.light); ctx.fillStyle = PAL.y; ctx.fillRect(lx - 2, 8, 7, 6); ctx.globalAlpha = 1;
   }
   if (decor.garden === "garden_chime") {
     const cx2 = officeX() - 5;   // hangs against the dark passage of the office door
@@ -1885,17 +1899,47 @@ function drawUmbrella(ctx, ox, oy) {
   for (let x = ox - 2; x < ox + 23; x += 6) box(ctx, "#a33b3b", x, oy - 2, 1, 1);
 }
 
-// A bobble hat for nippy days: on whenever he's out and it's ≤ 5°C outside.
-// Same outdoor test as the umbrella; drawn under it when both are up.
+// A bobble hat for nippy days (≤ 5°C outside). It drops onto his head as he
+// heads for the garden door and comes off once he's back inside.
 function coldOut() {
   const w = getWeather();
   return Boolean(w && w.temp != null && w.temp <= 5);
 }
-function drawBobbleHat(ctx, ox, oy) {
-  box(ctx, "#c94f4f", ox + 3, oy - 2, 12, 2);   // crown, over the dome's top rows
-  box(ctx, "#a33b3b", ox + 2, oy, 14, 2);       // folded brim
-  box(ctx, "#e8e2d6", ox + 7, oy - 4, 3, 2);    // bobble
+const HAT_REACH = 26, HAT_MS = 320;   // how far short of the door it goes on · drop time
+let hatOn = false, hatAt = 0;
+function wantsHat() {
+  if (!coldOut() || engine.level !== 0 || engine.climb) return false;
+  const l = engine.xF, r = l + BREAD_W, doorL = HOME_W, doorR = officeX();
+  if (r > doorL - 6 && l < doorR + 6) return true;            // outdoors, or in a doorway
+  if (!engine.walking || engine.drag) return false;
+  const to = engine.walkTarget;                               // off out?
+  return r <= doorL ? to + BREAD_W > doorL + 6 && r > doorL - HAT_REACH
+    : to < doorR - 6 && l < doorR + HAT_REACH;
 }
+// how many pixels above his head the hat is, or null when it's off
+function hatOffset(now) {
+  const want = wantsHat();
+  if (want !== hatOn) { hatOn = want; hatAt = now; }
+  const t = mqReduce.matches ? 1 : Math.min(1, (now - hatAt) / HAT_MS);
+  if (hatOn) return Math.round(9 * (1 - t * t));
+  return t < 1 ? Math.round(9 * t * t) : null;
+}
+// Cream pom, red knit crown with a fleck of pattern, ribbed cream turn-up. Columns line up
+// with the body's; the top row sits at HAT_Y, just inside the top of the strip.
+const HAT_Y = -5;
+const HAT_PAL = { o: "#5e1f26", H: "#e2736b", R: "#c94f4f", d: "#9c3540", w: "#fffaf0", c: "#e8e2d6", s: "#cabfae" };
+const HAT = [
+  ".......wwwc.......",
+  "......wwcwcs......",
+  "......wcwccs......",
+  "....ooocccsooo....",
+  "...oHRRRRRRRRdo...",
+  "..oHRcRRccRRcRdo..",
+  "..oHRRRRRRRRRRdo..",
+  ".owwcwwcwwcwwccso.",
+  ".occsccsccsccssso.",
+];
+function drawBobbleHat(ctx, ox, oy) { drawGrid(ctx, HAT, HAT_PAL, ox, oy + HAT_Y); }
 
 // The rack's LEDs are busy when he is: they race while tools are running.
 function drawServerRack(ctx, x, now) {
@@ -2206,6 +2250,13 @@ export const OUTINGS = {
     at: () => [arcadeX() - BREAD_W + 1, 1], dir: 1, face: "focused", ms: [9000, 15000],
     say: ["one more go.", "insert coin.", "that was lag."], journal: "Defended a high score on the arcade.",
     step(e, a, now) { e.arcadeUntil = now + 300; if (beat(a, now, 2600)) e.hopSmall(); } },
+  // the desk PC, always there (no furniture gate): a game runs on the monitor
+  // while he's at it — see the "game" mode in drawMonitorScreen
+  deskgame: { icon: "🎮", label: "office games", doing: "playing games on the office PC", room: "office", weight: 9,
+    at: () => [sitX(), 1], dir: 1, face: "focused", dy: 2, ms: [9000, 15000],
+    say: ["beat my score. try it.", "the machine owes me one.", "hmph. lag.", "rounds are rounds.", "…who coded this?"],
+    journal: "Played games on the office computer.",
+    step(e, a, now) { if (beat(a, now, 2600)) e.hopSmall(); } },   // button-mashing excitement
   records: { icon: "🎵", label: "records", doing: "listening to records", need: "recordplayer", weight: 9,
     at: () => [RECORD_X - BREAD_W, 1], dir: 1, face: "content", ms: [10000, 15000],
     say: ["this is the good bit.", "…tune.", "proper vinyl."], journal: "Put a record on.",
@@ -2262,7 +2313,7 @@ export const OUTINGS = {
       if (a.up && !e.airborne) { a.up = false; spray(e, 8, e.xF + 9, 19, ["#9ecbff", PAL.w, PAL.q], 0.9); }
       if (!a.up && !mqReduce.matches && beat(a, now, 1400)) { a.up = e.airborne = true; e.jumpV = 2; }
     } },
-  snowman: { icon: "⛄", label: "snowman", doing: "building a snowman", weather: "snow", weight: 20,
+  snowman: { icon: "⛄", label: "snowman", doing: "building a snowman", weather: "snow", first: true,   // snow is rare: drop everything
     when: () => weatherKind(getWeather()) === "snow" && !(engine.snowman >= 3),
     at: () => [snowmanX() - BREAD_W + 1, 0], dir: 1, face: "focused", ms: [12500, 12500],
     say: ["needs more snow.", "he looks smug. good.", "don't melt."], journal: "Built a snowman.",
@@ -2609,6 +2660,7 @@ class BreadEngine {
     this.mailAt = 0;              // carrying the message you just sent
     this.outcome = null;          // how the last run went: done / stopped / failed
     this.snowman = 0;             // how much of the garden's snowman is built (0–3)
+    this.sawSnow = false;         // it was already snowing last tick
     this.recordUntil = 0;         // the record player is spinning until this
     this.notedAt = {};            // last journal line per outing
     this.snack = null;            // { x } crumb waiting to be snacked (T21)
@@ -2820,7 +2872,15 @@ class BreadEngine {
     // the letter is delivered once he's sat down with it (or it's gone stale)
     if (this.mailAt && ((this.sitting && now - this.mailAt > 900) || now - this.mailAt > (this.agentRunning ? 25000 : 8000))) this.mailAt = 0;
     if (sc === "sleep" && this.act?.outing) this.act = null;   // bed wins
-    if (this.snowman && !["snow", "frost"].includes(weatherKind(getWeather()))) this.snowman = 0;   // it thawed
+    // snow! up he gets, and out to build a snowman (once per snowfall; if a run
+    // or a nap interrupts, he finishes it the next time he's free)
+    const snowing = weatherKind(getWeather()) === "snow";
+    if (snowing && !this.sawSnow && this.snowman < 3 && !this.agentRunning) {
+      if (sc === "sleep") this.wake();
+      this.nextActAt = Math.min(this.nextActAt, now + 3000);
+    }
+    this.sawSnow = snowing;
+    if (this.snowman && !snowing && getWeather()?.temp > 3) this.snowman = 0;   // it thawed
 
     // idle acts (T21): occasional bits of business — flop, stretch, watching
     // the fish, snacking a crumb. Never mid-run, never asleep, never dragged.
@@ -3183,10 +3243,11 @@ class BreadEngine {
     const needs = { doodle: "whiteboard", tendPlants: "plant" };
     const options = table.filter(([t]) => !needs[t] || owned(needs[t]));
     for (const [id, o] of Object.entries(OUTINGS))
-      if ((!o.need || owned(o.need)) && (!o.when || o.when())) options.push([id, o.weight]);
+      if (!o.first && (!o.need || owned(o.need)) && (!o.when || o.when())) options.push([id, o.weight]);
     let roll = Math.random() * options.reduce((n, [, wt]) => n + wt, 0), type = "none";
     for (const [t, wt] of options) { roll -= wt; if (roll < 0) { type = t; break; } }
-    if (forced) type = forced;   // the studio's buttons
+    type = forced                // the studio's buttons
+      || Object.keys(OUTINGS).find((id) => OUTINGS[id].first && OUTINGS[id].when()) || type;
 
     if (OUTINGS[type]) {
       const [x, level] = OUTINGS[type].at();
@@ -3668,6 +3729,7 @@ function restoreWhere() {
   const resume = age >= 0 && age < RESUME_MS
     && (!s.act?.outing || OUTINGS[s.act.type]) && (!s.errand || ERRANDS[s.errand.type]);
   for (const k of resume ? [...WHERE_PLACE, ...WHERE_BUSINESS] : WHERE_PLACE) if (s[k] != null) e[k] = s[k];
+  if (age < 24 * 3600_000 && [1, 2, 3].includes(s.snowman)) e.snowman = s.snowman;   // still out there, unless it thaws
   moveWithOffice(e, s.out);
   if (!resume || !e.climb) {
     // on a floor: never over the garden upstairs, whatever was saved
@@ -3706,10 +3768,11 @@ function render() {
   ctx.clearRect(0, 0, ctx.canvas.width, VIEW_H);
   // T27: the room draws in room coordinates; when it's wider than the view
   // (narrow bands) the camera offset scrolls it. The room is bottom-anchored:
-  // in Expanded mode the extra height above is sky (drawSkyExtension).
+  // in Expanded mode the extra height above is sky (drawSky).
   ctx.save();
   ctx.translate(-Math.round(CAM_X), viewOffset());
-  drawSkyExtension(ctx, now);
+  sky = getSky(getWeather(), now);
+  drawSky(ctx);
   drawStars(ctx, now);
   const brewing = (engine.errand?.type === "coffee" && engine.errand.phase === "doing")
     || (engine.act?.type === "coffeeBreak" && engine.act.phase === "brewing");
@@ -3836,6 +3899,10 @@ function render() {
     drawEnvelope(ctx, ox + (engine.dir > 0 ? 15 : -4), Math.round(shY + 16 + (oy + 9 - shY - 16) * t));
   }
 
+  // the bobble hat (headphones go over it)
+  const hatLift = hatOffset(now);
+  if (hatLift != null) drawBobbleHat(ctx, ox, oy - hatLift);
+
   // headphones when he's on call with the Telegram bridge (T41)
   if (bridgeOnCall() && scene !== "sleep") drawHeadphones(ctx, ox, oy);
 
@@ -3851,11 +3918,6 @@ function render() {
   if (engine.act?.type === "coffeeBreak" && engine.act.phase === "back") drawCup(ctx, ox, oy);
 
   outing?.front?.(ctx, now, engine.act, ox, oy);
-  // out in the cold, the bobble hat goes on (same outdoor test as the umbrella)
-  if (coldOut() && engine.level === 0 && !engine.climb && !engine.drag && !engine.hurry
-      && ox > HOME_W + 7 && ox + BREAD_W < officeX() - 7) {
-    drawBobbleHat(ctx, ox, oy);
-  }
   // out in the rain, up goes the umbrella (not mid-sprint, nor in a doorway)
   umbrellaOver = null;
   if (weatherKind(getWeather()) === "rain" && engine.level === 0 && !engine.climb && !engine.drag && !engine.hurry
@@ -3966,39 +4028,57 @@ function render() {
 }
 
 // ---------- environment scenery (env.js) ----------
-// Extra sky above the room when Expanded mode makes the view taller than the
-// diorama: stepped pixel bands per time-of-day, stars and a moon at night.
-// Compact mode (view == room) draws nothing here — the strip is untouched.
-function drawSkyExtension(ctx, now) {
-  if (!isExpanded()) return;
-  const off = viewOffset();
+// The sky follows the real sun (env.js), re-read every frame. Expanded paints
+// it above the roofs and down the open garden. The compact strip has no sky of
+// its own at night (the page shows through), so daylight is washed over the
+// garden, fading in from the top like the room backdrops.
+let sky = getSky(null);
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
+function drawSky(ctx) {
+  const [high, mid, low] = sky.cols, top = -viewOffset();
+  const garden = (y) => low.map((v, i) => Math.round(mid[i] + (v - mid[i]) * Math.min(1, Math.max(0, y / 16))));
+  if (!isExpanded()) {
+    if (!sky.light) return;
+    for (let y = top; y < 21; y++) {
+      const t = Math.min(1, (y - top + 1) / 9), a = sky.light * t * t * (3 - 2 * t);
+      const c = garden(y - (y - top) % 3 - top);      // stepped, like the rest of the art
+      ctx.fillStyle = rgba(c, a * 0.5);
+      ctx.fillRect(HOME_W, y, 2, 1); ctx.fillRect(HOME_W + OUT_W - 2, y, 2, 1);
+      ctx.fillStyle = rgba(c, a);
+      ctx.fillRect(HOME_W + 2, y, OUT_W - 4, 1);
+    }
+    return;
+  }
   const x0 = Math.round(CAM_X), w = ART_W;
-  // Fixed night sky. Dynamic day/night lighting was removed at Rob's request
-  // (2026-12-31, for the second time) — don't re-propose it unprompted.
-  const cols = ["#0a0e22", "#131a34"];
-  const skyBottom = ROOF_Y;            // rooms below the roof line stay translucent
-  const skyH = off + skyBottom;
-  const bh = Math.ceil(skyH / cols.length);
-  for (let i = 0; i < cols.length; i++) {
-    ctx.fillStyle = cols[i];
-    ctx.fillRect(x0, -off + i * bh, w, Math.min(bh, skyH - i * bh));
+  const half = top + Math.ceil((ROOF_Y - top) / 2);
+  for (let y = top; y < ROOF_Y; y++) {
+    // by day the top few rows soften into the dark page above
+    ctx.fillStyle = rgba(y < half ? high : mid, 1 - sky.light * Math.max(0, 0.75 - (y - top) * 0.25));
+    ctx.fillRect(x0, y, w, 1);
   }
   // the garden stays open to the sky, right down to the grass
-  ctx.fillStyle = cols[cols.length - 1];
-  ctx.fillRect(HOME_W, skyBottom, OUT_W, 21 - skyBottom);
-  // moon: always, on the fixed night backdrop
-  {
-    ctx.fillStyle = PAL.w;                                  // moon
-    ctx.fillRect(x0 + w - 14, -off + 3, 3, 3);
-    ctx.fillStyle = "#0a0e22";                                // crescent bite
-    ctx.fillRect(x0 + w - 14, -off + 3, 1, 1);              // crescent bite
+  for (let y = ROOF_Y; y < 21; y += 4) {
+    ctx.fillStyle = rgba(garden((y - ROOF_Y) / 3), 1);
+    ctx.fillRect(HOME_W, y, OUT_W, Math.min(4, 21 - y));
   }
+  if (sky.sunlight > 0) {                                     // the sun crosses left to right
+    const sx = Math.round(x0 + w * (0.5 + sky.sun.ha / 270)), sy = top + 5 - Math.round(Math.min(3, Math.max(0, sky.sun.elev / 15)));
+    ctx.fillStyle = `rgba(240,220,168,${(0.85 * sky.sunlight).toFixed(3)})`;
+    ctx.fillRect(sx, sy, 3, 3);
+  }
+  ctx.globalAlpha = sky.stars;
+  ctx.fillStyle = PAL.w;                                      // moon
+  ctx.fillRect(x0 + w - 14, top + 3, 3, 3);
+  ctx.fillStyle = rgba(high, 1);                              // crescent bite
+  ctx.fillRect(x0 + w - 14, top + 3, 1, 1);
+  ctx.globalAlpha = 1;
 }
 
 // One set of stars for both views, fixed to the world: over the roofs, and down
 // the open garden past both floors, thinning out towards the ground. Kept sparse
 // and calm: most are steady, one in five dims for a moment every several seconds.
 function drawStars(ctx, now) {
+  if (!sky.stars) return;
   const top = -(EXPANDED_VIEW_H - ROOM_H);
   for (let row = 0, y = top + 2; y < 8; row++, y += 5) {
     const gap = y < ROOF_Y ? 31 : y < 0 ? 33 : 41;
@@ -4008,10 +4088,12 @@ function drawStars(ctx, now) {
       if (!open) continue;
       const n = i * 3 + row * 2;
       const dim = !mqReduce.matches && n % 5 === 0 && (now + n * 1700) % 7000 < 700;
+      ctx.globalAlpha = sky.stars;
       ctx.fillStyle = dim ? "rgba(255,241,232,.3)" : n % 2 ? "rgba(255,241,232,.6)" : PAL.w;
       ctx.fillRect(sx, sy, 1, 1);
     }
   }
+  ctx.globalAlpha = 1;
 }
 
 // ---- the upper floor: a second storey over each room ----
@@ -4149,8 +4231,10 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
   }
   const kind = engine.toolKindNow();
   const scroll = engine.screenScroll;
-  // idle → screensaver; working → the tool's screen; thinking → plain code
-  const mode = kind || (sc === "talking" ? "text" : engine.agentRunning ? "code" : "saver");
+  // a game on the desk PC outranks everything but an error; otherwise idle →
+  // screensaver, working → the tool's screen, thinking → plain code
+  const gaming = engine.act?.outing && engine.act.type === "deskgame" && engine.act.phase === "doing";
+  const mode = gaming ? "game" : kind || (sc === "talking" ? "text" : engine.agentRunning ? "code" : "saver");
 
   if (mode === "bash") {                   // terminal: prompt ticks + output
     for (let i = 0; i < 4; i++) {
@@ -4213,6 +4297,29 @@ function drawMonitorScreen(ctx, engine, now, yOff) {
       ctx.fillRect(sx + 1, ly, 3 + ((i * 7 + sp * 2) % (sw - 4)), 1);
     }
     if (blinkOn) { ctx.fillStyle = PAL.w; ctx.fillRect(sx + sw - 3, sy + sh - 2, 2, 1); }
+  } else if (mode === "game") {            // he's gaming: a tiny space shooter
+    const ph = reduce ? 0.3 : (now % 2600) / 2600;
+    const tri = reduce ? 0.5 : Math.abs(((now / 1500) % 2) - 1);   // the formation slides
+    const fx = sx + 1 + Math.round(tri * 2);
+    const hit = ph >= 0.72 && ph < 0.9;                             // the middle invader is down
+    for (let i = 0; i < 3; i++) {
+      if (i === 1 && (hit || (ph >= 0.9 && (engine.frame || 0) % 2))) continue;   // down, then respawns blinking
+      ctx.fillStyle = PAL.s;
+      ctx.fillRect(fx + i * 2, sy + 1, 2, 1);
+      ctx.fillRect(fx + i * 2 + (i % 2), sy + 2, 1, 1);             // a skittering leg
+    }
+    ctx.fillStyle = PAL.l;
+    ctx.fillRect(fx + 1, sy + 5, 3, 1);                             // his ship
+    if (!reduce) {
+      if (ph >= 0.6 && ph < 0.72) {                                 // laser away
+        ctx.fillStyle = PAL.q;
+        ctx.fillRect(fx + 2, sy + 3, 1, 2);
+      } else if (hit && ph < 0.84) {                                // and the hit
+        ctx.fillStyle = PAL.y;
+        ctx.fillRect(fx + 1, sy + 1, 1, 1); ctx.fillRect(fx + 3, sy + 1, 1, 1); ctx.fillRect(fx + 2, sy, 1, 1);
+        ctx.fillStyle = PAL.w; ctx.fillRect(fx + 2, sy + 2, 1, 1);
+      }
+    }
   } else if (mode === "saver") {           // idle: a bouncing logo on the dark screen
     const lx = sx + 1 + (reduce ? 3 : Math.floor(now / 240) % (sw - 4));
     const ly = sy + 1 + (reduce ? 2 : Math.floor(now / 320) % (sh - 3));
