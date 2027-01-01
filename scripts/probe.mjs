@@ -509,9 +509,25 @@ try {
     }
     out.desk = e.level === 1 && e.sitting && e.xF > A.ox;
     e.agentRunning = false; e.homeReturnAt = 0;
-    // switching session while he's upstairs brings him in at ground level
-    e.onSessionSwitch(false);
-    out.sessionGround = e.level === 0 && e.yOff === 0;
+    // switching session is not an event in his life: same place, same business
+    const at = () => [e.xF, e.level, e.yOff].join();
+    const sw = out.sw = {};
+    m.petSync(false, 's1');
+    e.standAt(A.bed + 2, 1); e.inBed = true; e.act = null;
+    let was = at(); m.petSync(false, 's2');
+    sw.asleep = at() === was && e.inBed;
+    e.inBed = false; e.act = { type: 'flop', until: Date.now() + 1e6 };
+    m.petSync(false, 's3'); sw.act = e.act?.type === 'flop' && at() === was; e.act = null;
+    m.petSync(true, 's4'); sw.toWork = e.agentRunning && at() === was;       // walks, no jump
+    e.standAt(m.getLayout().ROOM_W - 60, 1); was = at();
+    e.onToolStart('old', 'bash', {});
+    m.petSync(true, 's5'); sw.stays = e.agentRunning && at() === was && e.activeTools.size === 0;
+    e.onToolStart('live', 'bash', {});
+    m.petSync(true, 's5'); sw.resync = e.activeTools.size === 1;              // same session: a reconnect keeps it
+    m.petSync(false, 's6'); sw.home = !e.agentRunning && at() === was && e.homeReturnAt > 0 && !e.outcome;
+    m.setSessionStats({sessionId:'other', contextUsage:{percent:0}, turns:0, compactions:0});
+    sw.stats = at() === was;
+    e.homeReturnAt = 0; e.act = null;
     // changing view half-way up a flight must not interrupt the climb
     const pm = await import('/js/petmode.js');
     window.__park(A.homeStair); e.climb = { to: 1 }; e.yOff = -9;
@@ -525,7 +541,8 @@ try {
     return out;
   })()`);
   check("floors: run started in the bedroom reaches the desk, never via the sky", floors5.desk && !floors5.sky);
-  check("floors: session switch grounds him, view switch lets him finish the stairs", floors5.sessionGround && floors5.midFlight);
+  check("floors: view switch lets him finish the stairs", floors5.midFlight);
+  check("switching session never moves or interrupts him", Object.values(floors5.sw).every(Boolean), JSON.stringify(floors5.sw));
 
   // three simulated hours of ordinary life — idling, naps, runs, coffee — at
   // full speed: never on the upper level over the garden, never stuck walking

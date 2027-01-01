@@ -45,7 +45,7 @@ your sessions, your skills.
   capped and cycle with idle acts (coffee breaks, window-watching, whiteboard doodles, and
   outings with the unlocked furniture and the garden — one `OUTINGS` table in `public/js/pet.js`), long
   runs send him off for coffee, a snack, a file or a look at the servers (`ERRANDS`), the
-  furniture is clickable, session switches get an entrance, and the sidebar shows a per-session
+  furniture is clickable, he carries on undisturbed when you switch session, and the sidebar shows a per-session
   status glyph. A sprite editor and personality presets live in `pet-studio.html`
 - **Chat link** (`public/js/chatlink.js`): his strip shows what Pi is doing and for how long, and
   clicking it jumps to that step; when a run ends it says so, and stays up until you've seen the

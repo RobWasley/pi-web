@@ -102,7 +102,7 @@ export function initChatLink() {
   input.addEventListener("input", () => { if (input.value) petListen(); });
   window.addEventListener("piweb-sent", (e) => petMail(e.detail));
   window.addEventListener("piweb-stop", petStopped);
-  window.addEventListener("piweb-state", () => { petSync(Boolean(app.state?.busy)); update(); });
+  window.addEventListener("piweb-state", () => { petSync(Boolean(app.state?.busy), app.state?.sessionId); update(); });
   window.addEventListener("piweb-busy", update);   // so even the shortest run is noticed
   setInterval(update, 300);
 }

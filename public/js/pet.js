@@ -2464,7 +2464,7 @@ function levelPopAnchors(lvl) {
 // and the live todo list lands on the office whiteboard. Everything is derived
 // from data the client already has (/api/stats via setSessionStats, the todo
 // tool results via pushTodos) — so it survives refreshes and is per-session
-// correct. A sessionId change triggers the arrival transition.
+// correct. He himself carries straight on across a switch (petSync).
 const sessionCtx = {
   sessionId: null,
   ctxPct: 0,          // context window usage, % — clutter stages off this
@@ -2477,19 +2477,13 @@ const clutterStage = () =>
   (sessionCtx.ctxPct >= 85 ? 3 : sessionCtx.ctxPct >= 70 ? 2 : sessionCtx.ctxPct >= 50 ? 1 : 0);
 const SIGHS = ["*huff*", "stuffed.", "so much…", "need… a compact."];
 
-// Called from stats.js renderStats with the /api/stats payload. Detects a
-// session switch (new id) and hands the engine the arrival transition.
+// Called from stats.js renderStats with the /api/stats payload.
 export function setSessionStats(st) {
   if (!st) return;
-  const sid = st.sessionId ?? null;
   if (st.contextUsage?.percent != null) sessionCtx.ctxPct = st.contextUsage.percent;
   if (st.turns != null) sessionCtx.turns = st.turns;
   if (st.compactions != null) sessionCtx.compactions = st.compactions;
-  if (sid !== sessionCtx.sessionId) {
-    const first = sessionCtx.sessionId === null; // page load: no transition
-    sessionCtx.sessionId = sid;
-    if (!first && engine) engine.onSessionSwitch(Boolean(app.state?.busy));
-  }
+  sessionCtx.sessionId = st.sessionId ?? null;
   gameSessionCheck(sessionCtx); // session-scoped achievements (T35b)
 }
 
@@ -3073,7 +3067,7 @@ class BreadEngine {
     else { this.walking = false; this.loftTrip = null; this.hopSmall(); }   // already parked at the desk — startled little hop
   }
 
-  // put him somewhere directly — reduced motion, and session arrivals
+  // put him somewhere directly — reduced motion, and a page opened mid-run
   standAt(x, level) {
     this.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, x));
     this.level = level; this.yOff = level ? -LOFT_RISE : 0;
@@ -3387,29 +3381,7 @@ class BreadEngine {
     }
   }
 
-  // Session switch (T35): the old session's run state is dead — reset it and
-  // make an entrance: a dust puff where he stood, then a stroll in through the
-  // home door. If the new session is already running, he sprints to the desk
-  // instead (onAgentStart owns that path).
-  onSessionSwitch(busy) {
-    this.wake();
-    this.override = null;
-    this.agentRunning = false;
-    this.activeTools.clear();
-    this.workStart = null;
-    this.errand = null;
-    this.act = null; this.snack = null;
-    this.sitting = false; this.inBed = false;
-    this.homeReturnAt = 0;
-    this.errorUntil = 0;
-    this.dustPuff(this.xF);
-    if (busy) { this.onAgentStart(); return; }
-    this.zone = "home";
-    this.standAt(HOME_W + 6, 0);       // appear at the home door, in the garden
-    if (!mqReduce.matches) this.walkTo(homeRange());
-  }
-
-  // a burst of dust — arrivals, departures and box-carry landings
+  // a burst of dust — departures and box-carry landings
   dustPuff(x, dy = this.yOff) {
     if (mqReduce.matches) return;
     for (let i = 0; i < 7; i++) {
@@ -4318,9 +4290,18 @@ export function companionWork() {
 // The server's word on whether a run is up. Events normally keep him in step;
 // this covers what they can't: a page opened mid-run (straight to the desk, he's
 // been there a while) and a run that ended while the connection was down.
-let synced = false;
-export function petSync(busy) {
+// Switching session goes through here too, and is deliberately not an event in
+// his life: idle to idle he carries on with whatever he was doing, and otherwise
+// he walks to or from the desk. Only the old session's run details are dropped.
+let synced = false, syncedSession = null;
+export function petSync(busy, session = syncedSession) {
   if (!engine) return;
+  const switched = synced && session !== syncedSession;
+  syncedSession = session;
+  if (switched) {
+    engine.activeTools.clear(); engine.workStart = null;
+    engine.mailAt = 0;
+  }
   if (busy && !engine.agentRunning) {
     if (!synced) engine.standAt(sitX(), 1);
     engine.onAgentStart();
@@ -4330,6 +4311,7 @@ export function petSync(busy) {
     engine.outcome = "done"; engine.mailAt = 0;
     engine.homeReturnAt = Date.now() + 2500;
   }
+  if (switched) engine.outcome = null;   // how the other session's run went
   synced = true;
 }
 
