@@ -1448,15 +1448,19 @@ function drawHeadphones(ctx, x, y) {
   ctx.fillRect(x + 16, y + 4, 1, 1);       // mic tip
 }
 
-// Lv10 (Ascended home): string lights along the home wall, twinkling
-function drawStringLights(ctx, split) {
-  const cols = [PAL.y, PAL.s, PAL.R, PAL.q, PAL.v];
-  let i = 0;
-  for (let x = 3; x < split - 3; x += 4, i++) {
-    if (!mqReduce.matches && ((engine?.frame || 0) + x * 3) % 9 === 0) continue;
-    ctx.fillStyle = cols[i % cols.length];
-    ctx.fillRect(x, 0, 1, 1);
+// Lv10 (Ascended home): fairy lights along the home wall — same look as the
+// bedroom fairy lights upstairs: alternating warm gold/pink bulbs on a gentle
+// zigzag, strung from the spiral staircase to the door. The twinkle is the
+// stars' cadence (drawStars), not a strobe: a sparse few dim softly, now and then
+function drawStringLights(ctx, split, now) {
+  const from = homePoleX() + 2, to = split - 7;   // stair pole → door frame
+  for (let x = from, i = 0; x <= to; x += 5, i++) {
+    const dim = !mqReduce.matches && i % 4 === 0 && (now + i * 900) % 5000 < 800;
+    ctx.globalAlpha = dim ? 0.35 : 1;
+    ctx.fillStyle = i % 2 ? "#ffd166" : "#f5a6d8";
+    ctx.fillRect(x, 1 + (i % 2), 1, 1);
   }
+  ctx.globalAlpha = 1;
 }
 
 // ---- default furniture (T19): the bed and the office chair ----
@@ -2003,7 +2007,7 @@ function drawFurniture(ctx, now, brewing) {
 
   // living room
   drawWallWindow(ctx, HOME_WIN_X, 1);
-  if (owned("stringlights")) drawStringLights(ctx, HOME_W);
+  if (owned("stringlights")) drawStringLights(ctx, HOME_W, now);
   if (owned("rug")) drawRug(ctx);
   drawFishbowl(ctx, FISH_X, now);
   if (owned("plant")) drawPlant(ctx, PLANT_X);
