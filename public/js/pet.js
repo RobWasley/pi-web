@@ -1453,7 +1453,7 @@ function drawHeadphones(ctx, x, y) {
 // zigzag, strung from the spiral staircase to the door. The twinkle is the
 // stars' cadence (drawStars), not a strobe: a sparse few dim softly, now and then
 function drawStringLights(ctx, split, now) {
-  const from = homePoleX() + 2, to = split - 7;   // stair pole → door frame
+  const from = homePoleX() + 12, to = split - 5;  // two bulbs in from the stair pole; last one over the door frame
   for (let x = from, i = 0; x <= to; x += 5, i++) {
     const dim = !mqReduce.matches && i % 4 === 0 && (now + i * 900) % 5000 < 800;
     ctx.globalAlpha = dim ? 0.35 : 1;
