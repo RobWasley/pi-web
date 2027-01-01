@@ -221,6 +221,10 @@
         <button class="sbtn" data-time="night">night</button>
       </div>
 
+      <div class="grp" id="face-grp">
+        <div class="grp-label">face — which face set he wears, whatever the body is</div>
+      </div>
+
       <div class="grp" id="lvl-grp">
         <div class="grp-label">level — which furniture is in (preview only, your real level is safe)</div>
       </div>
@@ -301,6 +305,7 @@
       getCustomBread, setCustomBread, clearCustomBread,
       getPersonality, setPersonality, reloadCustomSprite,
       getCamX, initPet, getAnchors, getLayout, companionActivity, OUTINGS, ERRANDS,
+      FACE_SET_IDS,
     } from "./js/pet.js";
     import { FURNITURE, COSMETICS, DECOR_SLOTS, currentLevel, previewLevel, previewDecor, getDecorSelected } from "./js/game.js";
     import { useLocalPetMode, setPetMode, getPetMode, initPetMode } from "./js/petmode.js";
@@ -315,16 +320,35 @@
     initPet();
     const b = window.__bread;
 
-    // one button of a group stays lit
+    // one button of a group stays lit; returns the light() fn for programmatic sync
     const radio = (sel, attr, fn, initial) => {
       const btns = [...document.querySelectorAll(`${sel} [data-${attr}]`)];
       const light = (v) => btns.forEach((x) => x.classList.toggle("on", x.dataset[attr] === String(v)));
       for (const x of btns) x.onclick = () => { light(x.dataset[attr]); fn(x.dataset[attr]); };
       if (initial !== undefined) light(initial);
+      return light;
     };
     radio("#view-grp", "view", setPetMode, getPetMode());
     radio("#wx-grp", "wx", (k) => previewWeather(k || null));
     radio("#time-grp", "time", previewTime);
+
+    // ---------- face-set picker ----------
+    // the face is its own choice now: loading a preset offers its own face, but
+    // any body can wear any set. Buttons come from FACE_SET_IDS so new species
+    // appear here without touching this file.
+    let face = "bread";
+    const faceEmoji = (id) => PRESETS.find((p) => p.id === id)?.emoji || { bread: "🍞", cat: "🐱", bird: "🐦" }[id] || "✨";
+    const faceGrp = document.getElementById("face-grp");
+    for (const id of FACE_SET_IDS) {
+      const b = document.createElement("button");
+      b.className = "sbtn";
+      b.dataset.face = id;
+      b.textContent = `${faceEmoji(id)} ${id}`;
+      b.title = `the ${id} face set`;
+      faceGrp.appendChild(b);
+    }
+    const faceLight = radio("#face-grp", "face", (v) => { face = v; });
+    const setFace = (v) => { face = v; faceLight(v); };
 
     // ---------- personality picker ----------
     const persSel = document.getElementById("sel-personality");
@@ -556,9 +580,6 @@
     }
 
     // ---- load / save ----
-    // species: which face set the saved body wears. Presets stamp their id;
-    // the renderer falls back to the bread faces for anything it doesn't know.
-    let species = "bread";
     function loadFromSprite(s) {
       colors = s.colors.slice();
       grid = cloneGrid(s.rows);
@@ -567,7 +588,7 @@
       draw(); drawPreview();
     }
     function toSprite() {
-      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid), species };
+      return { v: 1, w: BREAD_W, h: BREAD_H, colors: colors.slice(), rows: cloneGrid(grid), face, species: face };
     }
     function validateSprite(s) {
       if (!s || s.w !== BREAD_W || s.h !== BREAD_H) return null;
@@ -717,11 +738,15 @@
       bt.className = "sbtn";
       bt.textContent = `${p.emoji} ${p.name}`;
       bt.title = `load the ${p.name} preset`;
-      bt.onclick = () => { pushUndo(); loadFromSprite(p.sprite); species = p.id; toast(`loaded ${p.name} — tweak it, then save`); };
+      bt.onclick = () => {
+        pushUndo(); loadFromSprite(p.sprite);
+        if (FACE_SET_IDS.includes(p.id)) setFace(p.id);   // a cat preset arrives with the cat face
+        toast(`loaded ${p.name} — tweak it, then save`);
+      };
       presetWrap.appendChild(bt);
     }
     document.getElementById("ed-clear").onclick = () => { pushUndo(); grid = emptyGrid(); draw(); drawPreview(); };
-    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); species = "bread"; toast("loaded the default body"); };
+    document.getElementById("ed-default").onclick = () => { pushUndo(); loadFromSprite(getDefaultBread()); setFace("bread"); toast("loaded the default body"); };
     document.getElementById("ed-ghost").onchange = draw;
     document.getElementById("ed-color").oninput = (e) => {
       sel = colorIndex(e.target.value);
@@ -738,7 +763,7 @@
       clearCustomBread();
       reloadCustomSprite();
       loadFromSprite(getDefaultBread());
-      species = "bread";
+      setFace("bread");
       toast("custom body removed — default restored");
     };
     document.getElementById("ed-export").onclick = () => {
@@ -760,7 +785,7 @@
           const s = validateSprite(JSON.parse(reader.result));
           if (!s) { toast("that file isn't a pet sprite"); return; }
           loadFromSprite(s);
-          species = s.species || "bread";
+          setFace(s.face || s.species || "bread");
           toast("imported — save to wear it");
         } catch { toast("couldn't read that file"); }
       };
@@ -781,7 +806,7 @@
 
     // ---- boot the grid from the saved custom body (or the default) ----
     const saved = getCustomBread();
-    if (saved) { loadFromSprite(saved); species = saved.species || "bread"; }
+    if (saved) { loadFromSprite(saved); setFace(saved.face || saved.species || "bread"); }
     else loadFromSprite(getDefaultBread());
     renderSwatches();
 

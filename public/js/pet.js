@@ -443,7 +443,7 @@ export const PRESETS = [
   {
     id: "bird", name: "bird", emoji: "🐦",
     sprite: charSprite(
-      { d: "#5e2f12", b: "#a45d25", l: "#f6d8a4", f: "#f4a261" },
+      { d: "#5e2f12", b: "#c07a40", l: "#f6d8a4", f: "#f4a261" },
       [
         "........dd........",
         ".......dbbd.......",
@@ -983,10 +983,14 @@ const BIRD_FACES = {
 };
 const FACE_SETS = { bread: BREAD_FACES, cat: CAT_FACES, bird: BIRD_FACES };
 
-// the face grids for whatever body is being worn right now
+// the face grids for whatever body is being worn right now. The set follows
+// the sprite's `face` field (the studio's face picker); `species` is the older
+// stamp from preset loads, kept as a fallback.
 export function activeFaces() {
-  return FACE_SETS[(customBread && customBread.species) || "bread"] || BREAD_FACES;
+  return FACE_SETS[(customBread && (customBread.face || customBread.species)) || "bread"] || BREAD_FACES;
 }
+
+export const FACE_SET_IDS = Object.keys(FACE_SETS);
 
 // PC monitor on the desk beside the bread — not a laptop in its face. Shown
 // while a run is in progress: dark frame, 10×7 screen (content drawn live by
