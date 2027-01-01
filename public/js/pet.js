@@ -3615,6 +3615,57 @@ window.addEventListener("piweb-xp", (e) => {
 });
 let canvas, ctx, bubbleEl, stageEl;
 
+// The garden's width follows the window, so the office's left edge moves: take
+// him, and wherever he was heading, along with it.
+function moveWithOffice(e, wasOut) {
+  const fit = (x) => (x >= HOME_W + wasOut ? x + OUT_W - wasOut : Math.min(x, Math.max(HOME_W, officeX() - BREAD_W)));
+  e.xF = fit(e.xF); e.walkTarget = fit(e.walkTarget);
+  for (const leg of e.loftTrip?.legs ?? []) if (leg.x !== undefined) leg.x = fit(leg.x);
+  for (const o of [e.act, e.errand, e.snack]) {
+    for (const k of ["x", "targetA", "targetB", "home"]) if (o && typeof o[k] === "number") o[k] = fit(o[k]);
+  }
+}
+
+// ---------- where he was (survives a page refresh) ----------
+// Saved as the page goes away. Back within a minute, he picks up mid-stride:
+// same walk, same nap, same errand. Later than that he's simply where you left
+// him, as whatever he was doing would be long over.
+const WHERE_KEY = "piweb-bread-where";
+const RESUME_MS = 60_000;
+const WHERE_PLACE = ["xF", "level", "dir", "zone"];
+const WHERE_BUSINESS = ["yOff", "climb", "loftTrip", "walking", "walkTarget", "hurry", "hurryUntil",
+  "inBed", "lastActivityAt", "lastWakeAt", "napStartedAt", "napLen", "act", "snack", "nextActAt",
+  "nextWanderAt", "homeReturnAt", "agentRunning", "runStartedAt", "errand", "nextErrandAt", "lastErrand",
+  "recordUntil", "snowman", "notedAt"];
+
+function saveWhere() {
+  if (!engine?.remembers) return;
+  const s = { t: Date.now(), out: OUT_W };
+  for (const k of [...WHERE_PLACE, ...WHERE_BUSINESS]) s[k] = engine[k];
+  try { localStorage.setItem(WHERE_KEY, JSON.stringify(s)); } catch { /* full/blocked */ }
+}
+
+function restoreWhere() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(WHERE_KEY)); } catch { /* blocked or garbled */ }
+  if (!s || ![s.t, s.out, s.xF].every(Number.isFinite) || ![0, 1].includes(s.level)) return;
+  const e = engine, age = Date.now() - s.t;
+  const resume = age >= 0 && age < RESUME_MS
+    && (!s.act?.outing || OUTINGS[s.act.type]) && (!s.errand || ERRANDS[s.errand.type]);
+  for (const k of resume ? [...WHERE_PLACE, ...WHERE_BUSINESS] : WHERE_PLACE) if (s[k] != null) e[k] = s[k];
+  moveWithOffice(e, s.out);
+  if (!resume || !e.climb) {
+    // on a floor: never over the garden upstairs, whatever was saved
+    if (e.level === 1) { const [lo, hi] = loftRange(e.xF); e.xF = Math.min(hi, Math.max(lo, e.xF)); }
+    e.yOff = e.level ? -LOFT_RISE : 0;
+  }
+  e.xF = Math.min(ROOM_W - BREAD_W - 2, Math.max(1, e.xF));
+  e.resumed = resume;
+  // the view starts on him rather than panning over
+  CAM_X = Math.min(Math.max(0, ROOM_W - ART_W), Math.max(0, e.xF + BREAD_W / 2 - ART_W / 2));
+  CAM_Y = e.yOff;
+}
+
 function syncStageWidth() {
   if (!stageEl || !canvas) return;
   const w = Math.max(CANVAS_W, Math.floor(stageEl.clientWidth / SCALE));
@@ -3625,8 +3676,10 @@ function syncStageWidth() {
   if (h !== VIEW_H) { VIEW_H = h; canvas.height = VIEW_H; }
   // T27: wide bands stretch the garden; narrow bands keep the rooms at full
   // size (OUT_MIN) and let the camera pan
+  const wasOut = OUT_W;
   OUT_W = Math.max(OUT_MIN, ART_W - HOME_W - OFFICE_W);
   ROOM_W = HOME_W + OUT_W + OFFICE_W;
+  if (engine && wasOut !== OUT_W) moveWithOffice(engine, wasOut);
   CAM_X = Math.min(CAM_X, Math.max(0, ROOM_W - ART_W));
   render();
 }
@@ -4196,7 +4249,7 @@ export function setBreadEnabled(on) {
   applyCompanion();
 }
 
-export function initPet() {
+export function initPet({ remember = false } = {}) {
   applyCompanion();
   window.addEventListener("piweb-pixel-mode", applyCompanion);
   engine = new BreadEngine();
@@ -4231,6 +4284,14 @@ export function initPet() {
   window.addEventListener("resize", syncStageWidth);
   window.addEventListener("piweb-pixel-mode", syncStageWidth);
 
+  if (remember) {
+    engine.remembers = true;
+    syncStageWidth();
+    restoreWhere();
+    window.addEventListener("pagehide", saveWhere);
+    // phones can drop a background tab without another word
+    document.addEventListener("visibilitychange", () => { if (document.hidden) saveWhere(); });
+  }
   engine.start();
   render();
   window.__bread = engine; // dev/testing hook: drive scenes from the console
@@ -4303,7 +4364,7 @@ export function petSync(busy, session = syncedSession) {
     engine.mailAt = 0;
   }
   if (busy && !engine.agentRunning) {
-    if (!synced) engine.standAt(sitX(), 1);
+    if (!synced && !engine.resumed) engine.standAt(sitX(), 1);
     engine.onAgentStart();
   } else if (!busy && engine.agentRunning) {
     engine.agentRunning = false; engine.workStart = null; engine.errand = null;

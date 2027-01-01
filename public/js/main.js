@@ -85,7 +85,8 @@ function main() {
   initSettings();
   // The companion is decoration: a fault in it must never stop the chat loading.
   // initPetMode first — body.pet-* classes land before the companion builds itself.
-  for (const init of [initPetMode, initPet, initChatLink, initTelemetry, initPetPanel, initPetBar, initGameUI]) {
+  const startPet = () => initPet({ remember: true });
+  for (const init of [initPetMode, startPet, initChatLink, initTelemetry, initPetPanel, initPetBar, initGameUI]) {
     try { init(); } catch (e) { console.error(`companion: ${init.name} failed`, e); }
   }
   initGlobalUI();

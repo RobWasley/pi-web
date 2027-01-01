@@ -129,7 +129,9 @@ async function loadPage(seed, opts = {}) {
   const mode = opts.mode || "compact";
   const game = opts.game || JSON.stringify({ v: 1, xp: 2400 });
   ab("open", `http://localhost:${PORT}/`);
-  await ev(`localStorage.setItem('piweb-pixel-mode','1'); localStorage.setItem('piweb-bread','1');
+  // start him from his usual spot unless the check is about remembering
+  await ev(`if (window.__bread) window.__bread.remembers = false; localStorage.removeItem('piweb-bread-where');
+    localStorage.setItem('piweb-pixel-mode','1'); localStorage.setItem('piweb-bread','1');
     localStorage.setItem('piweb-pet-mode', ${JSON.stringify(mode)});
     localStorage.setItem('piweb-game', ${JSON.stringify(game)});
     localStorage.setItem('piweb-weather', ${seed || CLEAR});
@@ -952,6 +954,33 @@ try {
   check("pet studio: both views undistorted", studio.one && studio.house && studio.back, JSON.stringify(studio));
   check("pet studio: previews never touch saved progress", studio.preview && studio.safe, JSON.stringify(studio));
   check("pet studio: controls drive him, view follows", studio.sleep && studio.room && studio.follows, JSON.stringify(studio));
+
+  // ---------- a refresh: he's where you left him ----------
+  await loadPage(null);
+  const reload = async (setup) => {
+    await ev(`(() => { const {m, e} = window.__p; const A = m.getAnchors(), L = m.getLayout(); ${setup} })()`);
+    ab("eval", "location.reload(); 'r'"); await sleep(1800); await ev(SETUP);
+  };
+  const where = {};
+  await reload(`e.remembers = true; window.__park(A.bed + 20); e.standAt(A.bed + 20, 1);`);
+  where.place = ev(`(() => { const {m, e} = window.__p; return Math.abs(e.xF - (m.getAnchors().bed + 20)) < 1 && e.level === 1 && e.yOff === -m.getLayout().LOFT_RISE; })()`);
+  await reload(`e.climb = null; e.act = null; e.standAt(A.bed + 2, 1); e.inBed = true; e.lastActivityAt = Date.now() - 200000; e.lastWakeAt = 0; e.napStartedAt = Date.now(); e.napLen = 1e6;`);
+  where.nap = ev(`(() => { const {e} = window.__p; return e.inBed && e.computeScene(Date.now()) === 'sleep'; })()`);
+  await reload(`e.wake(); e.inBed = false; e.loftTrip = null; e.standAt(60, 0); e.startAct(Date.now(), 'pond');`);
+  where.walk = ev(`(() => { const {m, e} = window.__p; return e.act?.type === 'pond' && e.xF > 60; })()`);
+  // long gone: same place, but on his feet and with no stale business
+  await reload(`e.act = null; e.standAt(A.ox + 40, 1); e.inBed = false;
+    window.addEventListener('pagehide', () => { const k = 'piweb-bread-where', s = JSON.parse(localStorage.getItem(k));
+      s.t -= 3600e3; s.act = { type: 'flop', until: 9e15 }; s.agentRunning = true; localStorage.setItem(k, JSON.stringify(s)); e.remembers = false; });`);   // (or the hidden save would undo it)
+  where.later = ev(`(() => { const {m, e} = window.__p; return e.level === 1 && e.xF > m.getAnchors().ox && e.act?.type !== 'flop' && !e.agentRunning; })()`);
+  // garbage in storage is ignored, and the window changing size keeps him in his room
+  await reload(`window.addEventListener('pagehide', () => { localStorage.setItem('piweb-bread-where', '{"t":1,"xF":"x"'); e.remembers = false; });`);
+  where.garbled = ev(`window.__p.e.level === 0 && window.__p.e.xF < 60`);
+  ev(`(() => { const {m, e} = window.__p; e.remembers = false; window.__park(60); e.standAt(m.getAnchors().ox + 40, 1); return 1; })()`);
+  ab("set", "viewport", "1100", "900"); await sleep(600);
+  where.resize = ev(`(() => { const {m, e} = window.__p; return Math.round(e.xF - m.getAnchors().ox) === 40 && e.level === 1; })()`);
+  ab("set", "viewport", "1600", "900");
+  check("refresh: he's where you left him, and carries on", Object.values(where).every((v) => v === true), JSON.stringify(where));
 
   const errs = (ab("errors").stdout || "").split("\n").filter((l) => l.trim() && !/favicon/i.test(l));
   check("console: no errors", errs.length === 0, errs.slice(0, 3).join(" | "));
