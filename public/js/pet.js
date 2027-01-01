@@ -1885,6 +1885,18 @@ function drawUmbrella(ctx, ox, oy) {
   for (let x = ox - 2; x < ox + 23; x += 6) box(ctx, "#a33b3b", x, oy - 2, 1, 1);
 }
 
+// A bobble hat for nippy days: on whenever he's out and it's ≤ 5°C outside.
+// Same outdoor test as the umbrella; drawn under it when both are up.
+function coldOut() {
+  const w = getWeather();
+  return Boolean(w && w.temp != null && w.temp <= 5);
+}
+function drawBobbleHat(ctx, ox, oy) {
+  box(ctx, "#c94f4f", ox + 3, oy - 2, 12, 2);   // crown, over the dome's top rows
+  box(ctx, "#a33b3b", ox + 2, oy, 14, 2);       // folded brim
+  box(ctx, "#e8e2d6", ox + 7, oy - 4, 3, 2);    // bobble
+}
+
 // The rack's LEDs are busy when he is: they race while tools are running.
 function drawServerRack(ctx, x, now) {
   box(ctx, "#4a4f5a", x, 5, 10, 16);
@@ -3839,6 +3851,11 @@ function render() {
   if (engine.act?.type === "coffeeBreak" && engine.act.phase === "back") drawCup(ctx, ox, oy);
 
   outing?.front?.(ctx, now, engine.act, ox, oy);
+  // out in the cold, the bobble hat goes on (same outdoor test as the umbrella)
+  if (coldOut() && engine.level === 0 && !engine.climb && !engine.drag && !engine.hurry
+      && ox > HOME_W + 7 && ox + BREAD_W < officeX() - 7) {
+    drawBobbleHat(ctx, ox, oy);
+  }
   // out in the rain, up goes the umbrella (not mid-sprint, nor in a doorway)
   umbrellaOver = null;
   if (weatherKind(getWeather()) === "rain" && engine.level === 0 && !engine.climb && !engine.drag && !engine.hurry
